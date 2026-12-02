@@ -179,9 +179,9 @@ export default function AuthModal({
         onClick={onClose}
       />
 
-      <div className="relative w-full max-w-lg bg-white rounded-2xl shadow-2xl border border-zinc-200 max-h-[92vh] overflow-y-auto">
+      <div className="relative w-full max-w-lg bg-white rounded-2xl shadow-2xl border border-zinc-200 max-h-[92vh] overflow-y-auto overflow-x-hidden">
         {/* Header */}
-        <div className="px-5 sm:px-6 py-4 border-b border-zinc-200 flex items-center justify-between sticky top-0 bg-white z-20">
+        <div className="px-4 sm:px-6 py-4 border-b border-zinc-200 flex items-center justify-between gap-2 sticky top-0 bg-white z-20">
           <div>
             <h2 className="text-lg font-bold text-zinc-950">
               {tab === "login" ? "Sign In to Your Account" : "Create Customer Account"}
@@ -305,8 +305,8 @@ export default function AuthModal({
               </p>
             </form>
           ) : (
-            <form onSubmit={handleRegisterSubmit} className="space-y-4">
-              <div className="grid sm:grid-cols-2 gap-3.5">
+            <form onSubmit={handleRegisterSubmit} className="space-y-4 min-w-0">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div className="space-y-1">
                   <label htmlFor="reg-name" className="text-xs font-semibold text-zinc-800 block">
                     Full Name *
@@ -340,7 +340,7 @@ export default function AuthModal({
                 </div>
               </div>
 
-              <div className="grid sm:grid-cols-2 gap-3.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div className="space-y-1">
                   <label htmlFor="reg-email" className="text-xs font-semibold text-zinc-800 block">
                     Email Address *
@@ -373,12 +373,12 @@ export default function AuthModal({
               </div>
 
               {/* Searchable Cascading Bangladesh Location Dropdowns (8 Divisions / 64 Districts / 495 Upazilas) */}
-              <div className="pt-2 border-t border-zinc-200 space-y-3">
+              <div className="pt-2 border-t border-zinc-200 space-y-3 min-w-0">
                 <p className="text-xs font-bold text-zinc-900">
                   Delivery Location (All 8 Divisions · 64 Districts · 495 Upazilas)
                 </p>
 
-                <div className="grid sm:grid-cols-3 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                   <SearchableSelect
                     id="reg-division"
                     label="Division (বিভাগ) *"

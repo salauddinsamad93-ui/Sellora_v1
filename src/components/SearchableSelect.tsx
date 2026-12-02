@@ -60,7 +60,7 @@ export default function SearchableSelect({
   }, [open]);
 
   return (
-    <div ref={wrapperRef} className="relative space-y-1">
+    <div ref={wrapperRef} className="relative space-y-1 min-w-0 w-full">
       {label && (
         <label
           htmlFor={id}
@@ -76,7 +76,7 @@ export default function SearchableSelect({
         onClick={() => setOpen((prev) => !prev)}
         aria-haspopup="listbox"
         aria-expanded={open}
-        className="w-full h-10 px-3 rounded-lg border border-zinc-300 bg-white hover:border-zinc-400 focus:border-[#F85606] focus:ring-2 focus:ring-[#F85606]/15 outline-none text-sm text-left flex items-center justify-between gap-2 transition-colors disabled:opacity-50"
+        className="w-full h-10 px-3 rounded-lg border border-zinc-300 bg-white hover:border-zinc-400 focus:border-[#F85606] focus:ring-2 focus:ring-[#F85606]/15 outline-none text-sm text-left flex items-center justify-between gap-2 transition-colors disabled:opacity-50 min-w-0"
       >
         <span
           className={`truncate ${
@@ -93,7 +93,7 @@ export default function SearchableSelect({
       </button>
 
       {open && (
-        <div className="absolute left-0 right-0 mt-1.5 z-50 bg-white rounded-xl border border-zinc-200 shadow-xl overflow-hidden min-w-[200px]">
+        <div className="absolute left-0 right-0 mt-1.5 z-50 bg-white rounded-xl border border-zinc-200 shadow-xl overflow-hidden w-full max-w-full">
           <div className="p-2 border-b border-zinc-100 bg-zinc-50">
             <div className="relative flex items-center">
               <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 pointer-events-none" />
@@ -120,7 +120,7 @@ export default function SearchableSelect({
 
           <ul
             role="listbox"
-            className="max-h-56 overflow-y-auto py-1 overscroll-contain"
+            className="max-h-52 overflow-y-auto py-1 overscroll-contain"
           >
             {filtered.length === 0 ? (
               <li className="px-3 py-4 text-xs text-zinc-500 text-center">

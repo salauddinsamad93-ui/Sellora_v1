@@ -17,6 +17,14 @@ export interface ProductVariant {
   stock: number;
 }
 
+export interface ReviewVideo {
+  id: string;
+  thumbnail: string;
+  duration: string;
+  caption: string;
+  fb_video_url?: string;
+}
+
 export interface ProductReview {
   id: string;
   author: string;
@@ -26,6 +34,7 @@ export interface ProductReview {
   verified: boolean;
   comment: string;
   photos: string[];
+  videos?: ReviewVideo[];
 }
 
 export interface Product {
@@ -47,6 +56,8 @@ export interface Product {
   images: string[];
   visualKey?: string;
   fb_video_url?: string;
+  video_duration?: string;
+  video_highlights?: string[];
   description: string;
   specs: ProductSpecs;
   variants: ProductVariant[];
@@ -91,6 +102,14 @@ export interface CustomerUser {
 
 export type PaymentMethod = "COD" | "ADVANCE_BKASH" | "ADVANCE_NAGAD";
 
+export type OrderStatus =
+  | "Pending (12h Window)"
+  | "Confirmed"
+  | "Packed"
+  | "Shipped"
+  | "Delivered"
+  | "Cancelled";
+
 export interface OrderItem {
   product_id: string;
   name: string;
@@ -120,8 +139,11 @@ export interface Order {
   payment_method: PaymentMethod;
   advance_sender_phone?: string;
   advance_trx_id?: string;
-  status: "Confirmed" | "Processing" | "Shipped" | "Delivered";
+  status: OrderStatus;
   created_at: string;
+  /** ISO timestamp when the 12-hour self-cancel window expires and order auto-confirms */
+  pending_until?: string;
+  cancelled_at?: string;
 }
 
 export type SortOption = "recommended" | "top_selling" | "price_asc" | "price_desc";

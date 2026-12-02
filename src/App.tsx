@@ -114,6 +114,32 @@ export default function App() {
     }
   }, [currentUser?.address?.district]);
 
+  // Auto-confirm any pending order whose 12-hour window has elapsed
+  useEffect(() => {
+    const checkAutoConfirm = () => {
+      const nowMs = Date.now();
+      setOrders((prev) => {
+        let changed = false;
+        const next = prev.map((order) => {
+          if (order.status !== "Pending (12h Window)") return order;
+          const deadlineMs = order.pending_until
+            ? new Date(order.pending_until).getTime()
+            : new Date(order.created_at).getTime() + 12 * 60 * 60 * 1000;
+          if (nowMs >= deadlineMs) {
+            changed = true;
+            return { ...order, status: "Confirmed" as const };
+          }
+          return order;
+        });
+        return changed ? next : prev;
+      });
+    };
+
+    checkAutoConfirm();
+    const timer = window.setInterval(checkAutoConfirm, 30000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
     setTimeout(() => {
@@ -273,6 +299,27 @@ export default function App() {
     }
   };
 
+  const handleUpdateUserProfile = (updates: {
+    fullName: string;
+    mobile: string;
+    email: string;
+  }) => {
+    if (!activeUserId) return;
+    setUsers((prev) =>
+      prev.map((u) =>
+        u.id === activeUserId
+          ? {
+              ...u,
+              fullName: updates.fullName,
+              mobile: updates.mobile,
+              email: updates.email,
+            }
+          : u
+      )
+    );
+    showToast("Profile details updated");
+  };
+
   const handleUpdateUserAddress = (nextAddress: CustomerAddress) => {
     if (!activeUserId) return;
     setUsers((prev) =>
@@ -286,6 +333,35 @@ export default function App() {
     setCart([]);
   };
 
+  const handleCancelOrder = (orderId: string) => {
+    setOrders((prev) =>
+      prev.map((o) =>
+        o.order_id === orderId && o.status === "Pending (12h Window)"
+          ? {
+              ...o,
+              status: "Cancelled",
+              cancelled_at: new Date().toISOString(),
+            }
+          : o
+      )
+    );
+    showToast(`Order ${orderId} has been cancelled`);
+  };
+
+  const handleAutoConfirmOrder = (orderId: string) => {
+    setOrders((prev) =>
+      prev.map((o) =>
+        o.order_id === orderId && o.status === "Pending (12h Window)"
+          ? {
+              ...o,
+              status: "Confirmed",
+            }
+          : o
+      )
+    );
+    showToast(`Order ${orderId} is now Confirmed`);
+  };
+
   const handleLogout = () => {
     setActiveUserId(null);
     setPendingCheckoutIntent(false);
@@ -296,7 +372,7 @@ export default function App() {
   const cartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#f5f5f5] text-zinc-900">
+    <div className="min-h-screen w-full max-w-full overflow-x-hidden flex flex-col bg-[#f5f5f5] text-zinc-900">
       <Header
         products={MOCK_PRODUCTS}
         cartCount={cartCount}
@@ -318,7 +394,7 @@ export default function App() {
         }}
       />
 
-      <div className="flex-1">
+      <div className="flex-1 min-w-0">
         {view === "home" && (
           <Homepage
             products={MOCK_PRODUCTS}
@@ -379,7 +455,10 @@ export default function App() {
           <AccountPage
             currentUser={currentUser}
             orders={orders}
+            onUpdateProfile={handleUpdateUserProfile}
             onUpdateAddress={handleUpdateUserAddress}
+            onCancelOrder={handleCancelOrder}
+            onAutoConfirmOrder={handleAutoConfirmOrder}
             onLogout={handleLogout}
             onBackHome={goHome}
           />
@@ -482,10 +561,10 @@ export default function App() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-5 right-5 z-50 bg-zinc-950 text-white px-4 py-3 rounded-lg shadow-xl flex items-center gap-2.5 text-sm font-medium"
+          className="fixed bottom-4 left-3 right-3 sm:left-auto sm:right-5 sm:bottom-5 z-50 bg-zinc-950 text-white px-4 py-3 rounded-lg shadow-xl flex items-center gap-2.5 text-sm font-medium max-w-md sm:w-auto"
         >
           <CheckCircle2 className="w-4 h-4 text-[#F85606] shrink-0" />
-          <span>{toastMessage}</span>
+          <span className="truncate">{toastMessage}</span>
         </div>
       )}
     </div>

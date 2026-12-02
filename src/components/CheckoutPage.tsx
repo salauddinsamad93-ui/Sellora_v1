@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import {
   ArrowLeft,
-  CheckCircle2,
+  Clock,
   MapPin,
   AlertCircle,
   Edit3,
@@ -129,6 +129,9 @@ export default function CheckoutPage({
       onUpdateUserAddress(address);
     }
 
+    const now = new Date();
+    const pendingUntil = new Date(now.getTime() + 12 * 60 * 60 * 1000);
+
     const order: Order = {
       order_id: `DB-${Math.floor(100000 + Math.random() * 900000)}`,
       store_id: STORE_CONFIG.store_id,
@@ -156,8 +159,9 @@ export default function CheckoutPage({
       payment_method: paymentMethod,
       advance_sender_phone: isAdvance ? normalizeBDPhone(senderPhone) : undefined,
       advance_trx_id: isAdvance ? trxId.trim().toUpperCase() : undefined,
-      status: "Confirmed",
-      created_at: new Date().toISOString(),
+      status: "Pending (12h Window)",
+      created_at: now.toISOString(),
+      pending_until: pendingUntil.toISOString(),
     };
 
     onPlaceOrder(order);
@@ -167,32 +171,30 @@ export default function CheckoutPage({
 
   if (confirmedOrder) {
     return (
-      <main className="max-w-2xl mx-auto px-4 sm:px-6 py-8 sm:py-12">
-        <div className="bg-white rounded-xl border border-zinc-200 p-6 sm:p-8 space-y-6">
+      <main className="w-full max-w-2xl mx-auto px-3 sm:px-6 py-6 sm:py-12 overflow-x-hidden">
+        <div className="bg-white rounded-xl border border-zinc-200 p-5 sm:p-8 space-y-6">
           <div className="space-y-2">
-            <div className="inline-flex items-center gap-2 text-emerald-700 font-semibold text-sm">
-              <CheckCircle2 className="w-5 h-5" />
-              <span>Order Confirmed · Preparing Shipment</span>
+            <div className="inline-flex items-center gap-2 text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-md font-semibold text-xs sm:text-sm">
+              <Clock className="w-4 h-4 shrink-0" />
+              <span>Order Placed · Pending (12h Window)</span>
             </div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-zinc-950">
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-zinc-950 break-words">
               Thank you, {confirmedOrder.customer_name.split(" ")[0]}
             </h1>
-            <p className="text-sm text-zinc-600">
+            <p className="text-sm text-zinc-600 leading-relaxed">
               Order{" "}
               <span className="font-mono font-semibold text-zinc-900">
                 {confirmedOrder.order_id}
               </span>{" "}
-              has been recorded. Dispatch SMS updates will be sent to{" "}
-              <span className="font-mono font-semibold text-zinc-900">
-                {confirmedOrder.customer_mobile}
-              </span>
-              .
+              has been recorded and will auto-confirm in 12 hours. You can cancel
+              this order anytime during the 12-hour window from{" "}
+              <span className="font-semibold text-zinc-900">My Orders</span>.
             </p>
           </div>
 
           <div className="border-t border-b border-zinc-200 py-4 space-y-1.5 text-sm">
             <p className="font-semibold text-zinc-900">Delivery Destination</p>
-            <p className="text-zinc-600">
+            <p className="text-zinc-600 break-words">
               {confirmedOrder.delivery_address.exactAddress},{" "}
               {confirmedOrder.delivery_address.upazila},{" "}
               {confirmedOrder.delivery_address.district},{" "}
@@ -261,7 +263,7 @@ export default function CheckoutPage({
   }
 
   return (
-    <main className="max-w-6xl mx-auto px-3 sm:px-5 py-5 sm:py-7">
+    <main className="w-full max-w-6xl mx-auto px-3 sm:px-5 py-5 sm:py-7 overflow-x-hidden">
       <button
         type="button"
         onClick={onBackHome}
@@ -277,10 +279,10 @@ export default function CheckoutPage({
 
       <form
         onSubmit={handleConfirmOrder}
-        className="grid lg:grid-cols-12 gap-5 items-start"
+        className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start"
       >
         {/* Left Column: 1-Click Saved Address + Payment Selection */}
-        <div className="lg:col-span-7 space-y-4">
+        <div className="lg:col-span-7 min-w-0 space-y-4">
           {error && (
             <div className="p-3.5 rounded-lg bg-rose-50 border border-rose-200 flex items-start gap-2.5 text-sm text-rose-800">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -326,8 +328,8 @@ export default function CheckoutPage({
                 </p>
               </div>
             ) : (
-              <div className="space-y-3.5 pt-1">
-                <div className="grid sm:grid-cols-3 gap-2.5">
+              <div className="space-y-3.5 pt-1 min-w-0">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                   <SearchableSelect
                     label="Division (বিভাগ)"
                     value={address.division}
@@ -482,8 +484,8 @@ export default function CheckoutPage({
             </div>
 
             {isAdvance && (
-              <div className="p-3.5 rounded-lg bg-[#fafafa] border border-zinc-200 grid sm:grid-cols-2 gap-3">
-                <div className="space-y-1">
+              <div className="p-3.5 rounded-lg bg-[#fafafa] border border-zinc-200 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1 min-w-0">
                   <label className="text-xs font-semibold text-zinc-800 block">
                     Sender Mobile Number *
                   </label>
@@ -501,7 +503,7 @@ export default function CheckoutPage({
                   />
                 </div>
 
-                <div className="space-y-1">
+                <div className="space-y-1 min-w-0">
                   <label className="text-xs font-semibold text-zinc-800 block">
                     Transaction ID (TrxID) *
                   </label>
@@ -520,7 +522,7 @@ export default function CheckoutPage({
         </div>
 
         {/* Right Column: Order Summary */}
-        <aside className="lg:col-span-5 bg-white rounded-xl border border-zinc-200/80 p-4 sm:p-5 space-y-4 lg:sticky lg:top-20">
+        <aside className="lg:col-span-5 min-w-0 bg-white rounded-xl border border-zinc-200/80 p-4 sm:p-5 space-y-4 lg:sticky lg:top-20">
           <h2 className="text-base font-bold text-zinc-950">Order Summary</h2>
 
           <ul className="divide-y divide-zinc-100 max-h-72 overflow-y-auto">

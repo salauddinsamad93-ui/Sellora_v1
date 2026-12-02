@@ -28,6 +28,12 @@ export const MOCK_PRODUCTS: Product[] = [
     review_count: 64,
     images: [GENERATED_IMAGES.cottonShirt, "svg:shirt-sky", "svg:shirt-navy"],
     fb_video_url: "https://www.facebook.com/facebook/videos/10153231379946729/",
+    video_duration: "0:18",
+    video_highlights: [
+      "100% long-staple combed cotton weave close-up",
+      "Structured collar stays & double-needle cuff stitching",
+      "Available in White, Sky Blue, and Navy Blue (M–XXL)",
+    ],
     description:
       "Tailored in Bangladesh from breathable 100% long-staple combed cotton. Engineered for humid summer weather with structured collar stays, crisp cuffs, and clean double-needle stitching suitable for office and formal occasions.",
     specs: {
@@ -53,7 +59,16 @@ export const MOCK_PRODUCTS: Product[] = [
         verified: true,
         comment:
           "Soft combed cotton and breathable through long Dhaka office commutes. Stitching around the cuffs and collar is very clean.",
-        photos: [GENERATED_IMAGES.cottonShirt],
+        photos: [GENERATED_IMAGES.cottonShirt, "svg:shirt-sky"],
+        videos: [
+          {
+            id: "rvid-1",
+            thumbnail: GENERATED_IMAGES.cottonShirt,
+            duration: "0:12",
+            caption: "Fabric texture & unboxing check after delivery in Mirpur",
+            fb_video_url: "https://www.facebook.com/facebook/videos/10153231379946729/",
+          },
+        ],
       },
       {
         id: "rev-2",
@@ -64,7 +79,27 @@ export const MOCK_PRODUCTS: Product[] = [
         verified: true,
         comment:
           "True to standard Bangladeshi chest measurements. Ordered Sky Blue L and received in 2 days.",
-        photos: [],
+        photos: ["svg:shirt-navy"],
+        videos: [],
+      },
+      {
+        id: "rev-2b",
+        author: "Mehedi Hasan",
+        location: "Feni Sadar, Feni",
+        rating: 5,
+        date: "27 Oct 2026",
+        verified: true,
+        comment:
+          "Very neat collar fold even after two washes. Paid via bKash advance and got the ৳30 discount immediately.",
+        photos: [GENERATED_IMAGES.cottonShirt],
+        videos: [
+          {
+            id: "rvid-2",
+            thumbnail: "svg:shirt-sky",
+            duration: "0:10",
+            caption: "Quick fit & button quality clip",
+          },
+        ],
       },
     ],
   },
@@ -84,6 +119,12 @@ export const MOCK_PRODUCTS: Product[] = [
     review_count: 39,
     images: ["svg:shirt-oxford", GENERATED_IMAGES.cottonShirt],
     visualKey: "shirt-oxford",
+    fb_video_url: "https://www.facebook.com/facebook/videos/10153231379946729/",
+    video_duration: "0:14",
+    video_highlights: [
+      "Pre-washed cotton Oxford micro-check weave",
+      "Breathable half-sleeve summer fit",
+    ],
     description:
       "Lightweight Oxford weave casual shirt with subtle woven micro-check pattern. Enzyme pre-washed to prevent post-laundry shrinkage.",
     specs: {
@@ -108,7 +149,15 @@ export const MOCK_PRODUCTS: Product[] = [
         verified: true,
         comment:
           "Neat slim cut and accurate olive shade. Arrived well packed in Rajshahi within 3 days.",
-        photos: [GENERATED_IMAGES.cottonShirt],
+        photos: ["svg:shirt-oxford", GENERATED_IMAGES.cottonShirt],
+        videos: [
+          {
+            id: "rvid-3",
+            thumbnail: "svg:shirt-oxford",
+            duration: "0:11",
+            caption: "Close-up of the Oxford weave texture",
+          },
+        ],
       },
     ],
   },
@@ -226,6 +275,12 @@ export const MOCK_PRODUCTS: Product[] = [
     review_count: 112,
     images: [GENERATED_IMAGES.chargerFan, "svg:fan-table"],
     fb_video_url: "https://www.facebook.com/facebook/videos/10153231379946729/",
+    video_duration: "0:22",
+    video_highlights: [
+      "Up to 8 hours battery backup during load-shedding",
+      "Brushless copper motor with 5-LED charge level display",
+      "Built-in emergency night LED + USB mobile charger port",
+    ],
     description:
       "Engineered for reliable load-shedding backup across Bangladesh. Equipped with a high-torque brushless copper motor, dual 6V 7Ah sealed lead-acid battery bank, 5-level LED charge gauge, emergency night light, and USB phone output.",
     specs: {
@@ -250,6 +305,15 @@ export const MOCK_PRODUCTS: Product[] = [
         comment:
           "Easily runs 7.5 hours on medium speed during power outages. Airflow reaches across our entire bedroom quietly.",
         photos: [GENERATED_IMAGES.chargerFan],
+        videos: [
+          {
+            id: "rvid-fan-1",
+            thumbnail: GENERATED_IMAGES.chargerFan,
+            duration: "0:15",
+            caption: "Speed test & noise check on DC battery mode in Uttara",
+            fb_video_url: "https://www.facebook.com/facebook/videos/10153231379946729/",
+          },
+        ],
       },
       {
         id: "rev-5",
@@ -260,7 +324,15 @@ export const MOCK_PRODUCTS: Product[] = [
         verified: true,
         comment:
           "Arrived intact with thick protective foam and stamped 1-year warranty card inside the box.",
-        photos: [],
+        photos: ["svg:fan-table"],
+        videos: [
+          {
+            id: "rvid-fan-2",
+            thumbnail: "svg:fan-table",
+            duration: "0:11",
+            caption: "Unboxing foam safety & LED battery gauge demo",
+          },
+        ],
       },
     ],
   },
@@ -280,6 +352,12 @@ export const MOCK_PRODUCTS: Product[] = [
     review_count: 54,
     images: ["svg:fan-table", GENERATED_IMAGES.chargerFan],
     visualKey: "fan-table",
+    fb_video_url: "https://www.facebook.com/facebook/videos/10153231379946729/",
+    video_duration: "0:16",
+    video_highlights: [
+      "Folds flat for hostel & study table portability",
+      "6-hour quiet backup with USB Type-C fast charge",
+    ],
     description:
       "Compact telescopic folding charger fan suited for study desks, university halls, and bedside tables. Recharges directly from USB Type-C wall adapters or power banks.",
     specs: {
@@ -303,7 +381,8 @@ export const MOCK_PRODUCTS: Product[] = [
         verified: true,
         comment:
           "Whisper quiet on speed 1 and 2, ideal for late-night exam prep during load-shedding.",
-        photos: [],
+        photos: ["svg:fan-table"],
+        videos: [],
       },
     ],
   },
@@ -415,6 +494,12 @@ export const MOCK_PRODUCTS: Product[] = [
     review_count: 68,
     images: [GENERATED_IMAGES.kitchenMixer, "svg:kettle"],
     fb_video_url: "https://www.facebook.com/facebook/videos/10153231379946729/",
+    video_duration: "0:19",
+    video_highlights: [
+      "750W 100% pure copper motor for dry & wet spice grinding",
+      "3 heavy-gauge food-grade stainless steel locking jars",
+      "2-year official motor warranty across Bangladesh",
+    ],
     description:
       "Heavy-duty 750W pure copper winding motor built specifically for Bangladeshi spice grinding—whole turmeric, dry chili, ginger-garlic paste, chutneys, and daily smoothies.",
     specs: {
@@ -438,6 +523,15 @@ export const MOCK_PRODUCTS: Product[] = [
         comment:
           "Grinds dry spices and ginger-garlic paste effortlessly without heating up. Jar locks feel sturdy.",
         photos: [GENERATED_IMAGES.kitchenMixer],
+        videos: [
+          {
+            id: "rvid-mix-1",
+            thumbnail: GENERATED_IMAGES.kitchenMixer,
+            duration: "0:14",
+            caption: "Live spice grinding test on speed 3",
+            fb_video_url: "https://www.facebook.com/facebook/videos/10153231379946729/",
+          },
+        ],
       },
     ],
   },
@@ -548,6 +642,12 @@ export const MOCK_PRODUCTS: Product[] = [
     rating: 4.8,
     review_count: 78,
     images: [GENERATED_IMAGES.beardTrimmer],
+    fb_video_url: "https://www.facebook.com/facebook/videos/10153231379946729/",
+    video_duration: "0:16",
+    video_highlights: [
+      "Self-sharpening titanium T-blade with zero-tug trim",
+      "4 precision combs (1mm, 3mm, 5mm, 7mm) + USB-C fast charge",
+    ],
     description:
       "Precision self-sharpening titanium T-blade trimmer with 4 length guide combs (1mm, 3mm, 5mm, 7mm), USB-C fast charging, and 90-minute cordless runtime.",
     specs: {
@@ -571,6 +671,14 @@ export const MOCK_PRODUCTS: Product[] = [
         comment:
           "Cuts evenly on a single pass with zero tugging. Battery holds charge across several trims.",
         photos: [GENERATED_IMAGES.beardTrimmer],
+        videos: [
+          {
+            id: "rvid-trm-1",
+            thumbnail: GENERATED_IMAGES.beardTrimmer,
+            duration: "0:13",
+            caption: "Motor sound & comb attachment clip",
+          },
+        ],
       },
     ],
   },
@@ -679,6 +787,12 @@ export const MOCK_PRODUCTS: Product[] = [
     rating: 4.8,
     review_count: 57,
     images: [GENERATED_IMAGES.studyLamp],
+    fb_video_url: "https://www.facebook.com/facebook/videos/10153231379946729/",
+    video_duration: "0:15",
+    video_highlights: [
+      "3 eye-comfort light temperatures (Warm, Natural, Cool)",
+      "5-hour cordless battery backup with touch dimming",
+    ],
     description:
       "Flicker-free eye-comfort desk lamp with 180-degree folding arm, touch dimming, 3 color temperatures (Warm, Natural, Cool White), and built-in rechargeable lithium battery.",
     specs: {
@@ -702,6 +816,14 @@ export const MOCK_PRODUCTS: Product[] = [
         comment:
           "Warm light mode reduces eye fatigue during late-night study sessions and works seamlessly through power cuts.",
         photos: [GENERATED_IMAGES.studyLamp],
+        videos: [
+          {
+            id: "rvid-lmp-1",
+            thumbnail: GENERATED_IMAGES.studyLamp,
+            duration: "0:10",
+            caption: "Touch dimming brightness test on study desk",
+          },
+        ],
       },
     ],
   },
@@ -811,6 +933,12 @@ export const MOCK_PRODUCTS: Product[] = [
     rating: 4.9,
     review_count: 108,
     images: [GENERATED_IMAGES.kidsTablet],
+    fb_video_url: "https://www.facebook.com/facebook/videos/10153231379946729/",
+    video_duration: "0:14",
+    video_highlights: [
+      "Zero glare & radiation-free colorful LCD drawing surface",
+      "One-tap erase button + back screen lock switch",
+    ],
     description:
       "Paperless, glare-free colorful LCD writing pad for children's Bangla and English alphabet practice, arithmetic, and drawing. Includes pressure-sensitive stylus, one-tap clear button, and lock switch.",
     specs: {
@@ -835,6 +963,14 @@ export const MOCK_PRODUCTS: Product[] = [
         comment:
           "My 5-year-old practices Bangla and English letters every evening without wasting paper or staring at bright phone screens.",
         photos: [GENERATED_IMAGES.kidsTablet],
+        videos: [
+          {
+            id: "rvid-lcd-1",
+            thumbnail: GENERATED_IMAGES.kidsTablet,
+            duration: "0:12",
+            caption: "Drawing & one-button erase demo",
+          },
+        ],
       },
     ],
   },

@@ -76,8 +76,8 @@ export default function Header({
   };
 
   return (
-    <header className="sticky top-0 z-40 bg-white border-b border-zinc-200 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
-      <div className="max-w-7xl mx-auto px-3 sm:px-5 h-14 sm:h-[60px] flex items-center justify-between gap-2.5 sm:gap-6">
+    <header className="sticky top-0 z-40 w-full max-w-full bg-white border-b border-zinc-200 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+      <div className="w-full max-w-7xl mx-auto px-2.5 sm:px-5 h-14 sm:h-[60px] flex items-center justify-between gap-2 sm:gap-6">
         {/* Zone 1: Single-line Store Wordmark */}
         <button
           type="button"
@@ -86,15 +86,15 @@ export default function Header({
             setShowDropdown(false);
             onGoHome();
           }}
-          className="font-display text-lg sm:text-xl font-extrabold tracking-tight text-[#F85606] whitespace-nowrap shrink-0 hover:opacity-90 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F85606] rounded"
+          className="font-display text-base sm:text-xl font-extrabold tracking-tight text-[#F85606] whitespace-nowrap shrink-0 hover:opacity-90 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F85606] rounded"
         >
           {STORE_CONFIG.storeName}
         </button>
 
         {/* Zone 2: Smart Search Bar with Live Autocomplete */}
-        <div ref={searchWrapperRef} className="relative flex-1 max-w-2xl">
-          <form onSubmit={handleSubmit} className="relative flex items-center">
-            <Search className="w-4 h-4 text-zinc-400 absolute left-3 pointer-events-none" />
+        <div ref={searchWrapperRef} className="relative flex-1 min-w-0 max-w-2xl">
+          <form onSubmit={handleSubmit} className="relative flex items-center w-full min-w-0">
+            <Search className="w-4 h-4 text-zinc-400 absolute left-2.5 sm:left-3 pointer-events-none" />
             <input
               type="text"
               value={inputVal}
@@ -103,9 +103,9 @@ export default function Header({
                 setInputVal(e.target.value);
                 setShowDropdown(true);
               }}
-              placeholder="Search Shirt, Charger Fan, Kettle..."
+              placeholder="Search Shirt, Fan..."
               aria-label="Search products"
-              className="w-full h-9 sm:h-10 pl-9 pr-16 sm:pr-20 text-sm bg-[#f5f5f5] hover:bg-zinc-200/70 focus:bg-white rounded-lg border border-zinc-200 focus:border-[#F85606] focus:ring-2 focus:ring-[#F85606]/15 outline-none transition-all text-zinc-900 placeholder:text-zinc-500"
+              className="w-full min-w-0 h-9 sm:h-10 pl-8 sm:pl-9 pr-14 sm:pr-20 text-xs sm:text-sm bg-[#f5f5f5] hover:bg-zinc-200/70 focus:bg-white rounded-lg border border-zinc-200 focus:border-[#F85606] focus:ring-2 focus:ring-[#F85606]/15 outline-none transition-all text-zinc-900 placeholder:text-zinc-500"
             />
             {inputVal && (
               <button
@@ -123,7 +123,7 @@ export default function Header({
             <button
               type="submit"
               aria-label="Submit search"
-              className="absolute right-1 h-7 sm:h-8 px-2.5 sm:px-3.5 bg-[#F85606] hover:bg-[#e04a02] text-white text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0"
+              className="absolute right-1 h-7 sm:h-8 px-2 sm:px-3.5 bg-[#F85606] hover:bg-[#e04a02] text-white text-[11px] sm:text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0"
             >
               Search
             </button>
