@@ -1,0 +1,6 @@
+{
+  "name": "DeshBazaar",
+  "description": "Mobile-first multi-category online storefront for Bangladesh featuring smart search, dynamic specification filters, and nationwide delivery.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

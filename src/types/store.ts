@@ -1,0 +1,127 @@
+export type CategoryId =
+  | "Home Appliances"
+  | "Kitchen Appliances"
+  | "Fashion"
+  | "Health & Body Care"
+  | "Study & Stationery"
+  | "Kids Toys & Appliances";
+
+export type ProductSpecs = Record<string, string | string[]>;
+
+export interface ProductVariant {
+  id: string;
+  label: string;
+  color?: string;
+  size?: string;
+  price: number;
+  stock: number;
+}
+
+export interface ProductReview {
+  id: string;
+  author: string;
+  location: string;
+  rating: number;
+  date: string;
+  verified: boolean;
+  comment: string;
+  photos: string[];
+}
+
+export interface Product {
+  id: string;
+  store_id: string;
+  name: string;
+  slug: string;
+  category: CategoryId;
+  selling_price: number;
+  compare_at_price: number;
+  /** Internal cost price — strictly hidden from Customer Panel UI */
+  buying_price: number;
+  /** Minimum negotiable threshold for AI Messenger bot — strictly hidden from Customer Panel UI */
+  min_price: number;
+  stock: number;
+  sold_count: number;
+  rating: number;
+  review_count: number;
+  images: string[];
+  visualKey?: string;
+  fb_video_url?: string;
+  description: string;
+  specs: ProductSpecs;
+  variants: ProductVariant[];
+  reviews: ProductReview[];
+}
+
+export interface CartItem {
+  key: string;
+  product_id: string;
+  store_id: string;
+  name: string;
+  category: CategoryId;
+  image: string;
+  visualKey?: string;
+  variant_id: string | null;
+  variant_label: string;
+  unit_price: number;
+  /** Future-ready field for Supabase / AI Messenger negotiated orders */
+  final_agreed_price: number;
+  quantity: number;
+  max_stock: number;
+  specs: ProductSpecs;
+}
+
+export interface CustomerAddress {
+  division: string;
+  district: string;
+  upazila: string;
+  exactAddress: string;
+}
+
+export interface CustomerUser {
+  id: string;
+  store_id: string;
+  fullName: string;
+  mobile: string;
+  email: string;
+  passwordHash: string;
+  address: CustomerAddress;
+  created_at: string;
+}
+
+export type PaymentMethod = "COD" | "ADVANCE_BKASH" | "ADVANCE_NAGAD";
+
+export interface OrderItem {
+  product_id: string;
+  name: string;
+  variant_id: string | null;
+  variant_label: string;
+  quantity: number;
+  unit_price: number;
+  final_agreed_price: number;
+  specs: ProductSpecs;
+  image: string;
+  visualKey?: string;
+}
+
+export interface Order {
+  order_id: string;
+  store_id: string;
+  customer_id: string;
+  customer_name: string;
+  customer_mobile: string;
+  customer_email: string;
+  delivery_address: CustomerAddress;
+  items: OrderItem[];
+  subtotal: number;
+  delivery_charge: number;
+  advance_discount: number;
+  grand_total: number;
+  payment_method: PaymentMethod;
+  advance_sender_phone?: string;
+  advance_trx_id?: string;
+  status: "Confirmed" | "Processing" | "Shipped" | "Delivered";
+  created_at: string;
+}
+
+export type SortOption = "recommended" | "top_selling" | "price_asc" | "price_desc";
