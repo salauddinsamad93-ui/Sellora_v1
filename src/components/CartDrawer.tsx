@@ -1,5 +1,5 @@
 import React from "react";
-import { X, Minus, Plus, Trash2, ShoppingBag, ArrowRight } from "lucide-react";
+import { X, Minus, Plus, Trash2, ShoppingCart, ArrowRight } from "lucide-react";
 import { STORE_CONFIG } from "../config/storeConfig";
 import { ALL_DISTRICTS } from "../data/bdLocations";
 import { CartItem } from "../types/store";
@@ -9,6 +9,7 @@ import {
   isInsideDhaka,
 } from "../utils/formatters";
 import ProductVisual from "./ProductVisual";
+import SearchableSelect from "./SearchableSelect";
 
 interface CartDrawerProps {
   isOpen: boolean;
@@ -41,12 +42,21 @@ export default function CartDrawer({
     (sum, item) => sum + item.final_agreed_price * item.quantity,
     0
   );
-  const deliveryCharge = items.length > 0 ? calculateDeliveryFee(selectedDistrict) : 0;
+  const deliveryCharge =
+    items.length > 0 ? calculateDeliveryFee(selectedDistrict) : 0;
   const advanceDiscount =
     items.length > 0 && advancePaymentEnabled
       ? STORE_CONFIG.advancePaymentDiscount
       : 0;
   const grandTotal = Math.max(0, subtotal + deliveryCharge - advanceDiscount);
+
+  const districtOptions = ALL_DISTRICTS.map((dist) => ({
+    value: dist,
+    label:
+      dist === "Dhaka"
+        ? "Dhaka (Inside Dhaka — ৳60)"
+        : `${dist} (Outside Dhaka — ৳120)`,
+  }));
 
   return (
     <div
@@ -62,7 +72,7 @@ export default function CartDrawer({
 
       <div className="relative w-full max-w-md bg-white h-full shadow-2xl flex flex-col">
         {/* Drawer Header */}
-        <div className="px-5 py-4 border-b border-zinc-200 flex items-center justify-between">
+        <div className="px-5 py-3.5 border-b border-zinc-200 flex items-center justify-between">
           <div>
             <h2 className="text-base font-bold text-zinc-950">Shopping Cart</h2>
             <p className="text-xs text-zinc-500 tabular-nums">
@@ -82,8 +92,8 @@ export default function CartDrawer({
         {/* Cart Items List */}
         {items.length === 0 ? (
           <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-3">
-            <div className="w-14 h-14 rounded-2xl bg-zinc-100 text-zinc-400 flex items-center justify-center">
-              <ShoppingBag className="w-7 h-7" />
+            <div className="w-14 h-14 rounded-2xl bg-[#f5f5f5] text-zinc-400 flex items-center justify-center">
+              <ShoppingCart className="w-7 h-7" />
             </div>
             <p className="text-base font-bold text-zinc-900">Your cart is empty</p>
             <p className="text-sm text-zinc-500 max-w-xs">
@@ -92,7 +102,7 @@ export default function CartDrawer({
             <button
               type="button"
               onClick={onClose}
-              className="mt-2 px-5 py-2.5 rounded-lg bg-zinc-900 text-white text-sm font-semibold hover:bg-zinc-800 transition-colors"
+              className="mt-2 px-5 py-2.5 rounded-lg bg-[#F85606] hover:bg-[#e04a02] text-white text-sm font-semibold transition-colors"
             >
               Continue Shopping
             </button>
@@ -101,14 +111,14 @@ export default function CartDrawer({
           <>
             <div className="flex-1 overflow-y-auto divide-y divide-zinc-100 px-5">
               {items.map((item) => (
-                <div key={item.key} className="py-4 flex gap-3.5">
-                  <div className="w-20 h-16 rounded-lg overflow-hidden bg-zinc-100 border border-zinc-200/70 shrink-0">
+                <div key={item.key} className="py-3.5 flex gap-3">
+                  <div className="w-18 h-14 rounded-md overflow-hidden bg-zinc-100 border border-zinc-200/70 shrink-0">
                     <ProductVisual src={item.image} alt={item.name} />
                   </div>
 
                   <div className="flex-1 min-w-0 space-y-1">
                     <div className="flex items-start justify-between gap-2">
-                      <p className="text-sm font-semibold text-zinc-900 line-clamp-2 leading-snug">
+                      <p className="text-sm font-medium text-zinc-900 line-clamp-2 leading-snug">
                         {item.name}
                       </p>
                       <button
@@ -125,7 +135,7 @@ export default function CartDrawer({
                       <p className="text-xs text-zinc-500">{item.variant_label}</p>
                     )}
 
-                    <div className="pt-1.5 flex items-center justify-between gap-3">
+                    <div className="pt-1 flex items-center justify-between gap-3">
                       <div className="inline-flex items-center border border-zinc-200 rounded-md">
                         <button
                           type="button"
@@ -148,7 +158,7 @@ export default function CartDrawer({
                         </button>
                       </div>
 
-                      <p className="text-sm font-bold text-zinc-950 tabular-nums">
+                      <p className="text-sm font-bold text-[#F85606] tabular-nums">
                         {formatTaka(item.final_agreed_price * item.quantity)}
                       </p>
                     </div>
@@ -158,35 +168,30 @@ export default function CartDrawer({
             </div>
 
             {/* Smart Price Calculator Footer */}
-            <div className="border-t border-zinc-200 bg-zinc-50 p-5 space-y-4">
-              {/* Delivery Zone Selector */}
-              <div className="space-y-1.5">
+            <div className="border-t border-zinc-200 bg-[#f5f5f5] p-4 sm:p-5 space-y-3.5">
+              {/* Searchable 64-District Delivery Zone Selector */}
+              <div className="space-y-1">
                 <div className="flex items-center justify-between text-xs">
-                  <label htmlFor="cart-district-select" className="font-semibold text-zinc-800">
+                  <span className="font-semibold text-zinc-800">
                     Delivery District (জেলা)
-                  </label>
-                  <span className="text-zinc-500 tabular-nums">
+                  </span>
+                  <span className="text-zinc-600 font-medium tabular-nums">
                     {isInsideDhaka(selectedDistrict)
                       ? "Inside Dhaka · ৳60"
                       : "Outside Dhaka · ৳120"}
                   </span>
                 </div>
-                <select
+                <SearchableSelect
                   id="cart-district-select"
                   value={selectedDistrict}
-                  onChange={(e) => onChangeDistrict(e.target.value)}
-                  className="w-full h-10 px-3 rounded-lg bg-white border border-zinc-300 text-sm text-zinc-900 font-medium focus:border-emerald-700 outline-none"
-                >
-                  {ALL_DISTRICTS.map((dist) => (
-                    <option key={dist} value={dist}>
-                      {dist} {dist === "Dhaka" ? "(Inside Dhaka — ৳60)" : "(Outside Dhaka — ৳120)"}
-                    </option>
-                  ))}
-                </select>
+                  options={districtOptions}
+                  searchPlaceholder="Search any of 64 districts..."
+                  onChange={onChangeDistrict}
+                />
               </div>
 
               {/* Advance Payment Discount Toggle */}
-              <label className="flex items-start justify-between gap-3 p-3 rounded-lg bg-white border border-zinc-200 cursor-pointer hover:border-emerald-600 transition-colors">
+              <label className="flex items-start justify-between gap-3 p-3 rounded-lg bg-white border border-zinc-200 cursor-pointer hover:border-[#F85606] transition-colors">
                 <div className="space-y-0.5">
                   <span className="text-sm font-semibold text-zinc-900 block">
                     Advance Payment (bKash / Nagad)
@@ -199,7 +204,7 @@ export default function CartDrawer({
                   type="checkbox"
                   checked={advancePaymentEnabled}
                   onChange={(e) => onToggleAdvancePayment(e.target.checked)}
-                  className="mt-0.5 w-5 h-5 rounded border-zinc-300 text-emerald-700 focus:ring-emerald-700 cursor-pointer shrink-0"
+                  className="mt-0.5 w-5 h-5 rounded border-zinc-300 accent-[#F85606] cursor-pointer shrink-0"
                 />
               </label>
 
@@ -225,16 +230,18 @@ export default function CartDrawer({
                     <span className="tabular-nums">-{formatTaka(advanceDiscount)}</span>
                   </div>
                 )}
-                <div className="flex justify-between text-base font-extrabold text-zinc-950 pt-2.5 border-t border-zinc-200">
+                <div className="flex justify-between text-base font-extrabold text-zinc-950 pt-2 border-t border-zinc-200">
                   <span>Grand Total</span>
-                  <span className="tabular-nums">{formatTaka(grandTotal)}</span>
+                  <span className="tabular-nums text-[#F85606]">
+                    {formatTaka(grandTotal)}
+                  </span>
                 </div>
               </div>
 
               <button
                 type="button"
                 onClick={onProceedCheckout}
-                className="w-full h-12 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
+                className="w-full h-11 rounded-lg bg-[#F85606] hover:bg-[#e04a02] text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
               >
                 <span>Proceed to Checkout</span>
                 <ArrowRight className="w-4 h-4" />

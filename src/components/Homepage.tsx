@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef, useMemo } from "react";
 import {
   ChevronLeft,
   ChevronRight,
@@ -9,6 +9,7 @@ import {
   BookOpen,
   Gamepad2,
   ArrowRight,
+  Loader2,
 } from "lucide-react";
 import { CATEGORIES, CategoryMeta } from "../config/storeConfig";
 import { CategoryId, Product } from "../types/store";
@@ -16,7 +17,10 @@ import { GENERATED_IMAGES } from "../data/mockProducts";
 import ProductCard from "./ProductCard";
 import ProductVisual from "./ProductVisual";
 
-const CATEGORY_ICONS: Record<CategoryMeta["iconName"], React.FC<{ className?: string }>> = {
+const CATEGORY_ICONS: Record<
+  CategoryMeta["iconName"],
+  React.FC<{ className?: string }>
+> = {
   Fan,
   Utensils,
   Shirt,
@@ -34,38 +38,39 @@ interface HeroSlide {
   searchQuery?: string;
   category?: CategoryId;
   image: string;
+  gradient: string;
 }
 
 const HERO_SLIDES: HeroSlide[] = [
   {
     id: "slide-fan",
-    kicker: "Home Appliances · Load-Shedding Ready",
+    kicker: "Load-Shedding Essential · Up to 8 Hr Backup",
     title: "AC/DC Rechargeable Charger Fans",
-    subtitle:
-      "Up to 8 hours of quiet battery backup with official warranty and nationwide delivery across all 64 districts.",
-    cta: "Shop Charger Fans",
+    subtitle: "৳60 Dhaka · ৳120 All Bangladesh · ৳30 Off on bKash/Nagad",
+    cta: "Shop Now",
     searchQuery: "Charger Fan",
     image: GENERATED_IMAGES.chargerFan,
+    gradient: "from-zinc-900 via-zinc-800 to-zinc-900",
   },
   {
     id: "slide-shirt",
-    kicker: "Fashion · Crafted in Bangladesh",
-    title: "100% Combed Cotton Tailored Shirts",
-    subtitle:
-      "Breathable weaves built for humid summers in standard Bangladeshi sizes from S to XXL.",
+    kicker: "Made in Bangladesh · 100% Combed Cotton",
+    title: "Formal & Casual Shirts from ৳690",
+    subtitle: "Breathable weaves tailored in standard BD sizes S–XXL",
     cta: "Explore Shirts",
     searchQuery: "Shirt",
     image: GENERATED_IMAGES.cottonShirt,
+    gradient: "from-[#1F2937] via-[#1E3A5F] to-[#111827]",
   },
   {
     id: "slide-kitchen",
-    kicker: "Kitchen Appliances · Save ৳30 on Advance Pay",
+    kicker: "Kitchen Upgrades · 2-Year Motor Warranty",
     title: "750W Copper-Motor Spice Grinders",
-    subtitle:
-      "Heavy-duty stainless steel jars designed for daily Bangladeshi cooking, backed by a 2-year motor warranty.",
-    cta: "Browse Kitchen Appliances",
+    subtitle: "Save ৳30 instantly with Advance bKash / Nagad payment",
+    cta: "View Kitchen",
     category: "Kitchen Appliances",
     image: GENERATED_IMAGES.kitchenMixer,
+    gradient: "from-[#7C2D12] via-[#C2410C] to-[#9A3412]",
   },
 ];
 
@@ -77,6 +82,9 @@ interface HomepageProps {
   onQuickAdd: (product: Product) => void;
 }
 
+const INITIAL_FEED_COUNT = 10;
+const FEED_BATCH_SIZE = 6;
+
 export default function Homepage({
   products,
   onSelectCategory,
@@ -85,204 +93,253 @@ export default function Homepage({
   onQuickAdd,
 }: HomepageProps) {
   const [slideIdx, setSlideIdx] = useState(0);
+  const [visibleCount, setVisibleCount] = useState(INITIAL_FEED_COUNT);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const sentinelRef = useRef<HTMLDivElement>(null);
 
+  // Auto-slide compact hero banner
   useEffect(() => {
     const timer = setInterval(() => {
       setSlideIdx((prev) => (prev + 1) % HERO_SLIDES.length);
-    }, 6000);
+    }, 5000);
     return () => clearInterval(timer);
   }, []);
 
-  const topSelling = [...products]
-    .sort((a, b) => b.sold_count - a.sold_count)
-    .slice(0, 8);
+  const topSelling = useMemo(
+    () => [...products].sort((a, b) => b.sold_count - a.sold_count).slice(0, 5),
+    [products]
+  );
+
+  // "Just For You" ordered mix of all catalog products for smooth infinite scrolling
+  const justForYouFeed = useMemo(() => {
+    const topIds = new Set(topSelling.map((p) => p.id));
+    const remaining = products.filter((p) => !topIds.has(p.id));
+    return [...remaining, ...topSelling];
+  }, [products, topSelling]);
+
+  const hasMore = visibleCount < justForYouFeed.length;
+
+  // Smooth IntersectionObserver infinite scroll / lazy-loading
+  useEffect(() => {
+    if (!hasMore) return;
+    const target = sentinelRef.current;
+    if (!target) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0].isIntersecting && !isLoadingMore) {
+          setIsLoadingMore(true);
+          setTimeout(() => {
+            setVisibleCount((prev) =>
+              Math.min(justForYouFeed.length, prev + FEED_BATCH_SIZE)
+            );
+            setIsLoadingMore(false);
+          }, 260);
+        }
+      },
+      { rootMargin: "220px 0px" }
+    );
+
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [hasMore, isLoadingMore, justForYouFeed.length]);
 
   const currentSlide = HERO_SLIDES[slideIdx];
+  const visibleJustForYou = justForYouFeed.slice(0, visibleCount);
 
   return (
-    <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-10 sm:space-y-14">
-      {/* 1. Editorial Split-Column Hero Slider */}
-      <section aria-label="Featured highlights" className="space-y-4">
-        <div className="relative rounded-2xl overflow-hidden bg-zinc-900 text-white border border-zinc-800">
-          <div className="grid lg:grid-cols-12 items-stretch min-h-[340px] sm:min-h-[400px]">
-            <div className="lg:col-span-6 p-6 sm:p-10 lg:p-12 flex flex-col justify-between gap-6">
-              <div className="space-y-4">
-                <p className="text-xs sm:text-sm font-medium text-emerald-300 tracking-wide">
-                  {currentSlide.kicker}
-                </p>
-                <h1 className="text-3xl sm:text-4xl lg:text-[42px] font-extrabold tracking-tight leading-[1.12] text-white">
-                  {currentSlide.title}
-                </h1>
-                <p className="text-sm sm:text-base text-zinc-300 leading-relaxed max-w-lg">
-                  {currentSlide.subtitle}
-                </p>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-4 pt-2">
+    <div className="bg-[#f5f5f5]">
+      {/* 1. Sleek Single-Row Horizontally Scrollable Compact Category Strip */}
+      <nav
+        aria-label="Shop categories"
+        className="bg-white border-b border-zinc-200/80"
+      >
+        <div className="max-w-7xl mx-auto px-3 sm:px-5">
+          <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar py-2">
+            {CATEGORIES.map((cat) => {
+              const Icon = CATEGORY_ICONS[cat.iconName];
+              return (
                 <button
+                  key={cat.id}
                   type="button"
-                  onClick={() =>
-                    currentSlide.category
-                      ? onSelectCategory(currentSlide.category)
-                      : onSearchQuery(currentSlide.searchQuery || "")
-                  }
-                  className="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-sm px-6 py-3 rounded-lg transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                  onClick={() => onSelectCategory(cat.id)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#f5f5f5] hover:bg-orange-50 text-zinc-800 hover:text-[#F85606] text-xs sm:text-[13px] font-medium whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F85606]"
                 >
-                  <span>{currentSlide.cta}</span>
-                  <ArrowRight className="w-4 h-4" />
+                  <Icon className="w-3.5 h-3.5 text-[#F85606] shrink-0" />
+                  <span>{cat.name}</span>
                 </button>
+              );
+            })}
+          </div>
+        </div>
+      </nav>
 
-                {/* Slider Controls */}
+      <main className="max-w-7xl mx-auto px-3 sm:px-5 pt-3 pb-8 space-y-5 sm:space-y-6">
+        {/* 2. Slim Animated Hero Banner (145px mobile, 215px desktop) */}
+        <section aria-label="Promotional banner">
+          <div
+            className={`relative rounded-xl overflow-hidden bg-gradient-to-r ${currentSlide.gradient} text-white h-[148px] sm:h-[215px] shadow-xs`}
+          >
+            <div className="grid grid-cols-12 h-full items-stretch">
+              <div className="col-span-8 sm:col-span-7 p-4 sm:px-8 sm:py-6 flex flex-col justify-between z-10">
+                <div className="space-y-1 sm:space-y-1.5">
+                  <p className="text-[11px] sm:text-xs font-medium text-orange-300 truncate">
+                    {currentSlide.kicker}
+                  </p>
+                  <h1 className="text-base sm:text-2xl lg:text-3xl font-extrabold tracking-tight leading-tight text-white line-clamp-2">
+                    {currentSlide.title}
+                  </h1>
+                  <p className="hidden sm:block text-xs sm:text-sm text-zinc-200/90 line-clamp-1">
+                    {currentSlide.subtitle}
+                  </p>
+                </div>
+
                 <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      currentSlide.category
+                        ? onSelectCategory(currentSlide.category)
+                        : onSearchQuery(currentSlide.searchQuery || "")
+                    }
+                    className="inline-flex items-center gap-1.5 bg-[#F85606] hover:bg-[#e04a02] text-white font-semibold text-xs sm:text-sm px-3.5 sm:px-5 py-1.5 sm:py-2 rounded-md transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <span>{currentSlide.cta}</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+
                   <div className="flex items-center gap-1.5">
                     {HERO_SLIDES.map((s, idx) => (
                       <button
                         key={s.id}
                         type="button"
                         onClick={() => setSlideIdx(idx)}
-                        aria-label={`Show slide ${idx + 1}`}
-                        className={`h-2 rounded-full transition-all ${
+                        aria-label={`Banner ${idx + 1}`}
+                        className={`h-1.5 rounded-full transition-all ${
                           idx === slideIdx
-                            ? "w-6 bg-white"
-                            : "w-2 bg-zinc-600 hover:bg-zinc-400"
+                            ? "w-5 bg-[#F85606]"
+                            : "w-1.5 bg-white/45 hover:bg-white/75"
                         }`}
                       />
                     ))}
                   </div>
-                  <div className="flex items-center gap-1.5 ml-2">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setSlideIdx(
-                          (prev) => (prev - 1 + HERO_SLIDES.length) % HERO_SLIDES.length
-                        )
-                      }
-                      aria-label="Previous banner"
-                      className="w-9 h-9 rounded-lg border border-zinc-700 hover:border-zinc-500 text-zinc-200 flex items-center justify-center transition-colors"
-                    >
-                      <ChevronLeft className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setSlideIdx((prev) => (prev + 1) % HERO_SLIDES.length)
-                      }
-                      aria-label="Next banner"
-                      className="w-9 h-9 rounded-lg border border-zinc-700 hover:border-zinc-500 text-zinc-200 flex items-center justify-center transition-colors"
-                    >
-                      <ChevronRight className="w-4 h-4" />
-                    </button>
-                  </div>
                 </div>
+              </div>
+
+              <div className="col-span-4 sm:col-span-5 relative h-full overflow-hidden">
+                <ProductVisual
+                  src={currentSlide.image}
+                  alt={currentSlide.title}
+                  className="w-full h-full object-cover"
+                />
+                <div className="absolute inset-y-0 left-0 w-10 sm:w-16 bg-gradient-to-r from-zinc-900/70 to-transparent pointer-events-none" />
               </div>
             </div>
 
-            <div className="lg:col-span-6 relative aspect-[4/3] lg:aspect-auto lg:h-full bg-zinc-800 overflow-hidden">
-              <ProductVisual
-                src={currentSlide.image}
-                alt={currentSlide.title}
-                className="w-full h-full object-cover"
-              />
-              <div className="hidden lg:block absolute inset-y-0 left-0 w-20 bg-gradient-to-r from-zinc-900 to-transparent pointer-events-none" />
-            </div>
-          </div>
-        </div>
-
-        {/* Full-Width Delivery & Payment Terms Row */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-px bg-zinc-200 border border-zinc-200 rounded-xl overflow-hidden">
-          <div className="bg-white px-4 py-3.5">
-            <p className="text-sm font-semibold text-zinc-900 tabular-nums">
-              Inside Dhaka ৳60
-            </p>
-            <p className="text-xs text-zinc-500 mt-0.5">24–48 hour doorstep delivery</p>
-          </div>
-          <div className="bg-white px-4 py-3.5">
-            <p className="text-sm font-semibold text-zinc-900 tabular-nums">
-              Outside Dhaka ৳120
-            </p>
-            <p className="text-xs text-zinc-500 mt-0.5">All 64 districts & upazilas</p>
-          </div>
-          <div className="bg-white px-4 py-3.5">
-            <p className="text-sm font-semibold text-zinc-900 tabular-nums">
-              Save ৳30 on Advance Pay
-            </p>
-            <p className="text-xs text-zinc-500 mt-0.5">Instant discount via bKash or Nagad</p>
-          </div>
-          <div className="bg-white px-4 py-3.5">
-            <p className="text-sm font-semibold text-zinc-900">Cash on Delivery</p>
-            <p className="text-xs text-zinc-500 mt-0.5">Inspect parcel before paying</p>
-          </div>
-        </div>
-      </section>
-
-      {/* 2. Shop by Category Grid (6 Curated Departments) */}
-      <section aria-labelledby="categories-heading" className="space-y-5">
-        <div className="flex items-end justify-between gap-4">
-          <div>
-            <h2
-              id="categories-heading"
-              className="text-xl sm:text-2xl font-bold tracking-tight text-zinc-950"
+            {/* Subtle Desktop Arrows */}
+            <button
+              type="button"
+              onClick={() =>
+                setSlideIdx(
+                  (prev) => (prev - 1 + HERO_SLIDES.length) % HERO_SLIDES.length
+                )
+              }
+              aria-label="Previous slide"
+              className="hidden sm:flex absolute left-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/30 hover:bg-black/55 text-white items-center justify-center transition-colors"
             >
-              Shop by Category
-            </h2>
-            <p className="text-sm text-zinc-500 mt-1">
-              Select a department to explore context-aware specifications and stock
-            </p>
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setSlideIdx((prev) => (prev + 1) % HERO_SLIDES.length)
+              }
+              aria-label="Next slide"
+              className="hidden sm:flex absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/30 hover:bg-black/55 text-white items-center justify-center transition-colors"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
           </div>
-        </div>
+        </section>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">
-          {CATEGORIES.map((cat) => {
-            const Icon = CATEGORY_ICONS[cat.iconName];
-            return (
-              <button
-                key={cat.id}
-                type="button"
-                onClick={() => onSelectCategory(cat.id)}
-                className="group bg-white border border-zinc-200/90 hover:border-emerald-700 rounded-xl p-4 sm:p-5 text-left transition-all duration-150 hover:-translate-y-0.5 flex flex-col justify-between gap-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700"
-              >
-                <div className="w-10 h-10 rounded-lg bg-zinc-100 group-hover:bg-emerald-700 text-zinc-700 group-hover:text-white flex items-center justify-center transition-colors">
-                  <Icon className="w-5 h-5" />
-                </div>
-                <div>
-                  <p className="text-sm font-semibold text-zinc-900 group-hover:text-emerald-800 leading-snug">
-                    {cat.name}
-                  </p>
-                  <p className="text-xs text-zinc-500 mt-1">{cat.bnName}</p>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* 3. Top Selling Products (Clean Grid — Strictly NO Filters on Homepage) */}
-      <section aria-labelledby="top-selling-heading" className="space-y-5">
-        <div className="flex items-end justify-between gap-4">
-          <div>
+        {/* 3. Immediate Above-the-Fold "Top Selling" Product Grid (NO Filters) */}
+        <section aria-labelledby="top-selling-heading" className="space-y-3">
+          <div className="flex items-center justify-between gap-3">
             <h2
               id="top-selling-heading"
-              className="text-xl sm:text-2xl font-bold tracking-tight text-zinc-950"
+              className="text-base sm:text-lg font-bold tracking-tight text-zinc-900"
             >
-              Top Selling Products
+              Top Selling
             </h2>
-            <p className="text-sm text-zinc-500 mt-1">
-              Most ordered essentials across Bangladesh this season
-            </p>
+            <span className="text-xs text-zinc-500">
+              ৳60 Dhaka · ৳120 Outside · ৳30 Off Advance
+            </span>
           </div>
-        </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-6">
-          {topSelling.map((product) => (
-            <ProductCard
-              key={product.id}
-              product={product}
-              onOpenProduct={onOpenProduct}
-              onQuickAdd={onQuickAdd}
-            />
-          ))}
-        </div>
-      </section>
-    </main>
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5 sm:gap-3.5">
+            {topSelling.map((product) => (
+              <ProductCard
+                key={product.id}
+                product={product}
+                onOpenProduct={onOpenProduct}
+                onQuickAdd={onQuickAdd}
+              />
+            ))}
+          </div>
+        </section>
+
+        {/* 4. Dense "Just For You" Infinite-Scroll / Lazy-Loading Feed (NO Filters) */}
+        <section aria-labelledby="just-for-you-heading" className="space-y-3 pt-1">
+          <div className="flex items-center justify-between gap-3">
+            <h2
+              id="just-for-you-heading"
+              className="text-base sm:text-lg font-bold tracking-tight text-zinc-900"
+            >
+              Just For You
+            </h2>
+            <span className="text-xs text-zinc-500 tabular-nums">
+              Showing {visibleJustForYou.length} of {justForYouFeed.length} items
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5 sm:gap-3.5">
+            {visibleJustForYou.map((product) => (
+              <ProductCard
+                key={`jfy-${product.id}`}
+                product={product}
+                onOpenProduct={onOpenProduct}
+                onQuickAdd={onQuickAdd}
+              />
+            ))}
+          </div>
+
+          {/* Infinite Scroll Sentinel & Smooth Loader */}
+          <div ref={sentinelRef} className="pt-4 flex flex-col items-center justify-center">
+            {isLoadingMore ? (
+              <div className="inline-flex items-center gap-2 text-xs font-medium text-zinc-500 py-2">
+                <Loader2 className="w-4 h-4 animate-spin text-[#F85606]" />
+                <span>Loading more products...</span>
+              </div>
+            ) : hasMore ? (
+              <button
+                type="button"
+                onClick={() =>
+                  setVisibleCount((prev) =>
+                    Math.min(justForYouFeed.length, prev + FEED_BATCH_SIZE)
+                  )
+                }
+                className="px-6 py-2 rounded-md border border-[#F85606] text-[#F85606] hover:bg-[#F85606] hover:text-white text-xs sm:text-sm font-semibold transition-colors"
+              >
+                Load More Products
+              </button>
+            ) : (
+              <p className="text-xs text-zinc-400 py-2">
+                You have viewed all available products
+              </p>
+            )}
+          </div>
+        </section>
+      </main>
+    </div>
   );
 }

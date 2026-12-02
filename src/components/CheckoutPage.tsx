@@ -23,6 +23,7 @@ import {
   validateBDPhone,
 } from "../utils/formatters";
 import ProductVisual from "./ProductVisual";
+import SearchableSelect from "./SearchableSelect";
 
 interface CheckoutPageProps {
   currentUser: CustomerUser;
@@ -111,11 +112,15 @@ export default function CheckoutPage({
 
     if (isAdvance) {
       if (!validateBDPhone(senderPhone)) {
-        setError("Enter a valid 11-digit bKash/Nagad sender mobile number starting with 01.");
+        setError(
+          "Enter a valid 11-digit bKash/Nagad sender mobile number starting with 01."
+        );
         return;
       }
       if (trxId.trim().length < 5) {
-        setError("Enter the payment Transaction ID (TrxID) to verify your ৳30 advance discount.");
+        setError(
+          "Enter the payment Transaction ID (TrxID) to verify your ৳30 advance discount."
+        );
         return;
       }
     }
@@ -162,8 +167,8 @@ export default function CheckoutPage({
 
   if (confirmedOrder) {
     return (
-      <main className="max-w-2xl mx-auto px-4 sm:px-6 py-10 sm:py-14">
-        <div className="bg-white rounded-2xl border border-zinc-200 p-6 sm:p-8 space-y-6">
+      <main className="max-w-2xl mx-auto px-4 sm:px-6 py-8 sm:py-12">
+        <div className="bg-white rounded-xl border border-zinc-200 p-6 sm:p-8 space-y-6">
           <div className="space-y-2">
             <div className="inline-flex items-center gap-2 text-emerald-700 font-semibold text-sm">
               <CheckCircle2 className="w-5 h-5" />
@@ -173,12 +178,19 @@ export default function CheckoutPage({
               Thank you, {confirmedOrder.customer_name.split(" ")[0]}
             </h1>
             <p className="text-sm text-zinc-600">
-              Order <span className="font-mono font-semibold text-zinc-900">{confirmedOrder.order_id}</span> has been recorded. We will confirm dispatch via SMS to{" "}
-              <span className="font-mono font-semibold text-zinc-900">{confirmedOrder.customer_mobile}</span>.
+              Order{" "}
+              <span className="font-mono font-semibold text-zinc-900">
+                {confirmedOrder.order_id}
+              </span>{" "}
+              has been recorded. Dispatch SMS updates will be sent to{" "}
+              <span className="font-mono font-semibold text-zinc-900">
+                {confirmedOrder.customer_mobile}
+              </span>
+              .
             </p>
           </div>
 
-          <div className="border-t border-b border-zinc-200 py-4 space-y-2 text-sm">
+          <div className="border-t border-b border-zinc-200 py-4 space-y-1.5 text-sm">
             <p className="font-semibold text-zinc-900">Delivery Destination</p>
             <p className="text-zinc-600">
               {confirmedOrder.delivery_address.exactAddress},{" "}
@@ -187,7 +199,7 @@ export default function CheckoutPage({
               {confirmedOrder.delivery_address.division}
             </p>
             <p className="text-xs text-zinc-500 pt-1">
-              Payment Method:{" "}
+              Payment:{" "}
               <span className="font-semibold text-zinc-800">
                 {confirmedOrder.payment_method === "COD"
                   ? "Cash on Delivery"
@@ -221,7 +233,9 @@ export default function CheckoutPage({
             )}
             <div className="flex justify-between text-base font-extrabold text-zinc-950 pt-2 border-t border-zinc-200">
               <span>Total Amount</span>
-              <span className="tabular-nums">{formatTaka(confirmedOrder.grand_total)}</span>
+              <span className="tabular-nums text-[#F85606]">
+                {formatTaka(confirmedOrder.grand_total)}
+              </span>
             </div>
           </div>
 
@@ -236,7 +250,7 @@ export default function CheckoutPage({
             <button
               type="button"
               onClick={onBackHome}
-              className="h-11 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-sm transition-colors"
+              className="h-11 rounded-lg bg-[#F85606] hover:bg-[#e04a02] text-white font-semibold text-sm transition-colors"
             >
               Continue Shopping
             </button>
@@ -247,23 +261,26 @@ export default function CheckoutPage({
   }
 
   return (
-    <main className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
+    <main className="max-w-6xl mx-auto px-3 sm:px-5 py-5 sm:py-7">
       <button
         type="button"
         onClick={onBackHome}
-        className="inline-flex items-center gap-1.5 text-sm font-semibold text-zinc-600 hover:text-zinc-950 mb-5"
+        className="inline-flex items-center gap-1.5 text-sm font-semibold text-zinc-600 hover:text-[#F85606] mb-4"
       >
         <ArrowLeft className="w-4 h-4" />
         Continue Shopping
       </button>
 
-      <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-zinc-950 mb-6">
+      <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-zinc-950 mb-5">
         Checkout
       </h1>
 
-      <form onSubmit={handleConfirmOrder} className="grid lg:grid-cols-12 gap-8 items-start">
+      <form
+        onSubmit={handleConfirmOrder}
+        className="grid lg:grid-cols-12 gap-5 items-start"
+      >
         {/* Left Column: 1-Click Saved Address + Payment Selection */}
-        <div className="lg:col-span-7 space-y-6">
+        <div className="lg:col-span-7 space-y-4">
           {error && (
             <div className="p-3.5 rounded-lg bg-rose-50 border border-rose-200 flex items-start gap-2.5 text-sm text-rose-800">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -272,10 +289,10 @@ export default function CheckoutPage({
           )}
 
           {/* 1. Saved Delivery Address (1-Click Ready) */}
-          <section className="bg-white rounded-xl border border-zinc-200 p-5 sm:p-6 space-y-4">
+          <section className="bg-white rounded-xl border border-zinc-200/80 p-4 sm:p-5 space-y-4">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2">
-                <MapPin className="w-4 h-4 text-emerald-700" />
+                <MapPin className="w-4 h-4 text-[#F85606]" />
                 <h2 className="text-base font-bold text-zinc-950">
                   Delivery Address
                 </h2>
@@ -283,15 +300,15 @@ export default function CheckoutPage({
               <button
                 type="button"
                 onClick={() => setEditingAddress((prev) => !prev)}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 hover:text-emerald-900"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[#F85606] hover:underline"
               >
                 <Edit3 className="w-3.5 h-3.5" />
-                <span>{editingAddress ? "Use Saved View" : "Change Address"}</span>
+                <span>{editingAddress ? "Done Editing" : "Change Address"}</span>
               </button>
             </div>
 
             {!editingAddress ? (
-              <div className="p-4 rounded-lg bg-zinc-50 border border-zinc-200/80 space-y-1 text-sm">
+              <div className="p-3.5 rounded-lg bg-[#fafafa] border border-zinc-200/80 space-y-1 text-sm">
                 <p className="font-bold text-zinc-950">
                   {currentUser.fullName}{" "}
                   <span className="font-mono font-normal text-zinc-600 ml-2">
@@ -310,59 +327,32 @@ export default function CheckoutPage({
               </div>
             ) : (
               <div className="space-y-3.5 pt-1">
-                <div className="grid sm:grid-cols-3 gap-3">
-                  <div className="space-y-1">
-                    <label className="text-xs font-medium text-zinc-700 block">
-                      Division (বিভাগ)
-                    </label>
-                    <select
-                      value={address.division}
-                      onChange={(e) => handleDivisionChange(e.target.value)}
-                      className="w-full h-10 px-2.5 rounded-lg border border-zinc-300 bg-white text-sm text-zinc-900 focus:border-emerald-700 outline-none"
-                    >
-                      {BD_DIVISIONS.map((div) => (
-                        <option key={div} value={div}>
-                          {div}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                <div className="grid sm:grid-cols-3 gap-2.5">
+                  <SearchableSelect
+                    label="Division (বিভাগ)"
+                    value={address.division}
+                    options={BD_DIVISIONS}
+                    searchPlaceholder="Search division..."
+                    onChange={handleDivisionChange}
+                  />
 
-                  <div className="space-y-1">
-                    <label className="text-xs font-medium text-zinc-700 block">
-                      District (জেলা)
-                    </label>
-                    <select
-                      value={address.district}
-                      onChange={(e) => handleDistrictChange(e.target.value)}
-                      className="w-full h-10 px-2.5 rounded-lg border border-zinc-300 bg-white text-sm text-zinc-900 focus:border-emerald-700 outline-none"
-                    >
-                      {districtsForDivision.map((dist) => (
-                        <option key={dist} value={dist}>
-                          {dist}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                  <SearchableSelect
+                    label="District (জেলা)"
+                    value={address.district}
+                    options={districtsForDivision}
+                    searchPlaceholder="Search district..."
+                    onChange={handleDistrictChange}
+                  />
 
-                  <div className="space-y-1">
-                    <label className="text-xs font-medium text-zinc-700 block">
-                      Upazila (উপজেলা)
-                    </label>
-                    <select
-                      value={address.upazila}
-                      onChange={(e) =>
-                        setAddress((prev) => ({ ...prev, upazila: e.target.value }))
-                      }
-                      className="w-full h-10 px-2.5 rounded-lg border border-zinc-300 bg-white text-sm text-zinc-900 focus:border-emerald-700 outline-none"
-                    >
-                      {upazilasForDistrict.map((upz) => (
-                        <option key={upz} value={upz}>
-                          {upz}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                  <SearchableSelect
+                    label="Upazila (উপজেলা)"
+                    value={address.upazila}
+                    options={upazilasForDistrict}
+                    searchPlaceholder="Search upazila..."
+                    onChange={(nextUpz) =>
+                      setAddress((prev) => ({ ...prev, upazila: nextUpz }))
+                    }
+                  />
                 </div>
 
                 <div className="space-y-1">
@@ -378,7 +368,7 @@ export default function CheckoutPage({
                         exactAddress: e.target.value,
                       }))
                     }
-                    className="w-full p-3 rounded-lg border border-zinc-300 text-sm text-zinc-900 focus:border-emerald-700 outline-none resize-none"
+                    className="w-full p-3 rounded-lg border border-zinc-300 text-sm text-zinc-900 focus:border-[#F85606] outline-none resize-none"
                   />
                 </div>
 
@@ -387,23 +377,23 @@ export default function CheckoutPage({
                     type="checkbox"
                     checked={saveAsDefault}
                     onChange={(e) => setSaveAsDefault(e.target.checked)}
-                    className="w-4 h-4 rounded border-zinc-300 text-emerald-700 focus:ring-emerald-700"
+                    className="w-4 h-4 rounded border-zinc-300 accent-[#F85606]"
                   />
-                  <span>Update saved default address in my profile for future 1-click orders</span>
+                  <span>Save as default address for future 1-click orders</span>
                 </label>
               </div>
             )}
           </section>
 
           {/* 2. Payment Method & Advance Payment Discount */}
-          <section className="bg-white rounded-xl border border-zinc-200 p-5 sm:p-6 space-y-4">
+          <section className="bg-white rounded-xl border border-zinc-200/80 p-4 sm:p-5 space-y-3.5">
             <h2 className="text-base font-bold text-zinc-950">Payment Method</h2>
 
-            <div className="space-y-3">
+            <div className="space-y-2.5">
               <label
-                className={`flex items-start gap-3 p-4 rounded-xl border cursor-pointer transition-colors ${
+                className={`flex items-start gap-3 p-3.5 rounded-lg border cursor-pointer transition-colors ${
                   paymentMethod === "COD"
-                    ? "border-emerald-700 bg-emerald-50/40"
+                    ? "border-[#F85606] bg-orange-50/40"
                     : "border-zinc-200 hover:border-zinc-300"
                 }`}
               >
@@ -412,22 +402,22 @@ export default function CheckoutPage({
                   name="paymentMethod"
                   checked={paymentMethod === "COD"}
                   onChange={() => setPaymentMethod("COD")}
-                  className="mt-1 w-4 h-4 text-emerald-700 focus:ring-emerald-700"
+                  className="mt-0.5 w-4 h-4 accent-[#F85606]"
                 />
                 <div>
                   <p className="text-sm font-bold text-zinc-950">
                     Cash on Delivery (COD)
                   </p>
                   <p className="text-xs text-zinc-500 mt-0.5">
-                    Pay full amount in cash when the rider delivers to your doorstep.
+                    Pay in cash when the rider delivers to your doorstep.
                   </p>
                 </div>
               </label>
 
               <label
-                className={`flex items-start gap-3 p-4 rounded-xl border cursor-pointer transition-colors ${
+                className={`flex items-start gap-3 p-3.5 rounded-lg border cursor-pointer transition-colors ${
                   paymentMethod === "ADVANCE_BKASH"
-                    ? "border-emerald-700 bg-emerald-50/40"
+                    ? "border-[#F85606] bg-orange-50/40"
                     : "border-zinc-200 hover:border-zinc-300"
                 }`}
               >
@@ -436,7 +426,7 @@ export default function CheckoutPage({
                   name="paymentMethod"
                   checked={paymentMethod === "ADVANCE_BKASH"}
                   onChange={() => setPaymentMethod("ADVANCE_BKASH")}
-                  className="mt-1 w-4 h-4 text-emerald-700 focus:ring-emerald-700"
+                  className="mt-0.5 w-4 h-4 accent-[#F85606]"
                 />
                 <div className="flex-1">
                   <div className="flex items-center justify-between gap-2">
@@ -444,23 +434,23 @@ export default function CheckoutPage({
                       Advance Payment via bKash
                     </p>
                     <span className="text-xs font-bold text-emerald-700 tabular-nums">
-                      -৳{STORE_CONFIG.advancePaymentDiscount} Discount
+                      -৳{STORE_CONFIG.advancePaymentDiscount} Off
                     </span>
                   </div>
                   <p className="text-xs text-zinc-500 mt-0.5">
-                    Send payment to Merchant bKash{" "}
+                    Merchant bKash{" "}
                     <span className="font-mono font-semibold text-zinc-800">
                       {STORE_CONFIG.bkashMerchant}
                     </span>{" "}
-                    and enjoy an instant ৳30 discount.
+                    · Instant ৳30 discount applied.
                   </p>
                 </div>
               </label>
 
               <label
-                className={`flex items-start gap-3 p-4 rounded-xl border cursor-pointer transition-colors ${
+                className={`flex items-start gap-3 p-3.5 rounded-lg border cursor-pointer transition-colors ${
                   paymentMethod === "ADVANCE_NAGAD"
-                    ? "border-emerald-700 bg-emerald-50/40"
+                    ? "border-[#F85606] bg-orange-50/40"
                     : "border-zinc-200 hover:border-zinc-300"
                 }`}
               >
@@ -469,7 +459,7 @@ export default function CheckoutPage({
                   name="paymentMethod"
                   checked={paymentMethod === "ADVANCE_NAGAD"}
                   onChange={() => setPaymentMethod("ADVANCE_NAGAD")}
-                  className="mt-1 w-4 h-4 text-emerald-700 focus:ring-emerald-700"
+                  className="mt-0.5 w-4 h-4 accent-[#F85606]"
                 />
                 <div className="flex-1">
                   <div className="flex items-center justify-between gap-2">
@@ -477,22 +467,22 @@ export default function CheckoutPage({
                       Advance Payment via Nagad
                     </p>
                     <span className="text-xs font-bold text-emerald-700 tabular-nums">
-                      -৳{STORE_CONFIG.advancePaymentDiscount} Discount
+                      -৳{STORE_CONFIG.advancePaymentDiscount} Off
                     </span>
                   </div>
                   <p className="text-xs text-zinc-500 mt-0.5">
-                    Send payment to Merchant Nagad{" "}
+                    Merchant Nagad{" "}
                     <span className="font-mono font-semibold text-zinc-800">
                       {STORE_CONFIG.nagadMerchant}
                     </span>{" "}
-                    and enjoy an instant ৳30 discount.
+                    · Instant ৳30 discount applied.
                   </p>
                 </div>
               </label>
             </div>
 
             {isAdvance && (
-              <div className="p-4 rounded-lg bg-zinc-50 border border-zinc-200 grid sm:grid-cols-2 gap-3.5">
+              <div className="p-3.5 rounded-lg bg-[#fafafa] border border-zinc-200 grid sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <label className="text-xs font-semibold text-zinc-800 block">
                     Sender Mobile Number *
@@ -502,9 +492,11 @@ export default function CheckoutPage({
                     inputMode="numeric"
                     maxLength={11}
                     value={senderPhone}
-                    onChange={(e) => setSenderPhone(e.target.value.replace(/[^\d]/g, ""))}
+                    onChange={(e) =>
+                      setSenderPhone(e.target.value.replace(/[^\d]/g, ""))
+                    }
                     placeholder="017XXXXXXXX"
-                    className="w-full h-10 px-3 rounded-lg border border-zinc-300 bg-white text-sm font-mono text-zinc-900 focus:border-emerald-700 outline-none"
+                    className="w-full h-10 px-3 rounded-lg border border-zinc-300 bg-white text-sm font-mono text-zinc-900 focus:border-[#F85606] outline-none"
                     required
                   />
                 </div>
@@ -518,7 +510,7 @@ export default function CheckoutPage({
                     value={trxId}
                     onChange={(e) => setTrxId(e.target.value)}
                     placeholder="e.g. BKS8492A1X"
-                    className="w-full h-10 px-3 rounded-lg border border-zinc-300 bg-white text-sm font-mono uppercase text-zinc-900 focus:border-emerald-700 outline-none"
+                    className="w-full h-10 px-3 rounded-lg border border-zinc-300 bg-white text-sm font-mono uppercase text-zinc-900 focus:border-[#F85606] outline-none"
                     required
                   />
                 </div>
@@ -528,21 +520,22 @@ export default function CheckoutPage({
         </div>
 
         {/* Right Column: Order Summary */}
-        <aside className="lg:col-span-5 bg-white rounded-xl border border-zinc-200 p-5 sm:p-6 space-y-5 lg:sticky lg:top-20">
+        <aside className="lg:col-span-5 bg-white rounded-xl border border-zinc-200/80 p-4 sm:p-5 space-y-4 lg:sticky lg:top-20">
           <h2 className="text-base font-bold text-zinc-950">Order Summary</h2>
 
           <ul className="divide-y divide-zinc-100 max-h-72 overflow-y-auto">
             {items.map((item) => (
-              <li key={item.key} className="py-3 flex items-center gap-3">
-                <div className="w-14 h-12 rounded-md overflow-hidden bg-zinc-100 border border-zinc-200/60 shrink-0">
+              <li key={item.key} className="py-2.5 flex items-center gap-3">
+                <div className="w-13 h-11 rounded-md overflow-hidden bg-zinc-100 border border-zinc-200/60 shrink-0">
                   <ProductVisual src={item.image} alt={item.name} />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <p className="text-sm font-semibold text-zinc-900 truncate">
+                  <p className="text-sm font-medium text-zinc-900 truncate">
                     {item.name}
                   </p>
                   <p className="text-xs text-zinc-500">
-                    {item.variant_label ? `${item.variant_label} · ` : ""}Qty {item.quantity}
+                    {item.variant_label ? `${item.variant_label} · ` : ""}Qty{" "}
+                    {item.quantity}
                   </p>
                 </div>
                 <p className="text-sm font-bold text-zinc-950 tabular-nums shrink-0">
@@ -552,7 +545,7 @@ export default function CheckoutPage({
             ))}
           </ul>
 
-          <div className="space-y-2 text-sm pt-3 border-t border-zinc-200">
+          <div className="space-y-1.5 text-sm pt-3 border-t border-zinc-200">
             <div className="flex justify-between text-zinc-600">
               <span>Subtotal</span>
               <span className="font-semibold text-zinc-900 tabular-nums">
@@ -561,7 +554,11 @@ export default function CheckoutPage({
             </div>
             <div className="flex justify-between text-zinc-600">
               <span>
-                Delivery ({isInsideDhaka(address.district) ? "Inside Dhaka" : address.district})
+                Delivery (
+                {isInsideDhaka(address.district)
+                  ? "Inside Dhaka"
+                  : address.district}
+                )
               </span>
               <span className="font-semibold text-zinc-900 tabular-nums">
                 {formatTaka(deliveryCharge)}
@@ -573,16 +570,18 @@ export default function CheckoutPage({
                 <span className="tabular-nums">-{formatTaka(advanceDiscount)}</span>
               </div>
             )}
-            <div className="flex justify-between text-lg font-extrabold text-zinc-950 pt-3 border-t border-zinc-200">
+            <div className="flex justify-between text-lg font-extrabold text-zinc-950 pt-2.5 border-t border-zinc-200">
               <span>Grand Total</span>
-              <span className="tabular-nums">{formatTaka(grandTotal)}</span>
+              <span className="tabular-nums text-[#F85606]">
+                {formatTaka(grandTotal)}
+              </span>
             </div>
           </div>
 
           <button
             type="submit"
             disabled={items.length === 0}
-            className="w-full h-12 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-sm transition-colors disabled:opacity-40"
+            className="w-full h-12 rounded-lg bg-[#F85606] hover:bg-[#e04a02] text-white font-semibold text-sm transition-colors disabled:opacity-40"
           >
             Place Order · {formatTaka(grandTotal)}
           </button>

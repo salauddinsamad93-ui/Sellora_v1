@@ -76,7 +76,6 @@ export default function App() {
 
   const currentUser = users.find((u) => u.id === activeUserId) || null;
 
-  // Sync persistence
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEYS.cart, JSON.stringify(cart));
@@ -109,7 +108,6 @@ export default function App() {
     }
   }, [orders]);
 
-  // Sync cart estimator district with logged-in user's saved district
   useEffect(() => {
     if (currentUser?.address?.district) {
       setCartDistrict(currentUser.address.district);
@@ -298,7 +296,7 @@ export default function App() {
   const cartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
 
   return (
-    <div className="min-h-screen flex flex-col bg-zinc-50 text-zinc-900">
+    <div className="min-h-screen flex flex-col bg-[#f5f5f5] text-zinc-900">
       <Header
         products={MOCK_PRODUCTS}
         cartCount={cartCount}
@@ -345,6 +343,7 @@ export default function App() {
         {view === "product" && activeProduct && (
           <ProductDetailPage
             product={activeProduct}
+            allProducts={MOCK_PRODUCTS}
             onBack={() => {
               if (previousView === "search") {
                 setView("search");
@@ -356,6 +355,8 @@ export default function App() {
               addItemToCart(product, variant, qty, true)
             }
             onBuyNow={handleBuyNow}
+            onOpenProduct={handleOpenProduct}
+            onQuickAdd={(product) => addItemToCart(product, null, 1, false)}
           />
         )}
 
@@ -386,18 +387,18 @@ export default function App() {
       </div>
 
       {/* Strictly White-Label Customer Footer */}
-      <footer className="mt-16 bg-white border-t border-zinc-200/80">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10 grid sm:grid-cols-2 lg:grid-cols-4 gap-8 text-sm">
-          <div className="space-y-2.5">
-            <p className="font-display text-lg font-extrabold text-zinc-950">
+      <footer className="mt-10 bg-white border-t border-zinc-200/80">
+        <div className="max-w-7xl mx-auto px-4 sm:px-5 py-8 grid sm:grid-cols-2 lg:grid-cols-4 gap-6 text-sm">
+          <div className="space-y-2">
+            <p className="font-display text-lg font-extrabold text-[#F85606]">
               {STORE_CONFIG.storeName}
             </p>
             <p className="text-zinc-500 text-xs leading-relaxed max-w-xs">
-              {STORE_CONFIG.tagline}. Authentic everyday products delivered across all 8 divisions of Bangladesh.
+              {STORE_CONFIG.tagline}. Authentic everyday products delivered across all 8 divisions & 64 districts of Bangladesh.
             </p>
           </div>
 
-          <div className="space-y-2.5">
+          <div className="space-y-2">
             <p className="font-semibold text-zinc-900 text-xs">Categories</p>
             <ul className="space-y-1.5 text-xs text-zinc-600">
               {CATEGORIES.slice(0, 3).map((cat) => (
@@ -405,7 +406,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => handleSelectCategory(cat.id)}
-                    className="hover:text-emerald-800 transition-colors"
+                    className="hover:text-[#F85606] transition-colors"
                   >
                     {cat.name}
                   </button>
@@ -414,7 +415,7 @@ export default function App() {
             </ul>
           </div>
 
-          <div className="space-y-2.5">
+          <div className="space-y-2">
             <p className="font-semibold text-zinc-900 text-xs">More Departments</p>
             <ul className="space-y-1.5 text-xs text-zinc-600">
               {CATEGORIES.slice(3).map((cat) => (
@@ -422,7 +423,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => handleSelectCategory(cat.id)}
-                    className="hover:text-emerald-800 transition-colors"
+                    className="hover:text-[#F85606] transition-colors"
                   >
                     {cat.name}
                   </button>
@@ -431,7 +432,7 @@ export default function App() {
             </ul>
           </div>
 
-          <div className="space-y-2.5">
+          <div className="space-y-2">
             <p className="font-semibold text-zinc-900 text-xs">Customer Care</p>
             <p className="text-xs text-zinc-600 font-mono">
               Hotline: {STORE_CONFIG.supportPhone}
@@ -442,7 +443,7 @@ export default function App() {
             </p>
           </div>
         </div>
-        <div className="border-t border-zinc-100 py-4 px-4 sm:px-6 text-center text-xs text-zinc-500">
+        <div className="border-t border-zinc-100 py-3.5 px-4 sm:px-5 text-center text-xs text-zinc-500">
           © {new Date().getFullYear()} {STORE_CONFIG.storeName}. All rights reserved.
         </div>
       </footer>
@@ -483,7 +484,7 @@ export default function App() {
           aria-live="polite"
           className="fixed bottom-5 right-5 z-50 bg-zinc-950 text-white px-4 py-3 rounded-lg shadow-xl flex items-center gap-2.5 text-sm font-medium"
         >
-          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          <CheckCircle2 className="w-4 h-4 text-[#F85606] shrink-0" />
           <span>{toastMessage}</span>
         </div>
       )}

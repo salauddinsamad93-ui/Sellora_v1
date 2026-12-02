@@ -8,6 +8,7 @@ import {
   validateBDPhone,
   validateEmail,
 } from "../utils/formatters";
+import SearchableSelect from "./SearchableSelect";
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -168,7 +169,7 @@ export default function AuthModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label="Customer authentication"
@@ -180,15 +181,15 @@ export default function AuthModal({
 
       <div className="relative w-full max-w-lg bg-white rounded-2xl shadow-2xl border border-zinc-200 max-h-[92vh] overflow-y-auto">
         {/* Header */}
-        <div className="px-6 py-4 border-b border-zinc-200 flex items-center justify-between sticky top-0 bg-white z-10">
+        <div className="px-5 sm:px-6 py-4 border-b border-zinc-200 flex items-center justify-between sticky top-0 bg-white z-20">
           <div>
             <h2 className="text-lg font-bold text-zinc-950">
               {tab === "login" ? "Sign In to Your Account" : "Create Customer Account"}
             </h2>
             <p className="text-xs text-zinc-500 mt-0.5">
               {tab === "login"
-                ? "Access your saved Bangladesh delivery address for 1-click checkout"
-                : "Save your delivery details once for faster future orders"}
+                ? "Use your saved Bangladesh address for 1-click checkout"
+                : "Register once with your address for faster future orders"}
             </p>
           </div>
           <button
@@ -201,18 +202,18 @@ export default function AuthModal({
           </button>
         </div>
 
-        <div className="p-6 space-y-5">
+        <div className="p-5 sm:p-6 space-y-5">
           {checkoutRequiredNotice && (
-            <div className="p-3.5 rounded-lg bg-zinc-100 border border-zinc-200 flex items-start gap-2.5 text-sm text-zinc-800">
-              <Lock className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+            <div className="p-3 rounded-lg bg-orange-50 border border-orange-200 flex items-start gap-2.5 text-xs sm:text-sm text-zinc-800">
+              <Lock className="w-4 h-4 text-[#F85606] shrink-0 mt-0.5" />
               <span>
-                Please sign in or register to place your order. Your cart and delivery preferences are preserved.
+                Please sign in or register to complete your order. Your cart items are saved.
               </span>
             </div>
           )}
 
           {/* Segmented Tab Switcher */}
-          <div className="grid grid-cols-2 p-1 bg-zinc-100 rounded-lg">
+          <div className="grid grid-cols-2 p-1 bg-[#f5f5f5] rounded-lg">
             <button
               type="button"
               onClick={() => {
@@ -221,7 +222,7 @@ export default function AuthModal({
               }}
               className={`py-2 text-sm font-semibold rounded-md transition-colors ${
                 tab === "login"
-                  ? "bg-white text-zinc-950 shadow-xs"
+                  ? "bg-white text-[#F85606] shadow-xs"
                   : "text-zinc-600 hover:text-zinc-900"
               }`}
             >
@@ -235,7 +236,7 @@ export default function AuthModal({
               }}
               className={`py-2 text-sm font-semibold rounded-md transition-colors ${
                 tab === "register"
-                  ? "bg-white text-zinc-950 shadow-xs"
+                  ? "bg-white text-[#F85606] shadow-xs"
                   : "text-zinc-600 hover:text-zinc-900"
               }`}
             >
@@ -262,7 +263,7 @@ export default function AuthModal({
                   value={loginIdentifier}
                   onChange={(e) => setLoginIdentifier(e.target.value)}
                   placeholder="017XXXXXXXX or name@example.com"
-                  className="w-full h-11 px-3.5 rounded-lg border border-zinc-300 text-sm text-zinc-900 focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/15 outline-none"
+                  className="w-full h-11 px-3.5 rounded-lg border border-zinc-300 text-sm text-zinc-900 focus:border-[#F85606] focus:ring-2 focus:ring-[#F85606]/15 outline-none"
                   required
                 />
               </div>
@@ -277,14 +278,14 @@ export default function AuthModal({
                   value={loginPassword}
                   onChange={(e) => setLoginPassword(e.target.value)}
                   placeholder="Enter your password"
-                  className="w-full h-11 px-3.5 rounded-lg border border-zinc-300 text-sm text-zinc-900 focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/15 outline-none"
+                  className="w-full h-11 px-3.5 rounded-lg border border-zinc-300 text-sm text-zinc-900 focus:border-[#F85606] focus:ring-2 focus:ring-[#F85606]/15 outline-none"
                   required
                 />
               </div>
 
               <button
                 type="submit"
-                className="w-full h-11 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-sm transition-colors"
+                className="w-full h-11 rounded-lg bg-[#F85606] hover:bg-[#e04a02] text-white font-semibold text-sm transition-colors"
               >
                 Sign In & Continue
               </button>
@@ -297,7 +298,7 @@ export default function AuthModal({
                     setTab("register");
                     setError("");
                   }}
-                  className="font-semibold text-emerald-700 hover:underline"
+                  className="font-semibold text-[#F85606] hover:underline"
                 >
                   Create an account
                 </button>
@@ -305,9 +306,8 @@ export default function AuthModal({
             </form>
           ) : (
             <form onSubmit={handleRegisterSubmit} className="space-y-4">
-              {/* Contact Information */}
               <div className="grid sm:grid-cols-2 gap-3.5">
-                <div className="space-y-1.5">
+                <div className="space-y-1">
                   <label htmlFor="reg-name" className="text-xs font-semibold text-zinc-800 block">
                     Full Name *
                   </label>
@@ -317,14 +317,14 @@ export default function AuthModal({
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
                     placeholder="e.g. Tanvir Ahmed"
-                    className="w-full h-10 px-3 rounded-lg border border-zinc-300 text-sm text-zinc-900 focus:border-emerald-700 outline-none"
+                    className="w-full h-10 px-3 rounded-lg border border-zinc-300 text-sm text-zinc-900 focus:border-[#F85606] outline-none"
                     required
                   />
                 </div>
 
-                <div className="space-y-1.5">
+                <div className="space-y-1">
                   <label htmlFor="reg-mobile" className="text-xs font-semibold text-zinc-800 block">
-                    Mobile Number (BD 11-Digit) *
+                    Mobile Number (11-Digit BD) *
                   </label>
                   <input
                     id="reg-mobile"
@@ -334,14 +334,14 @@ export default function AuthModal({
                     value={mobile}
                     onChange={(e) => setMobile(e.target.value.replace(/[^\d]/g, ""))}
                     placeholder="01712345678"
-                    className="w-full h-10 px-3 rounded-lg border border-zinc-300 text-sm text-zinc-900 font-mono focus:border-emerald-700 outline-none"
+                    className="w-full h-10 px-3 rounded-lg border border-zinc-300 text-sm text-zinc-900 font-mono focus:border-[#F85606] outline-none"
                     required
                   />
                 </div>
               </div>
 
               <div className="grid sm:grid-cols-2 gap-3.5">
-                <div className="space-y-1.5">
+                <div className="space-y-1">
                   <label htmlFor="reg-email" className="text-xs font-semibold text-zinc-800 block">
                     Email Address *
                   </label>
@@ -351,12 +351,12 @@ export default function AuthModal({
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="you@example.com"
-                    className="w-full h-10 px-3 rounded-lg border border-zinc-300 text-sm text-zinc-900 focus:border-emerald-700 outline-none"
+                    className="w-full h-10 px-3 rounded-lg border border-zinc-300 text-sm text-zinc-900 focus:border-[#F85606] outline-none"
                     required
                   />
                 </div>
 
-                <div className="space-y-1.5">
+                <div className="space-y-1">
                   <label htmlFor="reg-password" className="text-xs font-semibold text-zinc-800 block">
                     Password *
                   </label>
@@ -366,78 +366,48 @@ export default function AuthModal({
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Minimum 6 characters"
-                    className="w-full h-10 px-3 rounded-lg border border-zinc-300 text-sm text-zinc-900 focus:border-emerald-700 outline-none"
+                    className="w-full h-10 px-3 rounded-lg border border-zinc-300 text-sm text-zinc-900 focus:border-[#F85606] outline-none"
                     required
                   />
                 </div>
               </div>
 
-              {/* Cascading Bangladesh Location Dropdowns */}
-              <div className="pt-2 border-t border-zinc-200 space-y-3.5">
+              {/* Searchable Cascading Bangladesh Location Dropdowns (8 Divisions / 64 Districts / 495 Upazilas) */}
+              <div className="pt-2 border-t border-zinc-200 space-y-3">
                 <p className="text-xs font-bold text-zinc-900">
-                  Saved Delivery Location (Bangladesh)
+                  Delivery Location (All 8 Divisions · 64 Districts · 495 Upazilas)
                 </p>
 
-                <div className="grid sm:grid-cols-3 gap-3">
-                  <div className="space-y-1">
-                    <label htmlFor="reg-division" className="text-xs font-medium text-zinc-700 block">
-                      Division (বিভাগ) *
-                    </label>
-                    <select
-                      id="reg-division"
-                      value={division}
-                      onChange={(e) => handleDivisionChange(e.target.value)}
-                      className="w-full h-10 px-2.5 rounded-lg border border-zinc-300 bg-white text-sm text-zinc-900 focus:border-emerald-700 outline-none"
-                      required
-                    >
-                      {BD_DIVISIONS.map((div) => (
-                        <option key={div} value={div}>
-                          {div}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                <div className="grid sm:grid-cols-3 gap-2.5">
+                  <SearchableSelect
+                    id="reg-division"
+                    label="Division (বিভাগ) *"
+                    value={division}
+                    options={BD_DIVISIONS}
+                    searchPlaceholder="Search division..."
+                    onChange={handleDivisionChange}
+                  />
 
-                  <div className="space-y-1">
-                    <label htmlFor="reg-district" className="text-xs font-medium text-zinc-700 block">
-                      District (জেলা) *
-                    </label>
-                    <select
-                      id="reg-district"
-                      value={district}
-                      onChange={(e) => handleDistrictChange(e.target.value)}
-                      className="w-full h-10 px-2.5 rounded-lg border border-zinc-300 bg-white text-sm text-zinc-900 focus:border-emerald-700 outline-none"
-                      required
-                    >
-                      {districtsForDivision.map((dist) => (
-                        <option key={dist} value={dist}>
-                          {dist}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                  <SearchableSelect
+                    id="reg-district"
+                    label="District (জেলা) *"
+                    value={district}
+                    options={districtsForDivision}
+                    searchPlaceholder="Search district..."
+                    onChange={handleDistrictChange}
+                  />
 
-                  <div className="space-y-1">
-                    <label htmlFor="reg-upazila" className="text-xs font-medium text-zinc-700 block">
-                      Upazila (উপজেলা) *
-                    </label>
-                    <select
-                      id="reg-upazila"
-                      value={upazila}
-                      onChange={(e) => setUpazila(e.target.value)}
-                      className="w-full h-10 px-2.5 rounded-lg border border-zinc-300 bg-white text-sm text-zinc-900 focus:border-emerald-700 outline-none"
-                      required
-                    >
-                      {upazilasForDistrict.map((upz) => (
-                        <option key={upz} value={upz}>
-                          {upz}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                  <SearchableSelect
+                    id="reg-upazila"
+                    label="Upazila (উপজেলা) *"
+                    value={upazila}
+                    options={upazilasForDistrict}
+                    searchPlaceholder="Search upazila..."
+                    onChange={setUpazila}
+                  />
                 </div>
 
-                <div className="space-y-1.5">
+                <div className="space-y-1">
                   <label htmlFor="reg-address" className="text-xs font-semibold text-zinc-800 block">
                     Exact Delivery Address (House, Road, Area / Landmark) *
                   </label>
@@ -447,7 +417,7 @@ export default function AuthModal({
                     value={exactAddress}
                     onChange={(e) => setExactAddress(e.target.value)}
                     placeholder="House 14, Road 7, Block C, Near Central Mosque"
-                    className="w-full p-3 rounded-lg border border-zinc-300 text-sm text-zinc-900 focus:border-emerald-700 outline-none resize-none"
+                    className="w-full p-3 rounded-lg border border-zinc-300 text-sm text-zinc-900 focus:border-[#F85606] outline-none resize-none"
                     required
                   />
                 </div>
@@ -455,7 +425,7 @@ export default function AuthModal({
 
               <button
                 type="submit"
-                className="w-full h-11 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-sm transition-colors"
+                className="w-full h-11 rounded-lg bg-[#F85606] hover:bg-[#e04a02] text-white font-semibold text-sm transition-colors"
               >
                 Create Account & Save Address
               </button>

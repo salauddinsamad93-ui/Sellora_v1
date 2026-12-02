@@ -36,7 +36,6 @@ export default function SearchResultsPage({
   const [maxPriceFilter, setMaxPriceFilter] = useState<number | null>(null);
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
 
-  // 1. Base matching products from search query or category
   const baseMatches = useMemo(() => {
     return products.filter((p) => {
       if (selectedCategory && p.category !== selectedCategory) return false;
@@ -57,7 +56,6 @@ export default function SearchResultsPage({
     });
   }, [products, searchQuery, selectedCategory]);
 
-  // 2. Dynamically compute available specs & price bounds strictly from baseMatches
   const dynamicFacets = useMemo(
     () => extractDynamicSpecFacets(baseMatches),
     [baseMatches]
@@ -72,14 +70,12 @@ export default function SearchResultsPage({
     };
   }, [baseMatches]);
 
-  // Reset filters whenever query or category changes so irrelevant options never linger
   useEffect(() => {
     setSelectedSpecs({});
     setMaxPriceFilter(null);
     setSortBy("recommended");
   }, [searchQuery, selectedCategory]);
 
-  // 3. Apply active dynamic spec filters + price filter + sorting
   const filteredAndSorted = useMemo(() => {
     const filtered = baseMatches.filter((product) => {
       if (maxPriceFilter !== null && product.selling_price > maxPriceFilter) {
@@ -137,14 +133,14 @@ export default function SearchResultsPage({
   const facetEntries = Object.entries(dynamicFacets);
 
   const FilterPanelContent = (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <div className="flex items-center justify-between">
-        <h2 className="text-sm font-bold text-zinc-950">Filter Specifications</h2>
+        <h2 className="text-sm font-bold text-zinc-950">Filters</h2>
         {activeFilterCount > 0 && (
           <button
             type="button"
             onClick={resetAllFilters}
-            className="text-xs font-semibold text-emerald-700 hover:text-emerald-900 flex items-center gap-1"
+            className="text-xs font-semibold text-[#F85606] hover:underline flex items-center gap-1"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             Reset ({activeFilterCount})
@@ -152,12 +148,14 @@ export default function SearchResultsPage({
         )}
       </div>
 
-      {/* Dynamic Price Filter — shown only when price varies across matches */}
+      {/* Dynamic Price Filter */}
       {baseMatches.length > 0 && priceBounds.max > priceBounds.min && (
-        <div className="border-t border-zinc-100 pt-4 space-y-2.5">
+        <div className="border-t border-zinc-100 pt-4 space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-sm font-semibold text-zinc-900">Price</span>
-            <span className="text-xs font-semibold text-emerald-800 tabular-nums">
+            <span className="text-xs font-bold text-zinc-900 uppercase tracking-wide">
+              Price
+            </span>
+            <span className="text-xs font-bold text-[#F85606] tabular-nums">
               Up to {formatTaka(maxPriceFilter ?? priceBounds.max)}
             </span>
           </div>
@@ -169,37 +167,37 @@ export default function SearchResultsPage({
             value={maxPriceFilter ?? priceBounds.max}
             onChange={(e) => setMaxPriceFilter(Number(e.target.value))}
             aria-label="Maximum price filter"
-            className="w-full accent-emerald-700 cursor-pointer"
+            className="w-full accent-[#F85606] cursor-pointer"
           />
-          <div className="flex justify-between text-xs text-zinc-500 tabular-nums">
+          <div className="flex justify-between text-[11px] text-zinc-500 tabular-nums">
             <span>{formatTaka(priceBounds.min)}</span>
             <span>{formatTaka(priceBounds.max)}</span>
           </div>
         </div>
       )}
 
-      {/* Context-Aware Spec Filters Generated Strictly from Matching Products */}
+      {/* Context-Aware Dynamic Spec Filters */}
       {facetEntries.map(([specKey, options]) => (
         <div key={specKey} className="border-t border-zinc-100 pt-4">
-          <h3 className="text-sm font-semibold text-zinc-900 mb-3">{specKey}</h3>
-          <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+          <h3 className="text-xs font-bold text-zinc-900 mb-2.5">{specKey}</h3>
+          <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
             {options.map((opt) => {
               const checked = (selectedSpecs[specKey] || []).includes(opt);
               return (
                 <label
                   key={opt}
-                  className="flex items-center gap-2.5 cursor-pointer group min-h-[28px]"
+                  className="flex items-center gap-2 cursor-pointer group min-h-[26px]"
                 >
                   <input
                     type="checkbox"
                     checked={checked}
                     onChange={() => toggleSpecValue(specKey, opt)}
-                    className="w-4 h-4 rounded border-zinc-300 text-emerald-700 focus:ring-emerald-700 cursor-pointer"
+                    className="w-4 h-4 rounded border-zinc-300 accent-[#F85606] cursor-pointer"
                   />
                   <span
-                    className={`text-sm transition-colors ${
+                    className={`text-xs sm:text-[13px] transition-colors ${
                       checked
-                        ? "font-semibold text-emerald-800"
+                        ? "font-semibold text-[#F85606]"
                         : "text-zinc-600 group-hover:text-zinc-950"
                     }`}
                   >
@@ -216,46 +214,40 @@ export default function SearchResultsPage({
 
   const headingTitle = selectedCategory
     ? selectedCategory
-    : `Results for “${searchQuery}”`;
+    : `Search results for “${searchQuery}”`;
 
   return (
-    <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
-      {/* Header Row & Sort Controls */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-6 border-b border-zinc-200/80 mb-6">
-        <div className="space-y-1.5">
+    <main className="max-w-7xl mx-auto px-3 sm:px-5 py-4 sm:py-6">
+      {/* Top Bar */}
+      <div className="bg-white rounded-xl border border-zinc-200/80 px-4 py-3.5 mb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
           <button
             type="button"
             onClick={onBackHome}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-500 hover:text-zinc-950 transition-colors"
+            className="inline-flex items-center gap-1 text-xs font-semibold text-zinc-500 hover:text-[#F85606] mb-1 transition-colors"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            Back to Home
+            Home
           </button>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-zinc-950">
+          <h1 className="text-lg sm:text-xl font-bold tracking-tight text-zinc-950">
             {headingTitle}
           </h1>
-          <p className="text-sm text-zinc-500 tabular-nums">
-            Showing {filteredAndSorted.length} of {baseMatches.length} products
-            {facetEntries.length > 0 && (
-              <>
-                <span aria-hidden="true"> · </span>
-                <span>{facetEntries.length} matching spec filters</span>
-              </>
-            )}
+          <p className="text-xs text-zinc-500 tabular-nums mt-0.5">
+            {filteredAndSorted.length} of {baseMatches.length} items found
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5">
           {baseMatches.length > 0 && (
             <button
               type="button"
               onClick={() => setMobileFilterOpen(true)}
-              className="lg:hidden h-10 px-4 rounded-lg bg-white border border-zinc-300 text-sm font-semibold text-zinc-800 flex items-center gap-2 whitespace-nowrap shrink-0"
+              className="lg:hidden h-9 px-3.5 rounded-lg bg-[#f5f5f5] border border-zinc-300 text-xs font-semibold text-zinc-800 flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
-              <SlidersHorizontal className="w-4 h-4 text-emerald-700" />
+              <SlidersHorizontal className="w-3.5 h-3.5 text-[#F85606]" />
               <span>Filters</span>
               {activeFilterCount > 0 && (
-                <span className="text-emerald-700 font-bold tabular-nums">
+                <span className="text-[#F85606] font-bold tabular-nums">
                   ({activeFilterCount})
                 </span>
               )}
@@ -263,12 +255,12 @@ export default function SearchResultsPage({
           )}
 
           <div className="relative flex items-center flex-1 sm:flex-initial">
-            <ArrowUpDown className="w-4 h-4 text-zinc-400 absolute left-3 pointer-events-none" />
+            <ArrowUpDown className="w-3.5 h-3.5 text-zinc-400 absolute left-3 pointer-events-none" />
             <select
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as SortOption)}
               aria-label="Sort products"
-              className="w-full sm:w-auto h-10 pl-9 pr-8 rounded-lg bg-white border border-zinc-300 text-sm font-medium text-zinc-800 focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/15 outline-none cursor-pointer"
+              className="w-full sm:w-auto h-9 pl-8 pr-7 rounded-lg bg-[#f5f5f5] border border-zinc-300 text-xs sm:text-sm font-medium text-zinc-800 focus:border-[#F85606] outline-none cursor-pointer"
             >
               <option value="recommended">Mixed / Recommended</option>
               <option value="top_selling">Top Selling</option>
@@ -279,21 +271,21 @@ export default function SearchResultsPage({
         </div>
       </div>
 
-      {/* Active Filter Controls */}
+      {/* Active Filter Removers */}
       {activeFilterCount > 0 && (
-        <div className="flex flex-wrap items-center gap-2 mb-6">
+        <div className="flex flex-wrap items-center gap-1.5 mb-4">
           {Object.entries(selectedSpecs).map(([key, values]) =>
             values.map((val) => (
               <button
                 key={`${key}-${val}`}
                 type="button"
                 onClick={() => toggleSpecValue(key, val)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-zinc-100 hover:bg-zinc-200 text-zinc-900 text-xs font-medium transition-colors"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white border border-orange-200 text-zinc-900 text-xs font-medium hover:border-[#F85606] transition-colors"
               >
                 <span>
                   {key}: {val}
                 </span>
-                <X className="w-3.5 h-3.5 text-zinc-500" />
+                <X className="w-3 h-3 text-[#F85606]" />
               </button>
             ))
           )}
@@ -301,16 +293,16 @@ export default function SearchResultsPage({
             <button
               type="button"
               onClick={() => setMaxPriceFilter(null)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-zinc-100 hover:bg-zinc-200 text-zinc-900 text-xs font-medium transition-colors tabular-nums"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white border border-orange-200 text-zinc-900 text-xs font-medium tabular-nums"
             >
-              <span>Max Price: {formatTaka(maxPriceFilter)}</span>
-              <X className="w-3.5 h-3.5 text-zinc-500" />
+              <span>Max: {formatTaka(maxPriceFilter)}</span>
+              <X className="w-3 h-3 text-[#F85606]" />
             </button>
           )}
           <button
             type="button"
             onClick={resetAllFilters}
-            className="text-xs font-semibold text-emerald-700 hover:underline px-2 py-1"
+            className="text-xs font-semibold text-[#F85606] hover:underline px-2 py-1"
           >
             Clear all
           </button>
@@ -318,47 +310,46 @@ export default function SearchResultsPage({
       )}
 
       {baseMatches.length === 0 ? (
-        <div className="bg-white rounded-2xl border border-zinc-200 p-10 text-center space-y-3">
-          <p className="text-lg font-bold text-zinc-900">
+        <div className="bg-white rounded-xl border border-zinc-200/80 p-10 text-center space-y-3">
+          <p className="text-base font-bold text-zinc-900">
             No products matched your search
           </p>
           <p className="text-sm text-zinc-500 max-w-md mx-auto">
             Try searching for &ldquo;Shirt&rdquo;, &ldquo;Charger Fan&rdquo;,
-            &ldquo;Kettle&rdquo;, or &ldquo;Trimmer&rdquo;, or browse departments on
-            the homepage.
+            &ldquo;Kettle&rdquo;, or &ldquo;Trimmer&rdquo;.
           </p>
           <button
             type="button"
             onClick={onBackHome}
-            className="mt-2 inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-emerald-700 text-white text-sm font-semibold hover:bg-emerald-800 transition-colors"
+            className="mt-2 inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#F85606] text-white text-sm font-semibold hover:bg-[#e04a02] transition-colors"
           >
-            Back to Homepage
+            Back to Home
           </button>
         </div>
       ) : (
-        <div className="grid lg:grid-cols-12 gap-8 items-start">
+        <div className="grid lg:grid-cols-12 gap-4 items-start">
           {/* Desktop Context-Aware Filter Sidebar */}
-          <aside className="hidden lg:block lg:col-span-3 bg-white rounded-xl border border-zinc-200/90 p-5 sticky top-20">
+          <aside className="hidden lg:block lg:col-span-3 bg-white rounded-xl border border-zinc-200/80 p-4 sticky top-20">
             {FilterPanelContent}
           </aside>
 
-          {/* Filtered Results Grid */}
+          {/* Filtered Dense Results Grid */}
           <div className="lg:col-span-9">
             {filteredAndSorted.length === 0 ? (
-              <div className="bg-white rounded-xl border border-zinc-200 p-10 text-center space-y-3">
+              <div className="bg-white rounded-xl border border-zinc-200/80 p-10 text-center space-y-3">
                 <p className="font-semibold text-zinc-900">
-                  No products match this combination of specifications
+                  No products match this combination of filters
                 </p>
                 <button
                   type="button"
                   onClick={resetAllFilters}
-                  className="px-4 py-2 rounded-lg bg-emerald-700 text-white text-sm font-semibold hover:bg-emerald-800 transition-colors"
+                  className="px-4 py-2 rounded-lg bg-[#F85606] text-white text-sm font-semibold hover:bg-[#e04a02] transition-colors"
                 >
                   Clear All Filters
                 </button>
               </div>
             ) : (
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 sm:gap-6">
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5 sm:gap-3.5">
                 {filteredAndSorted.map((product) => (
                   <ProductCard
                     key={product.id}
@@ -383,7 +374,7 @@ export default function SearchResultsPage({
           <div className="relative ml-auto w-80 max-w-[85vw] bg-white h-full p-5 overflow-y-auto shadow-2xl flex flex-col justify-between">
             <div>
               <div className="flex items-center justify-between pb-3 mb-4 border-b border-zinc-200">
-                <span className="font-bold text-zinc-950">Filters</span>
+                <span className="font-bold text-zinc-950">Filter Results</span>
                 <button
                   type="button"
                   onClick={() => setMobileFilterOpen(false)}
@@ -399,7 +390,7 @@ export default function SearchResultsPage({
             <button
               type="button"
               onClick={() => setMobileFilterOpen(false)}
-              className="mt-6 w-full py-3 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-sm tabular-nums"
+              className="mt-6 w-full py-3 rounded-lg bg-[#F85606] hover:bg-[#e04a02] text-white font-semibold text-sm tabular-nums"
             >
               Show {filteredAndSorted.length} Products
             </button>
