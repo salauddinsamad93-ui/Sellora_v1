@@ -1,54 +1,78 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import {
   ArrowLeft,
-  LogOut,
-  MapPin,
+  Settings,
   Package,
-  CheckCircle2,
-  User,
   Clock,
+  Truck,
+  Star,
+  RotateCcw,
   XCircle,
   AlertTriangle,
-  Settings,
-  AlertCircle,
+  ChevronRight,
+  Heart,
+  User,
+  LogIn,
+  X,
+  Camera,
+  Trash2,
+  Check,
+  CheckSquare,
 } from "lucide-react";
-import { BD_DIVISIONS, BD_LOCATIONS } from "../data/bdLocations";
-import {
-  CustomerAddress,
-  CustomerUser,
-  Order,
-  OrderStatus,
-} from "../types/store";
-import {
-  formatTaka,
-  normalizeBDPhone,
-  validateBDPhone,
-  validateEmail,
-} from "../utils/formatters";
-import SearchableSelect from "./SearchableSelect";
+import { STORE_CONFIG } from "../config/storeConfig";
+import { CustomerUser, Order, OrderStatus, Product } from "../types/store";
+import { formatTaka } from "../utils/formatters";
+import { processImageFile } from "../utils/imageUpload";
+import { AppLanguage, getTranslations } from "../utils/i18n";
+import { useLongPress } from "../hooks/useLongPress";
 import ProductVisual from "./ProductVisual";
 
+export type OrderBucketFilter =
+  | "all"
+  | "pending_12h"
+  | "to_ship"
+  | "to_receive"
+  | "to_review"
+  | "returns_cancellations";
+
 interface AccountPageProps {
-  currentUser: CustomerUser;
+  currentUser: CustomerUser | null;
+  avatarUrl: string | null;
+  language: AppLanguage;
   orders: Order[];
-  onUpdateProfile: (updates: {
-    fullName: string;
-    mobile: string;
-    email: string;
-  }) => void;
-  onUpdateAddress: (address: CustomerAddress) => void;
+  allProducts: Product[];
+  recentlyViewedProducts: Product[];
+  wishlistProducts: Product[];
+  initialOrderFilter?: OrderBucketFilter | null;
+  onUpdateAvatar: (dataUrl: string) => void;
   onCancelOrder: (orderId: string) => void;
   onAutoConfirmOrder: (orderId: string) => void;
-  onLogout: () => void;
+  onMarkOrderDelivered: (orderId: string) => void;
+  onDeleteEligibleOrders: (orderIds: string[]) => void;
+  onOpenSettings: () => void;
+  onOpenAuth: (tab?: "login" | "register") => void;
+  onOpenProduct: (product: Product) => void;
+  onOpenRecentlyViewed: () => void;
+  onOrdersFilterChange?: (filter: OrderBucketFilter | null) => void;
+  onRemoveWishlist: (productId: string) => void;
+  onFindSimilar: (product: Product) => void;
   onBackHome: () => void;
 }
 
-const TRACKING_STEPS: { status: OrderStatus; shortLabel: string }[] = [
-  { status: "Pending (12h Window)", shortLabel: "Pending (12h)" },
-  { status: "Confirmed", shortLabel: "Confirmed" },
-  { status: "Packed", shortLabel: "Packed" },
-  { status: "Shipped", shortLabel: "Shipped" },
-  { status: "Delivered", shortLabel: "Delivered" },
+const TRACKING_STEPS: {
+  status: OrderStatus;
+  shortLabel: string;
+  shortLabelBn: string;
+}[] = [
+  {
+    status: "Pending (12h Window)",
+    shortLabel: "Pending (12h)",
+    shortLabelBn: "পেন্ডিং (১২ঘ)",
+  },
+  { status: "Confirmed", shortLabel: "Confirmed", shortLabelBn: "কনফার্মড" },
+  { status: "Packed", shortLabel: "Packed", shortLabelBn: "প্যাকড" },
+  { status: "Shipped", shortLabel: "Shipped", shortLabelBn: "শিপড" },
+  { status: "Delivered", shortLabel: "Delivered", shortLabelBn: "ডেলিভারড" },
 ];
 
 function getStepIndex(status: OrderStatus): number {
@@ -68,39 +92,558 @@ function formatRemainingCountdown(ms: number): string {
   return `${mins}m ${secs.toString().padStart(2, "0")}s`;
 }
 
+function isOrderDeletable(status: OrderStatus): boolean {
+  return (
+    status === "Delivered" ||
+    status === "Cancelled" ||
+    status === "Returned"
+  );
+}
+
+function matchesOrderBucket(order: Order, bucket: OrderBucketFilter): boolean {
+  switch (bucket) {
+    case "pending_12h":
+      return order.status === "Pending (12h Window)";
+    case "to_ship":
+      return order.status === "Confirmed" || order.status === "Packed";
+    case "to_receive":
+      return order.status === "Shipped";
+    case "to_review":
+      return order.status === "Delivered";
+    case "returns_cancellations":
+      return order.status === "Cancelled" || order.status === "Returned";
+    case "all":
+    default:
+      return true;
+  }
+}
+
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/);
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0] || ""}${parts[parts.length - 1][0] || ""}`.toUpperCase();
+}
+
+function RecentlyViewedCard({
+  product,
+  discountPct,
+  outOfStockText,
+  onOpenProduct,
+  onFindSimilar,
+}: {
+  product: Product;
+  discountPct: number;
+  outOfStockText: string;
+  onOpenProduct: (p: Product) => void;
+  onFindSimilar: (p: Product) => void;
+}) {
+  const { handlers, consumeLongPress } = useLongPress({
+    delay: 500,
+    onLongPress: () => onFindSimilar(product),
+  });
+
+  return (
+    <button
+      type="button"
+      {...handlers}
+      onClick={() => {
+        if (consumeLongPress()) return;
+        onOpenProduct(product);
+      }}
+      className="w-[132px] sm:w-[156px] shrink-0 rounded-lg border border-zinc-200/80 hover:border-[#F85606] bg-white overflow-hidden flex flex-col text-left transition-colors group select-none cursor-pointer"
+    >
+      <div className="relative aspect-square w-full bg-zinc-100 overflow-hidden">
+        <ProductVisual
+          src={product.images[0]}
+          alt={product.name}
+          className="group-hover:scale-105 transition-transform duration-150"
+        />
+        {product.stock === 0 ? (
+          <span className="absolute top-1.5 left-1.5 bg-zinc-900/85 text-white text-[10px] font-bold px-1.5 py-0.5 rounded">
+            {outOfStockText}
+          </span>
+        ) : discountPct > 0 ? (
+          <span className="absolute top-1.5 left-1.5 bg-rose-600 text-white text-[10px] font-extrabold px-1.5 py-0.5 rounded tabular-nums">
+            -{discountPct}%
+          </span>
+        ) : null}
+      </div>
+
+      <div className="p-2 space-y-1">
+        <p className="text-xs font-medium text-zinc-900 group-hover:text-[#F85606] transition-colors line-clamp-2 leading-snug min-h-[2rem]">
+          {product.name}
+        </p>
+        <div className="flex items-baseline gap-1.5">
+          <span className="text-sm font-extrabold text-[#F85606] tabular-nums">
+            {formatTaka(product.selling_price)}
+          </span>
+          {product.compare_at_price > product.selling_price && (
+            <span className="text-[10px] text-zinc-400 line-through tabular-nums">
+              {formatTaka(product.compare_at_price)}
+            </span>
+          )}
+        </div>
+      </div>
+    </button>
+  );
+}
+
+function OrderHistoryCard({
+  order,
+  nowMs,
+  language,
+  selectMode,
+  selected,
+  productMap,
+  onToggleSelect,
+  onLongPressDeletable,
+  onOpenProduct,
+  onRequestCancel,
+  onAutoConfirmOrder,
+  onMarkOrderDelivered,
+}: {
+  order: Order;
+  nowMs: number;
+  language: AppLanguage;
+  selectMode: boolean;
+  selected: boolean;
+  productMap: Map<string, Product>;
+  onToggleSelect: () => void;
+  onLongPressDeletable: () => void;
+  onOpenProduct: (product: Product) => void;
+  onRequestCancel: (order: Order) => void;
+  onAutoConfirmOrder: (orderId: string) => void;
+  onMarkOrderDelivered: (orderId: string) => void;
+}) {
+  const t = getTranslations(language);
+  const isDeletable = isOrderDeletable(order.status);
+  const isPending = order.status === "Pending (12h Window)";
+  const isConfirmed = order.status === "Confirmed";
+  const isCancelled = order.status === "Cancelled";
+  const isReturned = order.status === "Returned";
+  const pendingEndMs = order.pending_until
+    ? new Date(order.pending_until).getTime()
+    : new Date(order.created_at).getTime() + 12 * 60 * 60 * 1000;
+  const remainingMs = Math.max(0, pendingEndMs - nowMs);
+  const activeStepIdx = getStepIndex(order.status);
+
+  // Only Delivered, Cancelled, or Returned orders respond to 450ms long-press to enter Select Mode
+  const { handlers, consumeLongPress } = useLongPress({
+    delay: 450,
+    onLongPress: () => {
+      if (isDeletable) {
+        onLongPressDeletable();
+      }
+    },
+  });
+
+  return (
+    <article
+      {...(isDeletable ? handlers : {})}
+      onClick={() => {
+        if (isDeletable && consumeLongPress()) return;
+        if (selectMode && isDeletable) {
+          onToggleSelect();
+        }
+      }}
+      aria-pressed={selectMode && isDeletable ? selected : undefined}
+      className={`relative bg-white rounded-xl border overflow-hidden transition-all ${
+        selectMode && isDeletable ? "cursor-pointer select-none" : ""
+      } ${
+        selected && isDeletable
+          ? "border-[#F85606] ring-2 ring-[#F85606]/80"
+          : "border-zinc-200/80"
+      }`}
+    >
+      {/* Subtle Dark/Dim Overlay on Selected Eligible Order Card */}
+      {selected && isDeletable && (
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 bg-zinc-950/15 pointer-events-none z-10"
+        />
+      )}
+
+      {/* Circular Checkbox at Top-Right Corner ONLY for Delivered / Cancelled / Returned Orders in Select Mode */}
+      {selectMode && isDeletable && (
+        <span
+          aria-hidden="true"
+          className={`absolute top-3 right-3 z-20 w-6 h-6 rounded-full flex items-center justify-center transition-colors shadow-sm ${
+            selected
+              ? "bg-[#F85606] border-2 border-[#F85606] text-white"
+              : "bg-white border-2 border-zinc-300 text-transparent"
+          }`}
+        >
+          <Check className="w-3.5 h-3.5 stroke-[3]" />
+        </span>
+      )}
+
+      {/* Order Top Header */}
+      <div
+        className={`px-4 py-3 bg-[#fafafa] border-b border-zinc-100 flex flex-wrap items-center justify-between gap-2 ${
+          selectMode && isDeletable ? "pr-12" : ""
+        }`}
+      >
+        <div className="min-w-0">
+          <p className="font-mono text-sm font-bold text-zinc-950">
+            {language === "bn" ? "অর্ডার" : "Order"} #{order.order_id}
+          </p>
+          <p className="text-xs text-zinc-500 mt-0.5 break-words">
+            {new Date(order.created_at).toLocaleDateString("en-GB", {
+              day: "2-digit",
+              month: "short",
+              year: "numeric",
+            })}{" "}
+            · {order.delivery_address.upazila},{" "}
+            {order.delivery_address.district}
+          </p>
+        </div>
+
+        <span
+          className={`text-xs font-bold px-2.5 py-1 rounded-md whitespace-nowrap ${
+            isPending
+              ? "bg-amber-50 text-amber-800 border border-amber-200"
+              : isCancelled
+              ? "bg-rose-50 text-rose-700 border border-rose-200"
+              : isReturned
+              ? "bg-zinc-100 text-zinc-700 border border-zinc-300"
+              : "bg-emerald-50 text-emerald-700 border border-emerald-200"
+          }`}
+        >
+          {order.status}
+        </span>
+      </div>
+
+      {/* 12-Hour Pending Window Countdown & Self-Cancel Panel */}
+      {isPending && (
+        <div className="px-4 py-3 bg-amber-50/70 border-b border-amber-200/70 space-y-2.5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="space-y-1 min-w-0">
+              <div className="flex items-center gap-1.5 text-amber-900 text-xs sm:text-sm font-bold tabular-nums">
+                <Clock className="w-4 h-4 text-amber-700 shrink-0" />
+                <span>
+                  {t.autoConfirmsIn(formatRemainingCountdown(remainingMs))}
+                </span>
+              </div>
+              <p className="text-xs text-amber-800/90 leading-snug">
+                {t.cancelWindowNote}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onRequestCancel(order);
+                }}
+                className="h-9 px-3.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+              >
+                <XCircle className="w-3.5 h-3.5" />
+                <span>{t.cancelOrder}</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-end">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onAutoConfirmOrder(order.order_id);
+              }}
+              className="text-[11px] font-medium text-amber-800/80 hover:text-amber-950 underline underline-offset-2"
+            >
+              {t.simulate12h}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Visual Order Tracking Stepper */}
+      <div className="px-4 py-3.5 border-b border-zinc-100 space-y-2">
+        {isCancelled ? (
+          <div className="flex items-center gap-2 text-xs font-semibold text-rose-700">
+            <XCircle className="w-4 h-4 shrink-0" />
+            <span>
+              {language === "bn"
+                ? "এই অর্ডারটি ১২ ঘণ্টার পেন্ডিং উইন্ডোর মধ্যে বাতিল করা হয়েছে।"
+                : "This order was cancelled during the 12-hour pending window."}
+            </span>
+          </div>
+        ) : isReturned ? (
+          <div className="flex items-center gap-2 text-xs font-semibold text-zinc-700">
+            <RotateCcw className="w-4 h-4 shrink-0 text-zinc-600" />
+            <span>
+              {language === "bn"
+                ? "এই অর্ডারটি রিটার্ন এবং রিফান্ড সম্পন্ন হয়েছে।"
+                : "This order has been returned and refunded."}
+            </span>
+          </div>
+        ) : (
+          <>
+            <div className="grid grid-cols-5 gap-1">
+              {TRACKING_STEPS.map((step, idx) => {
+                const completed = idx <= activeStepIdx;
+                const isCurrent = idx === activeStepIdx;
+                return (
+                  <div
+                    key={step.status}
+                    className="flex flex-col items-center text-center min-w-0 relative"
+                  >
+                    {idx > 0 && (
+                      <div
+                        className={`absolute top-2.5 right-1/2 w-full h-0.5 -z-0 ${
+                          idx <= activeStepIdx ? "bg-[#F85606]" : "bg-zinc-200"
+                        }`}
+                      />
+                    )}
+                    <div
+                      className={`relative z-10 w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold transition-colors ${
+                        completed
+                          ? "bg-[#F85606] text-white"
+                          : "bg-zinc-200 text-zinc-500"
+                      } ${isCurrent ? "ring-2 ring-orange-200" : ""}`}
+                    >
+                      {idx + 1}
+                    </div>
+                    <span
+                      className={`mt-1.5 text-[10px] sm:text-[11px] leading-tight break-words w-full ${
+                        completed
+                          ? "font-semibold text-zinc-900"
+                          : "text-zinc-400"
+                      }`}
+                    >
+                      {language === "bn" ? step.shortLabelBn : step.shortLabel}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+            {isConfirmed && !selectMode && (
+              <div className="flex justify-end pt-0.5">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onMarkOrderDelivered(order.order_id);
+                  }}
+                  className="text-[11px] font-medium text-emerald-700 hover:text-emerald-900 underline underline-offset-2"
+                >
+                  {t.simulateDelivered}
+                </button>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+
+      {/* Rich Ordered Items List with Clickable Product Thumbnails & Titles */}
+      <ul className="divide-y divide-zinc-100 px-4">
+        {order.items.map((item, idx) => {
+          const originalProduct = productMap.get(item.product_id);
+          const canNavigate = Boolean(originalProduct) && !selectMode;
+
+          const handleOpenItem = (e: React.MouseEvent) => {
+            if (selectMode) return;
+            if (!originalProduct) return;
+            e.stopPropagation();
+            onOpenProduct(originalProduct);
+          };
+
+          return (
+            <li
+              key={`${order.order_id}-${idx}`}
+              className="py-3 flex items-center gap-3 min-w-0"
+            >
+              <button
+                type="button"
+                disabled={!canNavigate}
+                onClick={handleOpenItem}
+                aria-label={item.name}
+                className={`w-16 h-14 rounded-lg overflow-hidden bg-zinc-100 border border-zinc-200/70 shrink-0 group transition-all ${
+                  canNavigate
+                    ? "cursor-pointer hover:border-[#F85606] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F85606]"
+                    : "cursor-default"
+                }`}
+              >
+                <ProductVisual
+                  src={item.image}
+                  alt={item.name}
+                  className={
+                    canNavigate
+                      ? "group-hover:scale-105 transition-transform duration-150"
+                      : ""
+                  }
+                />
+              </button>
+
+              <div className="flex-1 min-w-0 space-y-0.5">
+                <button
+                  type="button"
+                  disabled={!canNavigate}
+                  onClick={handleOpenItem}
+                  className={`text-left text-sm font-semibold text-zinc-900 line-clamp-2 leading-snug transition-colors ${
+                    canNavigate
+                      ? "cursor-pointer hover:text-[#F85606] active:text-[#e04a02]"
+                      : "cursor-default"
+                  }`}
+                >
+                  {item.name}
+                </button>
+                <p className="text-xs text-zinc-500 truncate">
+                  {item.variant_label ? `${item.variant_label} · ` : ""}
+                  {t.quantity}: {item.quantity} ×{" "}
+                  {formatTaka(item.final_agreed_price)}
+                </p>
+              </div>
+
+              <div className="text-right shrink-0">
+                <p className="text-sm font-bold text-zinc-950 tabular-nums">
+                  {formatTaka(item.final_agreed_price * item.quantity)}
+                </p>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+
+      {/* Order Financial Summary Footer */}
+      <div className="px-4 py-3 bg-[#fafafa] border-t border-zinc-100 space-y-1.5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-zinc-600">
+          <span>
+            {t.paymentMethod}:{" "}
+            <strong className="text-zinc-800">
+              {order.payment_method === "COD"
+                ? t.cashOnDelivery
+                : order.payment_method === "ADVANCE_BKASH"
+                ? t.advanceBkash
+                : t.advanceNagad}
+            </strong>
+          </span>
+          <span className="tabular-nums">
+            {t.subtotal} {formatTaka(order.subtotal)} · {t.deliveryCharge}{" "}
+            {formatTaka(order.delivery_charge)}
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-zinc-200/70">
+          {order.advance_discount > 0 ? (
+            <span className="text-emerald-700 font-semibold tabular-nums">
+              {t.advanceDiscount}: -{formatTaka(order.advance_discount)}
+            </span>
+          ) : (
+            <span className="text-zinc-500">
+              {language === "bn"
+                ? "হোম ডেলিভারি"
+                : "Standard doorstep delivery"}
+            </span>
+          )}
+          <span className="text-sm sm:text-base font-extrabold text-[#F85606] tabular-nums">
+            {t.grandTotal}: {formatTaka(order.grand_total)}
+          </span>
+        </div>
+      </div>
+    </article>
+  );
+}
+
 export default function AccountPage({
   currentUser,
+  avatarUrl,
+  language,
   orders,
-  onUpdateProfile,
-  onUpdateAddress,
+  allProducts,
+  recentlyViewedProducts,
+  wishlistProducts,
+  initialOrderFilter = null,
+  onUpdateAvatar,
   onCancelOrder,
   onAutoConfirmOrder,
-  onLogout,
+  onMarkOrderDelivered,
+  onDeleteEligibleOrders,
+  onOpenSettings,
+  onOpenAuth,
+  onOpenProduct,
+  onOpenRecentlyViewed,
+  onOrdersFilterChange,
+  onRemoveWishlist,
+  onFindSimilar,
   onBackHome,
 }: AccountPageProps) {
-  const [activeTab, setActiveTab] = useState<"orders" | "profile">("orders");
+  const t = getTranslations(language);
+  const avatarInputRef = useRef<HTMLInputElement>(null);
+  const [ordersViewFilter, setOrdersViewFilterState] =
+    useState<OrderBucketFilter | null>(initialOrderFilter);
+
+  const setOrdersViewFilter = (next: OrderBucketFilter | null) => {
+    setOrdersViewFilterState(next);
+    onOrdersFilterChange?.(next);
+  };
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [cancelTargetOrder, setCancelTargetOrder] = useState<Order | null>(null);
+  const [wishlistOpen, setWishlistOpen] = useState(false);
 
-  // Profile & Settings Form State
-  const [fullName, setFullName] = useState(currentUser.fullName);
-  const [mobile, setMobile] = useState(currentUser.mobile);
-  const [email, setEmail] = useState(currentUser.email);
-  const [profileError, setProfileError] = useState("");
-  const [profileSaved, setProfileSaved] = useState(false);
+  // Delivered / Cancelled / Returned multi-select deletion state
+  const [orderSelectMode, setOrderSelectMode] = useState(false);
+  const [selectedOrderIds, setSelectedOrderIds] = useState<Set<string>>(
+    new Set()
+  );
+  const [confirmDeleteOrdersOpen, setConfirmDeleteOrdersOpen] = useState(false);
 
-  // Saved Delivery Address Form State
-  const [address, setAddress] = useState<CustomerAddress>(currentUser.address);
-  const [addressSaved, setAddressSaved] = useState(false);
+  const productMap = useMemo(
+    () => new Map(allProducts.map((p) => [p.id, p])),
+    [allProducts]
+  );
 
   useEffect(() => {
-    setFullName(currentUser.fullName);
-    setMobile(currentUser.mobile);
-    setEmail(currentUser.email);
-    setAddress(currentUser.address);
-  }, [currentUser]);
+    if (initialOrderFilter) {
+      setOrdersViewFilter(initialOrderFilter);
+    }
+  }, [initialOrderFilter]);
 
-  const userOrders = orders.filter((o) => o.customer_id === currentUser.id);
+  const exitOrderSelectMode = () => {
+    setOrderSelectMode(false);
+    setSelectedOrderIds(new Set());
+  };
+
+  const toggleSelectOrder = (orderId: string) => {
+    setSelectedOrderIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(orderId)) {
+        next.delete(orderId);
+      } else {
+        next.add(orderId);
+      }
+      return next;
+    });
+  };
+
+  const handleAvatarFileChange = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const processed = await processImageFile(file, 256, 0.82);
+      onUpdateAvatar(processed.dataUrl);
+    } catch {
+      // ignore invalid image file
+    } finally {
+      e.target.value = "";
+    }
+  };
+
+  const userOrders = useMemo(
+    () =>
+      currentUser
+        ? orders.filter(
+            (o) =>
+              o.customer_id === currentUser.id ||
+              o.customer_id === "store_customer_demo"
+          )
+        : orders.filter((o) => o.customer_id === "store_customer_demo"),
+    [orders, currentUser]
+  );
 
   // Live 1-second tick for 12-hour pending countdowns & automatic confirmation
   useEffect(() => {
@@ -124,593 +667,716 @@ export default function AccountPage({
     return () => clearInterval(timer);
   }, [userOrders, onAutoConfirmOrder]);
 
-  const districtsForDivision = Object.keys(BD_LOCATIONS[address.division] || {});
-  const upazilasForDistrict =
-    (BD_LOCATIONS[address.division] &&
-      BD_LOCATIONS[address.division][address.district]) ||
-    [];
+  const bucketCounts = useMemo(
+    () => ({
+      pending_12h: userOrders.filter((o) => matchesOrderBucket(o, "pending_12h"))
+        .length,
+      to_ship: userOrders.filter((o) => matchesOrderBucket(o, "to_ship")).length,
+      to_receive: userOrders.filter((o) => matchesOrderBucket(o, "to_receive"))
+        .length,
+      to_review: userOrders.filter((o) => matchesOrderBucket(o, "to_review"))
+        .length,
+      returns_cancellations: userOrders.filter((o) =>
+        matchesOrderBucket(o, "returns_cancellations")
+      ).length,
+    }),
+    [userOrders]
+  );
 
-  const handleDivisionChange = (nextDiv: string) => {
-    const nextDistricts = Object.keys(BD_LOCATIONS[nextDiv] || {});
-    const firstDist = nextDistricts[0] || "";
-    const nextUpazilas =
-      (BD_LOCATIONS[nextDiv] && BD_LOCATIONS[nextDiv][firstDist]) || [];
-    setAddress((prev) => ({
-      ...prev,
-      division: nextDiv,
-      district: firstDist,
-      upazila: nextUpazilas[0] || "",
-    }));
-  };
+  const statusShortcuts: {
+    id: Exclude<OrderBucketFilter, "all">;
+    label: string;
+    icon: React.FC<{ className?: string }>;
+    count: number;
+  }[] = [
+    {
+      id: "pending_12h",
+      label: t.statusPending12h,
+      icon: Clock,
+      count: bucketCounts.pending_12h,
+    },
+    {
+      id: "to_ship",
+      label: t.statusToShip,
+      icon: Package,
+      count: bucketCounts.to_ship,
+    },
+    {
+      id: "to_receive",
+      label: t.statusToReceive,
+      icon: Truck,
+      count: bucketCounts.to_receive,
+    },
+    {
+      id: "to_review",
+      label: t.statusToReview,
+      icon: Star,
+      count: bucketCounts.to_review,
+    },
+    {
+      id: "returns_cancellations",
+      label: t.statusReturns,
+      icon: RotateCcw,
+      count: bucketCounts.returns_cancellations,
+    },
+  ];
 
-  const handleDistrictChange = (nextDist: string) => {
-    const nextUpazilas =
-      (BD_LOCATIONS[address.division] &&
-        BD_LOCATIONS[address.division][nextDist]) ||
-      [];
-    setAddress((prev) => ({
-      ...prev,
-      district: nextDist,
-      upazila: nextUpazilas[0] || "",
-    }));
-  };
+  // SUB-VIEW: Filtered Order History List (Clickable Products + Delivered & Returns/Cancellations Multi-Select Delete)
+  if (ordersViewFilter !== null) {
+    const filteredOrders = userOrders.filter((o) =>
+      matchesOrderBucket(o, ordersViewFilter)
+    );
+    const deletableOrdersInView = filteredOrders.filter((o) =>
+      isOrderDeletable(o.status)
+    );
+    const hasDeletableInView = deletableOrdersInView.length > 0;
 
-  const handleSaveProfile = (e: React.FormEvent) => {
-    e.preventDefault();
-    setProfileError("");
-    if (fullName.trim().length < 2) {
-      setProfileError("Please enter your full name.");
-      return;
-    }
-    const cleanPhone = normalizeBDPhone(mobile);
-    if (!validateBDPhone(cleanPhone)) {
-      setProfileError("Enter a valid 11-digit BD mobile number starting with 01.");
-      return;
-    }
-    if (!validateEmail(email)) {
-      setProfileError("Enter a valid email address.");
-      return;
-    }
-    onUpdateProfile({
-      fullName: fullName.trim(),
-      mobile: cleanPhone,
-      email: email.trim().toLowerCase(),
-    });
-    setProfileSaved(true);
-    setTimeout(() => setProfileSaved(false), 2800);
-  };
+    const filterTabs: { id: OrderBucketFilter; label: string; count: number }[] = [
+      { id: "all", label: t.allOrders, count: userOrders.length },
+      { id: "pending_12h", label: t.statusPending12h, count: bucketCounts.pending_12h },
+      { id: "to_ship", label: t.statusToShip, count: bucketCounts.to_ship },
+      { id: "to_receive", label: t.statusToReceive, count: bucketCounts.to_receive },
+      { id: "to_review", label: t.statusToReview, count: bucketCounts.to_review },
+      {
+        id: "returns_cancellations",
+        label: t.statusReturns,
+        count: bucketCounts.returns_cancellations,
+      },
+    ];
 
-  const handleSaveAddress = (e: React.FormEvent) => {
-    e.preventDefault();
-    onUpdateAddress(address);
-    setAddressSaved(true);
-    setTimeout(() => setAddressSaved(false), 2800);
-  };
+    const handleToggleSelectAllDeletable = () => {
+      if (selectedOrderIds.size === deletableOrdersInView.length) {
+        setSelectedOrderIds(new Set());
+      } else {
+        setSelectedOrderIds(
+          new Set(deletableOrdersInView.map((o) => o.order_id))
+        );
+      }
+    };
 
-  return (
-    <main className="w-full max-w-5xl mx-auto px-3 sm:px-5 py-4 sm:py-6 space-y-4 overflow-x-hidden">
-      {/* Compact Privacy-First Account Header (No phone/email/address exposed here) */}
-      <div className="bg-white rounded-xl border border-zinc-200/80 p-4 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="w-11 h-11 rounded-full bg-orange-50 border border-orange-200 text-[#F85606] flex items-center justify-center shrink-0">
-            <User className="w-5 h-5" />
-          </div>
-          <div className="min-w-0">
-            <button
-              type="button"
-              onClick={onBackHome}
-              className="inline-flex items-center gap-1 text-[11px] font-semibold text-zinc-500 hover:text-[#F85606] mb-0.5"
-            >
-              <ArrowLeft className="w-3 h-3" />
-              <span>Storefront</span>
-            </button>
-            <h1 className="text-base sm:text-lg font-bold text-zinc-950 truncate">
-              {currentUser.fullName}
-            </h1>
-          </div>
+    const handleConfirmDeleteOrders = () => {
+      const ids = Array.from(selectedOrderIds);
+      if (ids.length > 0) {
+        onDeleteEligibleOrders(ids);
+      }
+      setConfirmDeleteOrdersOpen(false);
+      exitOrderSelectMode();
+    };
+
+    return (
+      <main className="w-full max-w-4xl mx-auto px-3 sm:px-5 py-4 sm:py-6 space-y-4 overflow-x-clip">
+        {/* Back / Select Mode Header */}
+        <div className="bg-white rounded-xl border border-zinc-200/80 px-3.5 sm:px-4 py-3 flex items-center justify-between gap-2 sticky top-[62px] sm:top-[68px] z-30 shadow-xs">
+          {orderSelectMode ? (
+            <>
+              <div className="flex items-center gap-2 min-w-0">
+                <button
+                  type="button"
+                  onClick={exitOrderSelectMode}
+                  aria-label={t.cancel}
+                  className="w-9 h-9 rounded-lg hover:bg-zinc-100 text-zinc-700 flex items-center justify-center shrink-0 transition-colors"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+                <div className="min-w-0">
+                  <h1 className="text-sm sm:text-base font-bold text-zinc-950 truncate tabular-nums">
+                    {t.selectedCount(selectedOrderIds.size)}
+                  </h1>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                {deletableOrdersInView.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleToggleSelectAllDeletable}
+                    className="px-2.5 h-9 rounded-lg border border-zinc-200 hover:border-zinc-400 text-xs font-semibold text-zinc-700 inline-flex items-center gap-1 transition-colors whitespace-nowrap"
+                  >
+                    <CheckSquare className="w-3.5 h-3.5" />
+                    <span>
+                      {selectedOrderIds.size === deletableOrdersInView.length
+                        ? t.deselectAll
+                        : t.selectAll}
+                    </span>
+                  </button>
+                )}
+
+                {selectedOrderIds.size > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteOrdersOpen(true)}
+                    aria-label="Delete selected orders"
+                    title="Delete selected"
+                    className="w-9 h-9 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white border border-rose-200 flex items-center justify-center shrink-0 transition-colors"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="flex items-center gap-2.5 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    exitOrderSelectMode();
+                    setOrdersViewFilter(null);
+                  }}
+                  aria-label="Back to Account Profile Hub"
+                  className="w-9 h-9 rounded-lg hover:bg-zinc-100 text-zinc-800 flex items-center justify-center shrink-0 transition-colors"
+                >
+                  <ArrowLeft className="w-5 h-5" />
+                </button>
+                <div className="min-w-0">
+                  <h1 className="text-base sm:text-lg font-bold text-zinc-950 leading-tight">
+                    {t.myOrders}
+                  </h1>
+                  <p className="text-xs text-zinc-500 tabular-nums">
+                    {filteredOrders.length}{" "}
+                    {language === "bn"
+                      ? "টি অর্ডার"
+                      : `order${filteredOrders.length === 1 ? "" : "s"}`}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                {hasDeletableInView && (
+                  <button
+                    type="button"
+                    onClick={() => setOrderSelectMode(true)}
+                    className="h-9 px-3 rounded-lg border border-zinc-200 hover:border-[#F85606] hover:text-[#F85606] bg-white text-xs sm:text-sm font-semibold text-zinc-800 transition-colors whitespace-nowrap"
+                  >
+                    {t.select}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onOpenSettings}
+                  aria-label={t.settings}
+                  className="w-9 h-9 rounded-lg hover:bg-zinc-100 text-zinc-700 flex items-center justify-center shrink-0"
+                >
+                  <Settings className="w-5 h-5" />
+                </button>
+              </div>
+            </>
+          )}
         </div>
 
-        <button
-          type="button"
-          onClick={onLogout}
-          className="h-9 px-3 sm:px-4 rounded-lg border border-zinc-300 hover:border-zinc-900 text-zinc-800 text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
-        >
-          <LogOut className="w-4 h-4" />
-          <span>Sign Out</span>
-        </button>
-      </div>
+        {/* Horizontal Filter Chips */}
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+          {filterTabs.map((tab) => {
+            const active = ordersViewFilter === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => {
+                  setOrdersViewFilter(tab.id);
+                  exitOrderSelectMode();
+                }}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold border whitespace-nowrap shrink-0 transition-colors tabular-nums ${
+                  active
+                    ? "border-[#F85606] bg-[#F85606] text-white"
+                    : "border-zinc-200 bg-white text-zinc-700 hover:border-zinc-400"
+                }`}
+              >
+                {tab.label} ({tab.count})
+              </button>
+            );
+          })}
+        </div>
 
-      {/* Clean Easy-to-Tap Account Tabs */}
-      <div
-        role="tablist"
-        aria-label="Account sections"
-        className="bg-white rounded-xl border border-zinc-200/80 p-1.5 grid grid-cols-2 gap-1.5"
-      >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === "orders"}
-          onClick={() => setActiveTab("orders")}
-          className={`h-10 rounded-lg text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap ${
-            activeTab === "orders"
-              ? "bg-[#F85606] text-white shadow-xs"
-              : "text-zinc-600 hover:bg-[#f5f5f5] hover:text-zinc-900"
-          }`}
-        >
-          <Package className="w-4 h-4 shrink-0" />
-          <span>My Orders ({userOrders.length})</span>
-        </button>
-
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === "profile"}
-          onClick={() => setActiveTab("profile")}
-          className={`h-10 rounded-lg text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap ${
-            activeTab === "profile"
-              ? "bg-[#F85606] text-white shadow-xs"
-              : "text-zinc-600 hover:bg-[#f5f5f5] hover:text-zinc-900"
-          }`}
-        >
-          <Settings className="w-4 h-4 shrink-0" />
-          <span>Profile & Settings</span>
-        </button>
-      </div>
-
-      {/* TAB 1 (DEFAULT): MY ORDERS */}
-      {activeTab === "orders" && (
-        <section aria-label="My Orders" className="space-y-3.5">
-          {userOrders.length === 0 ? (
-            <div className="bg-white rounded-xl border border-zinc-200/80 p-8 sm:p-10 text-center space-y-3">
-              <div className="w-12 h-12 rounded-full bg-[#f5f5f5] text-zinc-400 flex items-center justify-center mx-auto">
-                <Package className="w-6 h-6" />
-              </div>
-              <p className="text-base font-bold text-zinc-900">
-                No orders placed yet
-              </p>
-              <p className="text-xs sm:text-sm text-zinc-500 max-w-sm mx-auto">
-                When you place an order, you can track its live status and manage cancellations here.
-              </p>
+        {filteredOrders.length === 0 ? (
+          <div className="bg-white rounded-xl border border-zinc-200/80 p-8 sm:p-10 text-center space-y-3">
+            <div className="w-12 h-12 rounded-full bg-[#f5f5f5] text-zinc-400 flex items-center justify-center mx-auto">
+              <Package className="w-6 h-6" />
+            </div>
+            <p className="text-base font-bold text-zinc-900">
+              {t.noOrdersInSection}
+            </p>
+            <p className="text-xs sm:text-sm text-zinc-500 max-w-sm mx-auto">
+              {language === "bn"
+                ? "অর্ডার করলে এখানে লাইভ স্ট্যাটাস, ১২ ঘণ্টার ক্যানসেল উইন্ডো ও ডেলিভারি আপডেট দেখতে পাবেন।"
+                : "When you place an order, you can track its live status, 12-hour cancellation window, and delivery updates here."}
+            </p>
+            <div className="flex items-center justify-center gap-2 pt-1">
+              {ordersViewFilter !== "all" && userOrders.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setOrdersViewFilter("all")}
+                  className="px-4 py-2 rounded-lg border border-zinc-300 text-zinc-800 text-xs font-semibold"
+                >
+                  {t.viewAllOrders}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onBackHome}
-                className="px-5 py-2.5 rounded-lg bg-[#F85606] hover:bg-[#e04a02] text-white text-sm font-semibold transition-colors"
+                className="px-5 py-2 rounded-lg bg-[#F85606] hover:bg-[#e04a02] text-white text-xs sm:text-sm font-semibold transition-colors"
               >
-                Start Shopping
+                {t.startShopping}
               </button>
             </div>
-          ) : (
-            userOrders.map((order) => {
-              const isPending = order.status === "Pending (12h Window)";
-              const isCancelled = order.status === "Cancelled";
-              const pendingEndMs = order.pending_until
-                ? new Date(order.pending_until).getTime()
-                : new Date(order.created_at).getTime() + 12 * 60 * 60 * 1000;
-              const remainingMs = Math.max(0, pendingEndMs - nowMs);
-              const activeStepIdx = getStepIndex(order.status);
+          </div>
+        ) : (
+          <section className="space-y-3.5">
+            {filteredOrders.map((order) => (
+              <OrderHistoryCard
+                key={order.order_id}
+                order={order}
+                nowMs={nowMs}
+                language={language}
+                selectMode={orderSelectMode}
+                selected={selectedOrderIds.has(order.order_id)}
+                productMap={productMap}
+                onToggleSelect={() => toggleSelectOrder(order.order_id)}
+                onLongPressDeletable={() => {
+                  setOrderSelectMode(true);
+                  setSelectedOrderIds((prev) => {
+                    const next = new Set(prev);
+                    next.add(order.order_id);
+                    return next;
+                  });
+                }}
+                onOpenProduct={onOpenProduct}
+                onRequestCancel={setCancelTargetOrder}
+                onAutoConfirmOrder={onAutoConfirmOrder}
+                onMarkOrderDelivered={onMarkOrderDelivered}
+              />
+            ))}
+          </section>
+        )}
+
+        {/* Cancel Order Confirmation Popup */}
+        {cancelTargetOrder && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Confirm order cancellation"
+          >
+            <div
+              className="fixed inset-0 bg-zinc-950/60 backdrop-blur-[2px]"
+              onClick={() => setCancelTargetOrder(null)}
+            />
+            <div className="relative w-full max-w-sm bg-white rounded-2xl border border-zinc-200 shadow-2xl p-5 space-y-4">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+                  <AlertTriangle className="w-5 h-5" />
+                </div>
+                <div className="space-y-1 min-w-0">
+                  <h3 className="text-base font-bold text-zinc-950">
+                    {t.cancelOrder} #{cancelTargetOrder.order_id}?
+                  </h3>
+                  <p className="text-xs text-zinc-600 leading-relaxed">
+                    {language === "bn"
+                      ? "আপনি কি নিশ্চিত যে এই অর্ডারটি বাতিল করতে চান? বাতিল হয়ে গেলে তা আর ফিরিয়ে আনা যাবে না।"
+                      : "Are you sure you want to cancel this order? This action cannot be undone once cancelled."}
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setCancelTargetOrder(null)}
+                  className="h-10 rounded-lg border border-zinc-300 hover:bg-zinc-50 text-zinc-800 text-xs sm:text-sm font-semibold transition-colors"
+                >
+                  {t.keepOrder}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onCancelOrder(cancelTargetOrder.order_id);
+                    setCancelTargetOrder(null);
+                  }}
+                  className="h-10 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-semibold transition-colors"
+                >
+                  {t.yesCancel}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Permanent Delete Delivered Orders Confirmation Popup */}
+        {confirmDeleteOrdersOpen && (
+          <div
+            className="fixed inset-0 z-[80] flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label={t.deleteOrdersConfirmTitle}
+          >
+            <div
+              className="fixed inset-0 bg-zinc-950/60 backdrop-blur-[2px]"
+              onClick={() => setConfirmDeleteOrdersOpen(false)}
+            />
+            <div className="relative w-full max-w-sm bg-white rounded-2xl border border-zinc-200 shadow-2xl p-5 space-y-5">
+              <div className="space-y-2 text-center sm:text-left">
+                <h3 className="text-base font-bold text-zinc-950">
+                  {t.deleteOrdersConfirmTitle}
+                </h3>
+                <p className="text-sm text-zinc-600 leading-relaxed">
+                  {t.deleteOrdersConfirmBody}
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeleteOrdersOpen(false)}
+                  className="h-11 rounded-xl bg-zinc-100 hover:bg-zinc-200 border border-zinc-200 text-zinc-800 text-sm font-semibold transition-colors"
+                >
+                  {t.cancel}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmDeleteOrders}
+                  className="h-11 rounded-xl bg-[#F85606] hover:bg-[#e04a02] text-white text-sm font-semibold transition-colors shadow-xs"
+                >
+                  {t.confirm}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </main>
+    );
+  }
+
+  // MAIN VIEW: Daraz-Style Account Profile Hub (Zero Vouchers, Zero Game Widgets, Working Avatar Upload)
+  return (
+    <main className="w-full max-w-4xl mx-auto px-3 sm:px-5 py-4 sm:py-6 space-y-4 overflow-x-hidden">
+      {/* Hidden File Input for Profile Picture Upload */}
+      <input
+        ref={avatarInputRef}
+        type="file"
+        accept="image/*"
+        onChange={handleAvatarFileChange}
+        className="hidden"
+      />
+
+      {/* 1. Top Profile Header Card with Clickable Avatar Upload, Name, Wishlist & Settings Gear */}
+      <section className="bg-gradient-to-br from-[#F85606] via-[#eb4f03] to-[#d94400] text-white rounded-2xl p-4 sm:p-5 shadow-sm space-y-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-3.5 min-w-0">
+            {/* Clickable Profile Avatar with Camera Edit Badge */}
+            <button
+              type="button"
+              onClick={() => avatarInputRef.current?.click()}
+              aria-label={t.changePhoto}
+              title={t.changePhoto}
+              className="relative group shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white rounded-full"
+            >
+              <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-white/20 border-2 border-white/60 text-white font-extrabold text-base sm:text-lg flex items-center justify-center overflow-hidden shadow-xs">
+                {avatarUrl ? (
+                  <img
+                    src={avatarUrl}
+                    alt={currentUser?.fullName || "Profile"}
+                    className="w-full h-full object-cover"
+                  />
+                ) : currentUser ? (
+                  getInitials(currentUser.fullName)
+                ) : (
+                  <User className="w-6 h-6" />
+                )}
+              </div>
+              <span className="absolute -bottom-0.5 -right-0.5 w-6 h-6 rounded-full bg-white text-[#F85606] border border-orange-200 shadow-sm flex items-center justify-center group-hover:scale-105 transition-transform">
+                <Camera className="w-3.5 h-3.5" />
+              </span>
+            </button>
+
+            <div className="min-w-0">
+              {currentUser ? (
+                <>
+                  <h1 className="text-base sm:text-xl font-extrabold text-white truncate">
+                    {currentUser.fullName}
+                  </h1>
+                  <p className="text-xs text-orange-100 mt-0.5">
+                    {t.verifiedCustomer}
+                  </p>
+                </>
+              ) : (
+                <div className="space-y-1.5">
+                  <h1 className="text-base sm:text-lg font-extrabold text-white">
+                    {t.welcomeGuest(STORE_CONFIG.storeName)}
+                  </h1>
+                  <button
+                    type="button"
+                    onClick={() => onOpenAuth("login")}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white text-[#F85606] hover:bg-orange-50 text-xs font-bold transition-colors"
+                  >
+                    <LogIn className="w-3.5 h-3.5" />
+                    <span>{t.signInRegister}</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Settings Gear Icon in Top-Right Corner */}
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            aria-label={t.settings}
+            title={t.settings}
+            className="w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center shrink-0 transition-colors"
+          >
+            <Settings className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Clean Single Quick Link: Wishlist (Vouchers completely removed) */}
+        <div className="pt-1">
+          <button
+            type="button"
+            onClick={() => setWishlistOpen(true)}
+            className="w-full sm:w-auto sm:min-w-[220px] bg-white/15 hover:bg-white/25 rounded-xl px-4 py-2.5 flex items-center justify-between gap-4 transition-colors text-left"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <Heart className="w-4 h-4 text-white shrink-0" />
+              <span className="text-xs sm:text-sm font-semibold text-white truncate">
+                {t.wishlist}
+              </span>
+            </div>
+            <span className="text-sm font-extrabold text-white tabular-nums">
+              {wishlistProducts.length}
+            </span>
+          </button>
+        </div>
+      </section>
+
+      {/* 2. Daraz-Style "My Orders" Card with 5-Icon Status Row */}
+      <section className="bg-white rounded-xl border border-zinc-200/80 p-4 space-y-3.5">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-sm sm:text-base font-bold text-zinc-950">
+            {t.myOrders}
+          </h2>
+          <button
+            type="button"
+            onClick={() => setOrdersViewFilter("all")}
+            className="inline-flex items-center gap-0.5 text-xs font-semibold text-[#F85606] hover:underline whitespace-nowrap shrink-0"
+          >
+            <span>{t.viewAllOrders}</span>
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-5 gap-1 sm:gap-2">
+          {statusShortcuts.map((shortcut) => {
+            const Icon = shortcut.icon;
+            return (
+              <button
+                key={shortcut.id}
+                type="button"
+                onClick={() => setOrdersViewFilter(shortcut.id)}
+                className="flex flex-col items-center text-center gap-1.5 py-2 px-1 rounded-xl hover:bg-orange-50/60 transition-colors min-w-0 group"
+              >
+                <span className="relative w-10 h-10 rounded-full bg-[#f5f5f5] group-hover:bg-orange-100/70 text-zinc-800 group-hover:text-[#F85606] flex items-center justify-center transition-colors">
+                  <Icon className="w-4 h-4 sm:w-5 sm:h-5" />
+                  {shortcut.count > 0 && (
+                    <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#F85606] text-white text-[10px] font-bold flex items-center justify-center tabular-nums ring-2 ring-white">
+                      {shortcut.count}
+                    </span>
+                  )}
+                </span>
+                <span className="text-[10px] sm:text-xs font-medium text-zinc-700 group-hover:text-[#F85606] leading-tight break-words w-full">
+                  {shortcut.label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Highlight Banner if user has active 12h pending orders */}
+        {bucketCounts.pending_12h > 0 && (
+          <button
+            type="button"
+            onClick={() => setOrdersViewFilter("pending_12h")}
+            className="w-full p-3 rounded-lg bg-amber-50 border border-amber-200 flex items-center justify-between gap-2 text-left hover:bg-amber-100/60 transition-colors"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <Clock className="w-4 h-4 text-amber-700 shrink-0" />
+              <span className="text-xs font-semibold text-amber-900 truncate">
+                {language === "bn"
+                  ? `${bucketCounts.pending_12h}টি অর্ডার ১২ ঘণ্টার পেন্ডিং উইন্ডোতে আছে · পরিচালনা বা বাতিল করতে ট্যাপ করুন`
+                  : `${bucketCounts.pending_12h} order${
+                      bucketCounts.pending_12h > 1 ? "s" : ""
+                    } in 12-hour pending window · Tap to manage or cancel`}
+              </span>
+            </div>
+            <ChevronRight className="w-4 h-4 text-amber-700 shrink-0" />
+          </button>
+        )}
+      </section>
+
+      {/* 3. "Recently Viewed (সম্প্রতি দেখা)" Horizontal Scrollable Shelf */}
+      <section className="bg-white rounded-xl border border-zinc-200/80 p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-sm sm:text-base font-bold text-zinc-950 truncate">
+            {t.recentlyViewed}
+          </h2>
+          <div className="flex items-center gap-2.5 shrink-0">
+            <span className="text-xs text-zinc-400 tabular-nums">
+              {recentlyViewedProducts.length}{" "}
+              {language === "bn" ? "টি পণ্য" : "items"}
+            </span>
+            <button
+              type="button"
+              onClick={onOpenRecentlyViewed}
+              className="inline-flex items-center gap-0.5 text-xs font-semibold text-[#F85606] hover:underline whitespace-nowrap shrink-0"
+            >
+              <span>{t.viewAll}</span>
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {recentlyViewedProducts.length === 0 ? (
+          <div className="py-5 text-center space-y-2">
+            <p className="text-xs text-zinc-500">{t.noRecentlyViewed}</p>
+            <button
+              type="button"
+              onClick={onBackHome}
+              className="text-xs font-semibold text-[#F85606] hover:underline"
+            >
+              {t.startShopping}
+            </button>
+          </div>
+        ) : (
+          <div className="flex items-stretch gap-2.5 overflow-x-auto no-scrollbar pb-1">
+            {recentlyViewedProducts.map((product) => {
+              const discountPct =
+                product.compare_at_price > product.selling_price
+                  ? Math.round(
+                      ((product.compare_at_price - product.selling_price) /
+                        product.compare_at_price) *
+                        100
+                    )
+                  : 0;
 
               return (
-                <article
-                  key={order.order_id}
-                  className="bg-white rounded-xl border border-zinc-200/80 overflow-hidden"
-                >
-                  {/* Order Top Header */}
-                  <div className="px-4 py-3 bg-[#fafafa] border-b border-zinc-100 flex flex-wrap items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="font-mono text-sm font-bold text-zinc-950">
-                        Order #{order.order_id}
-                      </p>
-                      <p className="text-xs text-zinc-500 mt-0.5 break-words">
-                        Placed{" "}
-                        {new Date(order.created_at).toLocaleDateString("en-GB", {
-                          day: "2-digit",
-                          month: "short",
-                          year: "numeric",
-                        })}{" "}
-                        · {order.delivery_address.upazila},{" "}
-                        {order.delivery_address.district}
-                      </p>
-                    </div>
-
-                    <span
-                      className={`text-xs font-bold px-2.5 py-1 rounded-md whitespace-nowrap ${
-                        isPending
-                          ? "bg-amber-50 text-amber-800 border border-amber-200"
-                          : isCancelled
-                          ? "bg-rose-50 text-rose-700 border border-rose-200"
-                          : "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                      }`}
-                    >
-                      {order.status}
-                    </span>
-                  </div>
-
-                  {/* 12-Hour Pending Window Countdown & Self-Cancel Panel */}
-                  {isPending && (
-                    <div className="px-4 py-3 bg-amber-50/70 border-b border-amber-200/70 space-y-2.5">
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                        <div className="space-y-1 min-w-0">
-                          <div className="flex items-center gap-1.5 text-amber-900 text-xs sm:text-sm font-bold tabular-nums">
-                            <Clock className="w-4 h-4 text-amber-700 shrink-0" />
-                            <span>
-                              Auto-confirms in {formatRemainingCountdown(remainingMs)}
-                            </span>
-                          </div>
-                          <p className="text-xs text-amber-800/90 leading-snug">
-                            You can cancel this order within 12 hours before it auto-confirms.
-                          </p>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-2 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => setCancelTargetOrder(order)}
-                            className="h-9 px-3.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
-                          >
-                            <XCircle className="w-3.5 h-3.5" />
-                            <span>Cancel Order</span>
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center justify-end">
-                        <button
-                          type="button"
-                          onClick={() => onAutoConfirmOrder(order.order_id)}
-                          className="text-[11px] font-medium text-amber-800/80 hover:text-amber-950 underline underline-offset-2"
-                        >
-                          Simulate 12h Passed
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Visual Order Tracking Stepper */}
-                  <div className="px-4 py-3.5 border-b border-zinc-100">
-                    {isCancelled ? (
-                      <div className="flex items-center gap-2 text-xs font-semibold text-rose-700">
-                        <XCircle className="w-4 h-4 shrink-0" />
-                        <span>
-                          This order was cancelled during the 12-hour pending window.
-                        </span>
-                      </div>
-                    ) : (
-                      <div className="grid grid-cols-5 gap-1">
-                        {TRACKING_STEPS.map((step, idx) => {
-                          const completed = idx <= activeStepIdx;
-                          const isCurrent = idx === activeStepIdx;
-                          return (
-                            <div
-                              key={step.status}
-                              className="flex flex-col items-center text-center min-w-0 relative"
-                            >
-                              {idx > 0 && (
-                                <div
-                                  className={`absolute top-2.5 right-1/2 w-full h-0.5 -z-0 ${
-                                    idx <= activeStepIdx
-                                      ? "bg-[#F85606]"
-                                      : "bg-zinc-200"
-                                  }`}
-                                />
-                              )}
-                              <div
-                                className={`relative z-10 w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold transition-colors ${
-                                  completed
-                                    ? "bg-[#F85606] text-white"
-                                    : "bg-zinc-200 text-zinc-500"
-                                } ${
-                                  isCurrent
-                                    ? "ring-2 ring-orange-200"
-                                    : ""
-                                }`}
-                              >
-                                {idx + 1}
-                              </div>
-                              <span
-                                className={`mt-1.5 text-[10px] sm:text-[11px] leading-tight break-words w-full ${
-                                  completed
-                                    ? "font-semibold text-zinc-900"
-                                    : "text-zinc-400"
-                                }`}
-                              >
-                                {step.shortLabel}
-                              </span>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Rich Ordered Items List with Product Thumbnails */}
-                  <ul className="divide-y divide-zinc-100 px-4">
-                    {order.items.map((item, idx) => (
-                      <li
-                        key={`${order.order_id}-${idx}`}
-                        className="py-3 flex items-center gap-3 min-w-0"
-                      >
-                        <div className="w-16 h-14 rounded-lg overflow-hidden bg-zinc-100 border border-zinc-200/70 shrink-0">
-                          <ProductVisual src={item.image} alt={item.name} />
-                        </div>
-
-                        <div className="flex-1 min-w-0 space-y-0.5">
-                          <p className="text-sm font-semibold text-zinc-900 line-clamp-2 leading-snug">
-                            {item.name}
-                          </p>
-                          <p className="text-xs text-zinc-500 truncate">
-                            {item.variant_label ? `${item.variant_label} · ` : ""}
-                            Qty: {item.quantity} × {formatTaka(item.final_agreed_price)}
-                          </p>
-                        </div>
-
-                        <div className="text-right shrink-0">
-                          <p className="text-sm font-bold text-zinc-950 tabular-nums">
-                            {formatTaka(item.final_agreed_price * item.quantity)}
-                          </p>
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-
-                  {/* Order Financial Summary Footer */}
-                  <div className="px-4 py-3 bg-[#fafafa] border-t border-zinc-100 space-y-1.5 text-xs">
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-zinc-600">
-                      <span>
-                        Payment:{" "}
-                        <strong className="text-zinc-800">
-                          {order.payment_method === "COD"
-                            ? "Cash on Delivery"
-                            : order.payment_method === "ADVANCE_BKASH"
-                            ? "Advance bKash"
-                            : "Advance Nagad"}
-                        </strong>
-                      </span>
-                      <span className="tabular-nums">
-                        Subtotal {formatTaka(order.subtotal)} · Delivery{" "}
-                        {formatTaka(order.delivery_charge)}
-                      </span>
-                    </div>
-
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-zinc-200/70">
-                      {order.advance_discount > 0 ? (
-                        <span className="text-emerald-700 font-semibold tabular-nums">
-                          Advance Discount: -{formatTaka(order.advance_discount)}
-                        </span>
-                      ) : (
-                        <span className="text-zinc-500">
-                          Standard doorstep delivery
-                        </span>
-                      )}
-                      <span className="text-sm sm:text-base font-extrabold text-[#F85606] tabular-nums">
-                        Grand Total: {formatTaka(order.grand_total)}
-                      </span>
-                    </div>
-                  </div>
-                </article>
+                <RecentlyViewedCard
+                  key={`rv-${product.id}`}
+                  product={product}
+                  discountPct={discountPct}
+                  outOfStockText={t.outOfStock}
+                  onOpenProduct={onOpenProduct}
+                  onFindSimilar={onFindSimilar}
+                />
               );
-            })
-          )}
-        </section>
-      )}
+            })}
+          </div>
+        )}
+      </section>
 
-      {/* TAB 2: PROFILE & SETTINGS */}
-      {activeTab === "profile" && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-          {/* Personal Information Card */}
-          <section className="lg:col-span-5 bg-white rounded-xl border border-zinc-200/80 p-4 sm:p-5 space-y-4 min-w-0">
-            <div className="flex items-center gap-2">
-              <User className="w-4 h-4 text-[#F85606]" />
-              <h2 className="text-base font-bold text-zinc-950">
-                Personal Information
-              </h2>
-            </div>
-
-            {profileError && (
-              <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 flex items-start gap-2 text-xs text-rose-800">
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                <span>{profileError}</span>
-              </div>
-            )}
-
-            <form onSubmit={handleSaveProfile} className="space-y-3.5">
-              <div className="space-y-1">
-                <label
-                  htmlFor="profile-name"
-                  className="text-xs font-medium text-zinc-700 block"
-                >
-                  Full Name
-                </label>
-                <input
-                  id="profile-name"
-                  type="text"
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  className="w-full h-10 px-3 rounded-lg border border-zinc-300 text-sm text-zinc-900 focus:border-[#F85606] outline-none"
-                  required
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label
-                  htmlFor="profile-mobile"
-                  className="text-xs font-medium text-zinc-700 block"
-                >
-                  Mobile Number (11-Digit BD)
-                </label>
-                <input
-                  id="profile-mobile"
-                  type="tel"
-                  inputMode="numeric"
-                  maxLength={11}
-                  value={mobile}
-                  onChange={(e) =>
-                    setMobile(e.target.value.replace(/[^\d]/g, ""))
-                  }
-                  className="w-full h-10 px-3 rounded-lg border border-zinc-300 text-sm font-mono text-zinc-900 focus:border-[#F85606] outline-none"
-                  required
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label
-                  htmlFor="profile-email"
-                  className="text-xs font-medium text-zinc-700 block"
-                >
-                  Email Address
-                </label>
-                <input
-                  id="profile-email"
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="w-full h-10 px-3 rounded-lg border border-zinc-300 text-sm text-zinc-900 focus:border-[#F85606] outline-none"
-                  required
-                />
-              </div>
-
-              <button
-                type="submit"
-                className="w-full h-10 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white text-sm font-semibold transition-colors"
-              >
-                Save Personal Info
-              </button>
-
-              {profileSaved && (
-                <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
-                  <CheckCircle2 className="w-4 h-4" />
-                  Personal details updated
-                </p>
-              )}
-            </form>
-          </section>
-
-          {/* Saved Delivery Address Card (Vertically stacked dropdowns on mobile) */}
-          <section className="lg:col-span-7 bg-white rounded-xl border border-zinc-200/80 p-4 sm:p-5 space-y-4 min-w-0">
-            <div className="flex items-center gap-2">
-              <MapPin className="w-4 h-4 text-[#F85606]" />
-              <h2 className="text-base font-bold text-zinc-950">
-                Saved Delivery Address
-              </h2>
-            </div>
-
-            <form onSubmit={handleSaveAddress} className="space-y-3.5">
-              {/* Vertically stacked on mobile -> 3 cols on sm+ so zero horizontal overflow */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <SearchableSelect
-                  id="acc-division"
-                  label="Division (বিভাগ)"
-                  value={address.division}
-                  options={BD_DIVISIONS}
-                  searchPlaceholder="Search division..."
-                  onChange={handleDivisionChange}
-                />
-
-                <SearchableSelect
-                  id="acc-district"
-                  label="District (জেলা)"
-                  value={address.district}
-                  options={districtsForDivision}
-                  searchPlaceholder="Search district..."
-                  onChange={handleDistrictChange}
-                />
-
-                <SearchableSelect
-                  id="acc-upazila"
-                  label="Upazila (উপজেলা)"
-                  value={address.upazila}
-                  options={upazilasForDistrict}
-                  searchPlaceholder="Search upazila..."
-                  onChange={(nextUpz) =>
-                    setAddress((prev) => ({ ...prev, upazila: nextUpz }))
-                  }
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label
-                  htmlFor="acc-exact-address"
-                  className="text-xs font-medium text-zinc-700 block"
-                >
-                  Exact Delivery Address (House, Road, Area / Landmark)
-                </label>
-                <textarea
-                  id="acc-exact-address"
-                  rows={2}
-                  value={address.exactAddress}
-                  onChange={(e) =>
-                    setAddress((prev) => ({
-                      ...prev,
-                      exactAddress: e.target.value,
-                    }))
-                  }
-                  className="w-full p-3 rounded-lg border border-zinc-300 text-sm text-zinc-900 focus:border-[#F85606] outline-none resize-none"
-                  required
-                />
-              </div>
-
-              <button
-                type="submit"
-                className="w-full sm:w-auto sm:px-6 h-10 rounded-lg bg-[#F85606] hover:bg-[#e04a02] text-white text-sm font-semibold transition-colors"
-              >
-                Save Delivery Address
-              </button>
-
-              {addressSaved && (
-                <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 ml-0 sm:ml-3">
-                  <CheckCircle2 className="w-4 h-4" />
-                  Saved for 1-click checkouts
-                </p>
-              )}
-            </form>
-          </section>
-        </div>
-      )}
-
-      {/* Cancel Order Confirmation Popup */}
-      {cancelTargetOrder && (
+      {/* Wishlist Quick Modal with 1-Tap Trash Delete Button */}
+      {wishlistOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
           role="dialog"
           aria-modal="true"
-          aria-label="Confirm order cancellation"
+          aria-label={t.wishlist}
         >
           <div
             className="fixed inset-0 bg-zinc-950/60 backdrop-blur-[2px]"
-            onClick={() => setCancelTargetOrder(null)}
+            onClick={() => setWishlistOpen(false)}
           />
-          <div className="relative w-full max-w-sm bg-white rounded-2xl border border-zinc-200 shadow-2xl p-5 space-y-4">
-            <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
-                <AlertTriangle className="w-5 h-5" />
-              </div>
-              <div className="space-y-1 min-w-0">
+          <div className="relative w-full max-w-md bg-white rounded-t-2xl sm:rounded-2xl border border-zinc-200 shadow-2xl max-h-[82vh] flex flex-col overflow-hidden">
+            <div className="px-4 py-3.5 border-b border-zinc-200 flex items-center justify-between">
+              <div className="flex items-center gap-2">
                 <h3 className="text-base font-bold text-zinc-950">
-                  Cancel Order #{cancelTargetOrder.order_id}?
+                  {t.wishlist}
                 </h3>
-                <p className="text-xs text-zinc-600 leading-relaxed">
-                  Are you sure you want to cancel this order? This action cannot be undone once cancelled.
-                </p>
+                <span className="text-xs font-semibold text-zinc-500 tabular-nums">
+                  ({wishlistProducts.length})
+                </span>
               </div>
+              <button
+                type="button"
+                onClick={() => setWishlistOpen(false)}
+                aria-label="Close"
+                className="w-8 h-8 rounded-lg hover:bg-zinc-100 text-zinc-500 flex items-center justify-center"
+              >
+                <X className="w-5 h-5" />
+              </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5 pt-1">
-              <button
-                type="button"
-                onClick={() => setCancelTargetOrder(null)}
-                className="h-10 rounded-lg border border-zinc-300 hover:bg-zinc-50 text-zinc-800 text-xs sm:text-sm font-semibold transition-colors"
-              >
-                Keep Order
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onCancelOrder(cancelTargetOrder.order_id);
-                  setCancelTargetOrder(null);
-                }}
-                className="h-10 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-semibold transition-colors"
-              >
-                Yes, Cancel
-              </button>
+            <div className="p-4 overflow-y-auto space-y-2.5">
+              {wishlistProducts.length === 0 ? (
+                <div className="py-8 text-center space-y-3">
+                  <div className="w-12 h-12 rounded-full bg-[#f5f5f5] text-zinc-400 flex items-center justify-center mx-auto">
+                    <Heart className="w-5 h-5" />
+                  </div>
+                  <p className="text-sm font-bold text-zinc-900">
+                    {t.emptyWishlist}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWishlistOpen(false);
+                      onBackHome();
+                    }}
+                    className="px-4 py-2 rounded-lg bg-[#F85606] hover:bg-[#e04a02] text-white text-xs font-semibold transition-colors"
+                  >
+                    {t.startShopping}
+                  </button>
+                </div>
+              ) : (
+                wishlistProducts.map((item) => (
+                  <div
+                    key={item.id}
+                    className="w-full p-2.5 rounded-xl border border-zinc-200 hover:border-[#F85606] flex items-center gap-2.5 transition-colors bg-white"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setWishlistOpen(false);
+                        onOpenProduct(item);
+                      }}
+                      className="flex-1 min-w-0 flex items-center gap-3 text-left group cursor-pointer"
+                    >
+                      <div className="relative w-14 h-12 rounded-lg overflow-hidden bg-zinc-100 shrink-0">
+                        <ProductVisual
+                          src={item.images[0]}
+                          alt={item.name}
+                          className="group-hover:scale-105 transition-transform duration-150"
+                        />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-xs sm:text-sm font-semibold text-zinc-900 group-hover:text-[#F85606] transition-colors truncate">
+                          {item.name}
+                        </p>
+                        <div className="flex items-center gap-2 mt-0.5">
+                          <span className="text-sm font-extrabold text-[#F85606] tabular-nums">
+                            {formatTaka(item.selling_price)}
+                          </span>
+                          {item.stock === 0 && (
+                            <span className="text-[11px] font-semibold text-rose-600">
+                              · {t.outOfStock}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onRemoveWishlist(item.id);
+                      }}
+                      aria-label={`Remove ${item.name} from wishlist`}
+                      title={language === "bn" ? "মুছে ফেলুন" : "Remove"}
+                      className="w-9 h-9 rounded-lg text-zinc-400 hover:text-rose-600 hover:bg-rose-50 flex items-center justify-center shrink-0 transition-colors"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                ))
+              )}
             </div>
           </div>
         </div>

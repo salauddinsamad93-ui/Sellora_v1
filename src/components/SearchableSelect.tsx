@@ -1,4 +1,5 @@
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, useCallback } from "react";
+import { createPortal } from "react-dom";
 import { ChevronDown, Search, Check, X } from "lucide-react";
 
 interface SearchableSelectOption {
@@ -17,6 +18,14 @@ interface SearchableSelectProps {
   disabled?: boolean;
 }
 
+interface DropdownCoords {
+  top: number;
+  left: number;
+  width: number;
+  maxListHeight: number;
+  openUpward: boolean;
+}
+
 export default function SearchableSelect({
   id,
   label,
@@ -29,7 +38,11 @@ export default function SearchableSelect({
 }: SearchableSelectProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const wrapperRef = useRef<HTMLDivElement>(null);
+  const [isMobileSheet, setIsMobileSheet] = useState(false);
+  const [coords, setCoords] = useState<DropdownCoords | null>(null);
+
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const dropdownRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const normalizedOptions: SearchableSelectOption[] = options.map((opt) =>
@@ -44,23 +57,224 @@ export default function SearchableSelect({
       )
     : normalizedOptions;
 
+  const updatePosition = useCallback(() => {
+    if (typeof window === "undefined") return;
+    const mobile = window.innerWidth < 640;
+    setIsMobileSheet(mobile);
+
+    if (mobile || !triggerRef.current) {
+      setCoords(null);
+      return;
+    }
+
+    const rect = triggerRef.current.getBoundingClientRect();
+    const viewportH = window.innerHeight;
+    const viewportW = window.innerWidth;
+    // Leave safe margin from bottom nav / footer / viewport edges
+    const spaceBelow = viewportH - rect.bottom - 20;
+    const spaceAbove = rect.top - 20;
+    const searchBarH = 54;
+    const desiredListH = 240;
+
+    const openUpward = spaceBelow < 220 && spaceAbove > spaceBelow;
+    const availableSpace = openUpward ? spaceAbove : spaceBelow;
+    const maxListHeight = Math.max(
+      140,
+      Math.min(desiredListH, availableSpace - searchBarH)
+    );
+
+    const width = Math.min(Math.max(rect.width, 220), viewportW - 24);
+    const left = Math.max(12, Math.min(rect.left, viewportW - width - 12));
+
+    setCoords({
+      top: openUpward ? rect.top - 6 : rect.bottom + 6,
+      left,
+      width,
+      maxListHeight,
+      openUpward,
+    });
+  }, []);
+
   useEffect(() => {
-    function handleOutside(e: MouseEvent) {
-      if (wrapperRef.current && !wrapperRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    }
-    if (open) {
-      document.addEventListener("mousedown", handleOutside);
-      setTimeout(() => inputRef.current?.focus(), 20);
-    } else {
+    if (!open) {
       setQuery("");
+      return;
     }
-    return () => document.removeEventListener("mousedown", handleOutside);
-  }, [open]);
+
+    updatePosition();
+    const focusTimer = window.setTimeout(() => {
+      if (window.innerWidth >= 640) {
+        inputRef.current?.focus();
+      }
+    }, 30);
+
+    const handleOutside = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (
+        triggerRef.current?.contains(target) ||
+        dropdownRef.current?.contains(target)
+      ) {
+        return;
+      }
+      setOpen(false);
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+
+    const handleReposition = () => {
+      updatePosition();
+    };
+
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("resize", handleReposition);
+    window.addEventListener("scroll", handleReposition, true);
+
+    return () => {
+      window.clearTimeout(focusTimer);
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("resize", handleReposition);
+      window.removeEventListener("scroll", handleReposition, true);
+    };
+  }, [open, updatePosition]);
+
+  // Lock body scroll when mobile bottom-sheet is open
+  useEffect(() => {
+    if (!open || !isMobileSheet) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [open, isMobileSheet]);
+
+  const handleSelect = (val: string) => {
+    onChange(val);
+    setOpen(false);
+  };
+
+  const renderSearchBar = () => (
+    <div className="p-2.5 border-b border-zinc-100 bg-zinc-50 shrink-0">
+      <div className="relative flex items-center">
+        <Search className="w-4 h-4 text-zinc-400 absolute left-2.5 pointer-events-none" />
+        <input
+          ref={inputRef}
+          type="text"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder={searchPlaceholder}
+          className="w-full h-9 pl-8.5 pr-8 text-sm sm:text-xs bg-white rounded-lg border border-zinc-200 focus:border-[#F85606] outline-none text-zinc-900 placeholder:text-zinc-400"
+        />
+        {query && (
+          <button
+            type="button"
+            onClick={() => setQuery("")}
+            aria-label="Clear filter"
+            className="absolute right-2.5 text-zinc-400 hover:text-zinc-600"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+
+  const renderOptionsList = (maxHeightPx?: number) => (
+    <ul
+      role="listbox"
+      style={maxHeightPx ? { maxHeight: `${maxHeightPx}px` } : undefined}
+      className={`${
+        maxHeightPx ? "overflow-y-auto" : "flex-1 overflow-y-auto"
+      } py-1 pb-6 sm:pb-2 overscroll-contain`}
+    >
+      {filtered.length === 0 ? (
+        <li className="px-4 py-6 text-xs text-zinc-500 text-center">
+          No matching locations
+        </li>
+      ) : (
+        filtered.map((opt) => {
+          const isSelected = opt.value === value;
+          return (
+            <li key={opt.value} role="option" aria-selected={isSelected}>
+              <button
+                type="button"
+                onClick={() => handleSelect(opt.value)}
+                className={`w-full px-4 sm:px-3 py-3 sm:py-2.5 text-left text-sm flex items-center justify-between gap-2 transition-colors ${
+                  isSelected
+                    ? "bg-orange-50 text-[#F85606] font-semibold"
+                    : "text-zinc-800 hover:bg-zinc-50 active:bg-zinc-100"
+                }`}
+              >
+                <span className="truncate">{opt.label}</span>
+                {isSelected && <Check className="w-4 h-4 shrink-0" />}
+              </button>
+            </li>
+          );
+        })
+      )}
+    </ul>
+  );
+
+  const portalMenu =
+    open && typeof document !== "undefined"
+      ? createPortal(
+          isMobileSheet ? (
+            <div
+              className="fixed inset-0 z-[90] flex items-end justify-center"
+              role="dialog"
+              aria-modal="true"
+              aria-label={label || placeholder}
+            >
+              <div
+                className="fixed inset-0 bg-zinc-950/60 backdrop-blur-[2px]"
+                onClick={() => setOpen(false)}
+              />
+              <div
+                ref={dropdownRef}
+                className="relative w-full bg-white rounded-t-2xl shadow-2xl border-t border-zinc-200 max-h-[76vh] flex flex-col overflow-hidden"
+              >
+                <div className="px-4 py-3 border-b border-zinc-200 flex items-center justify-between gap-2 shrink-0">
+                  <span className="text-sm font-bold text-zinc-950 truncate">
+                    {label || placeholder}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setOpen(false)}
+                    aria-label="Close selector"
+                    className="w-8 h-8 rounded-lg hover:bg-zinc-100 text-zinc-500 flex items-center justify-center shrink-0"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+                {renderSearchBar()}
+                {renderOptionsList()}
+              </div>
+            </div>
+          ) : coords ? (
+            <div
+              ref={dropdownRef}
+              style={{
+                position: "fixed",
+                left: `${coords.left}px`,
+                width: `${coords.width}px`,
+                top: `${coords.top}px`,
+                transform: coords.openUpward ? "translateY(-100%)" : undefined,
+              }}
+              className="z-[90] bg-white rounded-xl border border-zinc-200 shadow-2xl flex flex-col overflow-hidden"
+            >
+              {renderSearchBar()}
+              {renderOptionsList(coords.maxListHeight)}
+            </div>
+          ) : null,
+          document.body
+        )
+      : null;
 
   return (
-    <div ref={wrapperRef} className="relative space-y-1 min-w-0 w-full">
+    <div className="relative space-y-1 min-w-0 w-full">
       {label && (
         <label
           htmlFor={id}
@@ -70,6 +284,7 @@ export default function SearchableSelect({
         </label>
       )}
       <button
+        ref={triggerRef}
         id={id}
         type="button"
         disabled={disabled}
@@ -92,67 +307,7 @@ export default function SearchableSelect({
         />
       </button>
 
-      {open && (
-        <div className="absolute left-0 right-0 mt-1.5 z-50 bg-white rounded-xl border border-zinc-200 shadow-xl overflow-hidden w-full max-w-full">
-          <div className="p-2 border-b border-zinc-100 bg-zinc-50">
-            <div className="relative flex items-center">
-              <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 pointer-events-none" />
-              <input
-                ref={inputRef}
-                type="text"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder={searchPlaceholder}
-                className="w-full h-8 pl-8 pr-7 text-xs bg-white rounded-md border border-zinc-200 focus:border-[#F85606] outline-none text-zinc-900 placeholder:text-zinc-400"
-              />
-              {query && (
-                <button
-                  type="button"
-                  onClick={() => setQuery("")}
-                  aria-label="Clear filter"
-                  className="absolute right-2 text-zinc-400 hover:text-zinc-600"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-          </div>
-
-          <ul
-            role="listbox"
-            className="max-h-52 overflow-y-auto py-1 overscroll-contain"
-          >
-            {filtered.length === 0 ? (
-              <li className="px-3 py-4 text-xs text-zinc-500 text-center">
-                No matching locations
-              </li>
-            ) : (
-              filtered.map((opt) => {
-                const isSelected = opt.value === value;
-                return (
-                  <li key={opt.value} role="option" aria-selected={isSelected}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onChange(opt.value);
-                        setOpen(false);
-                      }}
-                      className={`w-full px-3 py-2.5 text-left text-sm flex items-center justify-between gap-2 transition-colors ${
-                        isSelected
-                          ? "bg-orange-50 text-[#F85606] font-semibold"
-                          : "text-zinc-700 hover:bg-zinc-50"
-                      }`}
-                    >
-                      <span className="truncate">{opt.label}</span>
-                      {isSelected && <Check className="w-4 h-4 shrink-0" />}
-                    </button>
-                  </li>
-                );
-              })
-            )}
-          </ul>
-        </div>
-      )}
+      {portalMenu}
     </div>
   );
 }

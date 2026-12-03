@@ -1,0 +1,589 @@
+import { CategoryId } from "../types/store";
+
+export type AppLanguage = "en" | "bn";
+
+export interface TranslationDictionary {
+  // Header & Search
+  searchPlaceholder: string;
+  searchBtn: string;
+  imageSearchTitle: string;
+  imageSearchSubtitle: string;
+  uploadPhotoTitle: string;
+  uploadPhotoDesc: string;
+  choosePhoto: string;
+  trySamplePhoto: string;
+  analyzingImage: string;
+  newPhoto: string;
+  detectedItem: string;
+  exactMatchesFound: string;
+  noExactMatchFound: string;
+  visuallySimilarProducts: string;
+  relatedProducts: string;
+  noRelatedProducts: string;
+  browseAllProducts: string;
+  searchSuggestions: string;
+  findSimilar: string;
+  similarProducts: string;
+  matchBadge: (pct: number) => string;
+  rankedByVisualMatch: string;
+
+  // Bottom Nav
+  navHome: string;
+  navMessages: string;
+  navCart: string;
+  navAccount: string;
+
+  // Homepage
+  flashSale: string;
+  shopMore: string;
+  topRanking: string;
+  viewAll: string;
+  justForYou: string;
+  showingItems: (shown: number, total: number) => string;
+  loadMoreProducts: string;
+  loadingMore: string;
+  allProductsViewed: string;
+  onlyLeft: (n: number) => string;
+  soldCount: (n: number) => string;
+
+  // Product Card & Detail
+  addToCart: string;
+  buyNow: string;
+  addToWishlist: string;
+  inWishlist: string;
+  emptyWishlist: string;
+  inStock: (n: number) => string;
+  outOfStock: string;
+  quantity: string;
+  deliveryAndPayment: string;
+  nationwideDelivery: string;
+  insideDhakaFee: string;
+  outsideDhakaFee: string;
+  advanceDiscountTitle: string;
+  advanceDiscountDesc: string;
+  freeCancelTitle: string;
+  freeCancelDesc: string;
+  detailsAndSpecs: string;
+  description: string;
+  keySpecs: string;
+  ratingsAndReviews: string;
+  withPhotosVideos: (n: number) => string;
+  viewAllReviews: (n: number) => string;
+  sellerResponse: string;
+  verifiedPurchase: string;
+  relatedInCategory: (cat: string) => string;
+  back: string;
+
+  // Search Results
+  home: string;
+  filters: string;
+  clearAll: string;
+  sortRecommended: string;
+  sortTopSelling: string;
+  sortPriceAsc: string;
+  sortPriceDesc: string;
+  relatedResults: string;
+  noExactTextMatch: string;
+  itemsFound: (shown: number, total: number) => string;
+
+  // Cart & Checkout
+  shoppingCart: string;
+  emptyCartTitle: string;
+  emptyCartDesc: string;
+  deliveryLocation: string;
+  advancePaymentLabel: string;
+  advancePaymentSub: string;
+  subtotal: string;
+  deliveryCharge: string;
+  advanceDiscount: string;
+  grandTotal: string;
+  proceedCheckout: string;
+  checkout: string;
+  continueShopping: string;
+  deliveryAddress: string;
+  changeAddress: string;
+  doneEditing: string;
+  paymentMethod: string;
+  cashOnDelivery: string;
+  advanceBkash: string;
+  advanceNagad: string;
+  orderSummary: string;
+  placeOrder: string;
+
+  // Account Hub & Orders
+  welcomeGuest: (store: string) => string;
+  signInRegister: string;
+  verifiedCustomer: string;
+  wishlist: string;
+  myOrders: string;
+  viewAllOrders: string;
+  statusPending12h: string;
+  statusToShip: string;
+  statusToReceive: string;
+  statusToReview: string;
+  statusReturns: string;
+  recentlyViewed: string;
+  allOrders: string;
+  noOrdersInSection: string;
+  startShopping: string;
+  cancelOrder: string;
+  simulate12h: string;
+  autoConfirmsIn: (time: string) => string;
+  cancelWindowNote: string;
+  keepOrder: string;
+  yesCancel: string;
+  changePhoto: string;
+  select: string;
+  cancel: string;
+  confirm: string;
+  selectAll: string;
+  deselectAll: string;
+  selectedCount: (n: number) => string;
+  today: string;
+  yesterday: string;
+  allDates: string;
+  filterByDate: string;
+  noRecentlyViewed: string;
+  noItemsOnDate: string;
+  deleteViewedConfirmTitle: string;
+  deleteViewedConfirmBody: string;
+  deleteOrdersConfirmTitle: string;
+  deleteOrdersConfirmBody: string;
+  simulateDelivered: string;
+  autoCleanupNote: string;
+
+  // Messages
+  messagesTitle: string;
+  messagesSubtitle: string;
+  markAllRead: string;
+  tabAll: string;
+  tabOrderUpdates: string;
+  tabPromos: string;
+  noMessagesYet: string;
+  viewOrder: string;
+  exploreOffer: string;
+
+  // Settings
+  settings: string;
+  accountInfo: string;
+  accountInfoSub: string;
+  addressBook: string;
+  addressBookSub: string;
+  notifPrefs: string;
+  notifPrefsSub: string;
+  languageTitle: string;
+  accountSecurity: string;
+  accountSecuritySub: string;
+  policiesHelp: string;
+  policiesHelpSub: string;
+  logOut: string;
+  saveChanges: string;
+  saveAddress: string;
+  updatePassword: string;
+  preferenceSaved: string;
+  testAlert: string;
+  toggleOffSuppressed: string;
+
+  // Footer
+  categoriesHeading: string;
+  moreDepartments: string;
+  customerCare: string;
+  allRightsReserved: string;
+}
+
+export const CATEGORY_LABELS: Record<AppLanguage, Record<CategoryId, string>> = {
+  en: {
+    "Home Appliances": "Home Appliances",
+    "Kitchen Appliances": "Kitchen Appliances",
+    Fashion: "Fashion",
+    "Health & Body Care": "Health & Body Care",
+    "Study & Stationery": "Study & Stationery",
+    "Kids Toys & Appliances": "Kids Toys & Appliances",
+  },
+  bn: {
+    "Home Appliances": "হোম অ্যাপ্লায়েন্স",
+    "Kitchen Appliances": "কিচেন অ্যাপ্লায়েন্স",
+    Fashion: "ফ্যাশন",
+    "Health & Body Care": "স্বাস্থ্য ও বডি কেয়ার",
+    "Study & Stationery": "পড়াশোনা ও স্টেশনারি",
+    "Kids Toys & Appliances": "কিডস টয় ও অ্যাপ্লায়েন্স",
+  },
+};
+
+export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
+  en: {
+    searchPlaceholder: "Search rechargeable fan, shirt, mixer...",
+    searchBtn: "Search",
+    imageSearchTitle: "Image Search",
+    imageSearchSubtitle: "Upload a photo or pick a sample to find exact matches",
+    uploadPhotoTitle: "Upload or Take a Product Photo",
+    uploadPhotoDesc: "Select any JPG, PNG, or WebP photo from your phone or computer",
+    choosePhoto: "Choose Photo",
+    trySamplePhoto: "Or try a quick sample photo",
+    analyzingImage: "Analyzing image against store catalog...",
+    newPhoto: "New Photo",
+    detectedItem: "Detected in image",
+    exactMatchesFound: "Exact Matching Products",
+    noExactMatchFound: "No exact match found",
+    visuallySimilarProducts: "Visually Similar & Related Products",
+    relatedProducts: "Related Products",
+    noRelatedProducts: "No related products found in our current catalog.",
+    browseAllProducts: "Browse All Store Products",
+    searchSuggestions: "Search suggestions",
+    findSimilar: "Find Similar",
+    similarProducts: "Similar Products",
+    matchBadge: (pct) => `${pct}% Match`,
+    rankedByVisualMatch: "Ranked by Visual Match (Highest to Lowest)",
+
+    navHome: "Home",
+    navMessages: "Messages",
+    navCart: "Cart",
+    navAccount: "Account",
+
+    flashSale: "Flash Sale",
+    shopMore: "Shop More",
+    topRanking: "Top Selling · Top Ranking",
+    viewAll: "View All",
+    justForYou: "Just For You",
+    showingItems: (shown, total) => `Showing ${shown} of ${total} items`,
+    loadMoreProducts: "Load More Products",
+    loadingMore: "Loading more products...",
+    allProductsViewed: "You have viewed all available products",
+    onlyLeft: (n) => `Only ${n} left`,
+    soldCount: (n) => `${n} sold`,
+
+    addToCart: "Add to Cart",
+    buyNow: "Buy Now",
+    addToWishlist: "Add to Wishlist",
+    inWishlist: "In Wishlist ✓",
+    emptyWishlist: "Your wishlist is empty",
+    inStock: (n) => `In Stock (${n} units available)`,
+    outOfStock: "Out of Stock",
+    quantity: "Quantity",
+    deliveryAndPayment: "Delivery & Payment",
+    nationwideDelivery: "Nationwide Delivery",
+    insideDhakaFee: "Inside Dhaka: ৳60 (1–2 days)",
+    outsideDhakaFee: "Outside Dhaka: ৳120 (2–4 days)",
+    advanceDiscountTitle: "৳30 Instant Advance Discount",
+    advanceDiscountDesc:
+      "Save ৳30 automatically on grand total via bKash or Nagad advance payment.",
+    freeCancelTitle: "12-Hour Free Cancellation",
+    freeCancelDesc:
+      "Self-cancel anytime within 12 hours before order confirmation.",
+    detailsAndSpecs: "Product Details & Specifications",
+    description: "Description",
+    keySpecs: "Key Specifications",
+    ratingsAndReviews: "Ratings & Verified Customer Reviews",
+    withPhotosVideos: (n) => `With Photos & Videos (${n})`,
+    viewAllReviews: (n) => `View All ${n} Customer Reviews`,
+    sellerResponse: "Seller Response",
+    verifiedPurchase: "Verified Purchase",
+    relatedInCategory: (cat) => `Related Products in ${cat}`,
+    back: "Back",
+
+    home: "Home",
+    filters: "Filters",
+    clearAll: "Clear All",
+    sortRecommended: "Mixed / Recommended",
+    sortTopSelling: "Top Selling",
+    sortPriceAsc: "Price: Low to High",
+    sortPriceDesc: "Price: High to Low",
+    relatedResults: "Related Results",
+    noExactTextMatch: "No exact product match found. Showing related results:",
+    itemsFound: (shown, total) => `${shown} of ${total} items found`,
+
+    shoppingCart: "Shopping Cart",
+    emptyCartTitle: "Your cart is empty",
+    emptyCartDesc: "Browse our categories and add products to see delivery totals.",
+    deliveryLocation: "Delivery Location",
+    advancePaymentLabel: "Advance Payment via bKash / Nagad",
+    advancePaymentSub: "Get instant ৳30 discount on your grand total",
+    subtotal: "Subtotal",
+    deliveryCharge: "Delivery Charge",
+    advanceDiscount: "Advance Payment Discount",
+    grandTotal: "Grand Total",
+    proceedCheckout: "Proceed to Checkout",
+    checkout: "Checkout",
+    continueShopping: "Continue Shopping",
+    deliveryAddress: "Delivery Address",
+    changeAddress: "Change Address",
+    doneEditing: "Done Editing",
+    paymentMethod: "Payment Method",
+    cashOnDelivery: "Cash on Delivery (COD)",
+    advanceBkash: "Advance Payment via bKash",
+    advanceNagad: "Advance Payment via Nagad",
+    orderSummary: "Order Summary",
+    placeOrder: "Place Order",
+
+    welcomeGuest: (store) => `Welcome to ${store}`,
+    signInRegister: "Sign In / Register",
+    verifiedCustomer: "Verified Customer Account",
+    wishlist: "Wishlist",
+    myOrders: "My Orders",
+    viewAllOrders: "View All Orders",
+    statusPending12h: "Pending (12h)",
+    statusToShip: "To Ship",
+    statusToReceive: "To Receive",
+    statusToReview: "To Review",
+    statusReturns: "Returns & Cancellations",
+    recentlyViewed: "Recently Viewed (সম্প্রতি দেখা)",
+    allOrders: "All Orders",
+    noOrdersInSection: "No orders in this section",
+    startShopping: "Start Shopping",
+    cancelOrder: "Cancel Order",
+    simulate12h: "Simulate 12h Passed",
+    autoConfirmsIn: (time) => `Auto-confirms in ${time}`,
+    cancelWindowNote:
+      "You can cancel this order within 12 hours before it auto-confirms.",
+    keepOrder: "Keep Order",
+    yesCancel: "Yes, Cancel",
+    changePhoto: "Change Photo",
+    select: "Select",
+    cancel: "Cancel",
+    confirm: "Confirm",
+    selectAll: "Select All",
+    deselectAll: "Clear",
+    selectedCount: (n) => `${n} Selected`,
+    today: "Today",
+    yesterday: "Yesterday",
+    allDates: "All Dates",
+    filterByDate: "Filter by Date",
+    noRecentlyViewed: "No recently viewed products",
+    noItemsOnDate: "No viewed products on this date",
+    deleteViewedConfirmTitle: "Delete Selected Products?",
+    deleteViewedConfirmBody:
+      "By clicking Confirm, you are permanently deleting the selected products.",
+    deleteOrdersConfirmTitle: "Delete Selected Orders?",
+    deleteOrdersConfirmBody:
+      "By clicking Confirm, you are permanently deleting the selected orders from your history.",
+    simulateDelivered: "Mark as Delivered (Demo)",
+    autoCleanupNote: "Items older than 30 days are automatically removed",
+
+    messagesTitle: "Messages & Notifications",
+    messagesSubtitle: "Order updates, delivery alerts & store offers",
+    markAllRead: "Mark all read",
+    tabAll: "All",
+    tabOrderUpdates: "Order Updates",
+    tabPromos: "Promos & Alerts",
+    noMessagesYet: "No messages yet",
+    viewOrder: "View Order",
+    exploreOffer: "Explore Offer",
+
+    settings: "Settings",
+    accountInfo: "Account Information",
+    accountInfoSub: "Edit Photo, Name, Phone, Email",
+    addressBook: "Address Book",
+    addressBookSub: "Saved Delivery Address (8 Divisions · 64 Districts · 495 Upazilas)",
+    notifPrefs: "Notifications & Message Preferences",
+    notifPrefsSub: "Order alerts, 12h reminders & promo switches",
+    languageTitle: "Language",
+    accountSecurity: "Account Security",
+    accountSecuritySub: "Change Password",
+    policiesHelp: "Policies & Help Center",
+    policiesHelpSub: "Delivery, 12h cancellation & support hotline",
+    logOut: "Log Out",
+    saveChanges: "Save Changes",
+    saveAddress: "Save Delivery Address",
+    updatePassword: "Update Password",
+    preferenceSaved: "Preference saved",
+    testAlert: "Test Alert",
+    toggleOffSuppressed: "Turn this switch ON to receive live alerts",
+
+    categoriesHeading: "Categories",
+    moreDepartments: "More Departments",
+    customerCare: "Customer Care",
+    allRightsReserved: "All rights reserved.",
+  },
+
+  bn: {
+    searchPlaceholder: "রিচার্জেবল ফ্যান, শার্ট, মিক্সার খুঁজুন...",
+    searchBtn: "খুঁজুন",
+    imageSearchTitle: "ছবি দিয়ে খুঁজুন",
+    imageSearchSubtitle: "সঠিক পণ্য খুঁজে পেতে ছবি আপলোড করুন বা নমুনা বাছুন",
+    uploadPhotoTitle: "পণ্যের ছবি আপলোড বা তুলুন",
+    uploadPhotoDesc: "আপনার ফোন বা কম্পিউটার থেকে JPG, PNG বা WebP ছবি বাছুন",
+    choosePhoto: "ছবি বাছুন",
+    trySamplePhoto: "অথবা একটি নমুনা ছবি দিয়ে চেষ্টা করুন",
+    analyzingImage: "স্টোরের পণ্যের সাথে ছবি মিলিয়ে দেখা হচ্ছে...",
+    newPhoto: "নতুন ছবি",
+    detectedItem: "ছবিতে শনাক্তকৃত পণ্য",
+    exactMatchesFound: "হুবহু মিলে যাওয়া পণ্য",
+    noExactMatchFound: "হুবহু কোনো মিল পাওয়া যায়নি",
+    visuallySimilarProducts: "দৃশ্যত অনুরূপ ও সম্পর্কিত পণ্য",
+    relatedProducts: "সম্পর্কিত পণ্য",
+    noRelatedProducts: "বর্তমান স্টোরে সম্পর্কিত কোনো পণ্য পাওয়া যায়নি।",
+    browseAllProducts: "সব পণ্য দেখুন",
+    searchSuggestions: "সার্চ সাজেশন",
+    findSimilar: "অনুরূপ পণ্য",
+    similarProducts: "অনুরূপ পণ্যসমূহ",
+    matchBadge: (pct) => `${pct}% মিল`,
+    rankedByVisualMatch: "ছবির মিল অনুযায়ী সাজানো (সর্বোচ্চ থেকে সর্বনিম্ন)",
+
+    navHome: "হোম",
+    navMessages: "মেসেজ",
+    navCart: "কার্ট",
+    navAccount: "অ্যাকাউন্ট",
+
+    flashSale: "ফ্ল্যাশ সেল",
+    shopMore: "আরও দেখুন",
+    topRanking: "টপ সেলিং · টপ র‍্যাঙ্কিং",
+    viewAll: "সব দেখুন",
+    justForYou: "শুধু আপনার জন্য",
+    showingItems: (shown, total) => `${total}টি পণ্যের মধ্যে ${shown}টি দেখানো হচ্ছে`,
+    loadMoreProducts: "আরও পণ্য দেখুন",
+    loadingMore: "আরও পণ্য লোড হচ্ছে...",
+    allProductsViewed: "সব পণ্য দেখা হয়ে গেছে",
+    onlyLeft: (n) => `মাত্র ${n}টি বাকি`,
+    soldCount: (n) => `${n} বিক্রি`,
+
+    addToCart: "কার্টে যোগ করুন",
+    buyNow: "এখনই কিনুন",
+    addToWishlist: "উইশলিস্টে যোগ করুন",
+    inWishlist: "উইশলিস্টে আছে ✓",
+    emptyWishlist: "আপনার উইশলিস্ট খালি",
+    inStock: (n) => `স্টকে আছে (${n}টি পাওয়া যাচ্ছে)`,
+    outOfStock: "স্টক শেষ",
+    quantity: "পরিমাণ",
+    deliveryAndPayment: "ডেলিভারি ও পেমেন্ট",
+    nationwideDelivery: "সারাদেশে ডেলিভারি",
+    insideDhakaFee: "ঢাকার ভেতরে: ৳৬০ (১–২ দিন)",
+    outsideDhakaFee: "ঢাকার বাইরে: ৳১২০ (২–৪ দিন)",
+    advanceDiscountTitle: "৳৩০ তাৎক্ষণিক অগ্রিম পেমেন্ট ছাড়",
+    advanceDiscountDesc:
+      "বিকাশ বা নগদ অগ্রিম পেমেন্টে মোট বিলে স্বয়ংক্রিয়ভাবে ৳৩০ ছাড় পান।",
+    freeCancelTitle: "১২ ঘণ্টা ফ্রি অর্ডার বাতিল",
+    freeCancelDesc:
+      "অর্ডার কনফার্ম হওয়ার আগে ১২ ঘণ্টার মধ্যে যেকোনো সময় নিজেই বাতিল করুন।",
+    detailsAndSpecs: "পণ্যের বিবরণ ও স্পেসিফিকেশন",
+    description: "বিবরণ",
+    keySpecs: "মূল বৈশিষ্ট্য",
+    ratingsAndReviews: "রেটিং ও যাচাইকৃত ক্রেতার রিভিউ",
+    withPhotosVideos: (n) => `ছবি ও ভিডিওসহ (${n})`,
+    viewAllReviews: (n) => `সব ${n}টি রিভিউ দেখুন`,
+    sellerResponse: "বিক্রেতার উত্তর",
+    verifiedPurchase: "যাচাইকৃত ক্রয়",
+    relatedInCategory: (cat) => `${cat} ক্যাটাগরির আরও পণ্য`,
+    back: "ফিরে যান",
+
+    home: "হোম",
+    filters: "ফিল্টার",
+    clearAll: "সব মুছুন",
+    sortRecommended: "মিশ্র / প্রস্তাবিত",
+    sortTopSelling: "সর্বোচ্চ বিক্রিত",
+    sortPriceAsc: "দাম: কম থেকে বেশি",
+    sortPriceDesc: "দাম: বেশি থেকে কম",
+    relatedResults: "সম্পর্কিত ফলাফল",
+    noExactTextMatch: "হুবহু কোনো পণ্য পাওয়া যায়নি। সম্পর্কিত ফলাফল দেখানো হচ্ছে:",
+    itemsFound: (shown, total) => `${total}টির মধ্যে ${shown}টি পণ্য পাওয়া গেছে`,
+
+    shoppingCart: "শপিং কার্ট",
+    emptyCartTitle: "আপনার কার্ট খালি",
+    emptyCartDesc: "পণ্য যোগ করলে এখানে ডেলিভারি চার্জসহ মোট হিসাব দেখতে পাবেন।",
+    deliveryLocation: "ডেলিভারি এলাকা",
+    advancePaymentLabel: "বিকাশ / নগদ অগ্রিম পেমেন্ট",
+    advancePaymentSub: "মোট বিলে তাৎক্ষণিক ৳৩০ ছাড় পান",
+    subtotal: "সাবটোটাল",
+    deliveryCharge: "ডেলিভারি চার্জ",
+    advanceDiscount: "অগ্রিম পেমেন্ট ছাড়",
+    grandTotal: "সর্বমোট",
+    proceedCheckout: "চেকআউট করুন",
+    checkout: "চেকআউট",
+    continueShopping: "শপিং চালিয়ে যান",
+    deliveryAddress: "ডেলিভারি ঠিকানা",
+    changeAddress: "ঠিকানা পরিবর্তন",
+    doneEditing: "সম্পন্ন",
+    paymentMethod: "পেমেন্ট পদ্ধতি",
+    cashOnDelivery: "ক্যাশ অন ডেলিভারি (COD)",
+    advanceBkash: "বিকাশ অগ্রিম পেমেন্ট",
+    advanceNagad: "নগদ অগ্রিম পেমেন্ট",
+    orderSummary: "অর্ডারের সারসংক্ষেপ",
+    placeOrder: "অর্ডার কনফার্ম করুন",
+
+    welcomeGuest: (store) => `${store}-এ স্বাগতম`,
+    signInRegister: "সাইন ইন / রেজিস্টার",
+    verifiedCustomer: "যাচাইকৃত ক্রেতা অ্যাকাউন্ট",
+    wishlist: "উইশলিস্ট",
+    myOrders: "আমার অর্ডার",
+    viewAllOrders: "সব অর্ডার দেখুন",
+    statusPending12h: "পেন্ডিং (১২ ঘণ্টা)",
+    statusToShip: "শিপের অপেক্ষায়",
+    statusToReceive: "রিসিভের অপেক্ষায়",
+    statusToReview: "রিভিউ দিন",
+    statusReturns: "রিটার্ন ও বাতিল",
+    recentlyViewed: "সম্প্রতি দেখা (Recently Viewed)",
+    allOrders: "সব অর্ডার",
+    noOrdersInSection: "এই বিভাগে কোনো অর্ডার নেই",
+    startShopping: "শপিং শুরু করুন",
+    cancelOrder: "অর্ডার বাতিল করুন",
+    simulate12h: "১২ ঘণ্টা পেরোনো সিমুলেট করুন",
+    autoConfirmsIn: (time) => `স্বয়ংক্রিয় কনফার্ম হবে ${time} পরে`,
+    cancelWindowNote:
+      "অটো-কনফার্ম হওয়ার আগে ১২ ঘণ্টার মধ্যে আপনি এই অর্ডারটি বাতিল করতে পারবেন।",
+    keepOrder: "অর্ডার রাখুন",
+    yesCancel: "হ্যাঁ, বাতিল করুন",
+    changePhoto: "ছবি পরিবর্তন করুন",
+    select: "সিলেক্ট",
+    cancel: "বাতিল",
+    confirm: "কনফার্ম",
+    selectAll: "সব সিলেক্ট",
+    deselectAll: "মুছুন",
+    selectedCount: (n) => `${n}টি নির্বাচিত`,
+    today: "আজ",
+    yesterday: "গতকাল",
+    allDates: "সব তারিখ",
+    filterByDate: "তারিখ অনুযায়ী ফিল্টার",
+    noRecentlyViewed: "সম্প্রতি দেখা কোনো পণ্য নেই",
+    noItemsOnDate: "এই তারিখে দেখা কোনো পণ্য নেই",
+    deleteViewedConfirmTitle: "নির্বাচিত প্রোডাক্ট ডিলিট করবেন?",
+    deleteViewedConfirmBody:
+      "কনফার্ম বাটনে ক্লিক করার মাধ্যমে আপনি নির্বাচিত প্রোডাক্টগুলো স্থায়ীভাবে ডিলিট করছেন।",
+    deleteOrdersConfirmTitle: "নির্বাচিত অর্ডার ডিলিট করবেন?",
+    deleteOrdersConfirmBody:
+      "কনফার্ম বাটনে ক্লিক করার মাধ্যমে আপনি নির্বাচিত অর্ডারগুলো স্থায়ীভাবে ডিলিট করছেন।",
+    simulateDelivered: "ডেলিভারড হিসেবে চিহ্নিত করুন (ডেমো)",
+    autoCleanupNote: "৩০ দিনের বেশি পুরনো আইটেম স্বয়ংক্রিয়ভাবে মুছে যায়",
+
+    messagesTitle: "মেসেজ ও নোটিফিকেশন",
+    messagesSubtitle: "অর্ডার আপডেট, ডেলিভারি বার্তা ও স্টোরের অফার",
+    markAllRead: "সব পড়া হিসেবে চিহ্নিত করুন",
+    tabAll: "সব",
+    tabOrderUpdates: "অর্ডার আপডেট",
+    tabPromos: "অফার ও অ্যালার্ট",
+    noMessagesYet: "কোনো মেসেজ নেই",
+    viewOrder: "অর্ডার দেখুন",
+    exploreOffer: "অফার দেখুন",
+
+    settings: "সেটিংস",
+    accountInfo: "অ্যাকাউন্টের তথ্য",
+    accountInfoSub: "ছবি, নাম, মোবাইল ও ইমেইল সম্পাদনা করুন",
+    addressBook: "ঠিকানা বই",
+    addressBookSub: "সংরক্ষিত ডেলিভারি ঠিকানা (৮ বিভাগ · ৬৪ জেলা · ৪৯৫ উপজেলা)",
+    notifPrefs: "নোটিফিকেশন ও মেসেজ পছন্দ",
+    notifPrefsSub: "অর্ডার অ্যালার্ট, ১২ ঘণ্টা রিমাইন্ডার ও অফার সুইচ",
+    languageTitle: "ভাষা (Language)",
+    accountSecurity: "অ্যাকাউন্ট নিরাপত্তা",
+    accountSecuritySub: "পাসওয়ার্ড পরিবর্তন করুন",
+    policiesHelp: "পলিসি ও হেল্প সেন্টার",
+    policiesHelpSub: "ডেলিভারি, ১২ ঘণ্টা বাতিল ও কাস্টমার কেয়ার",
+    logOut: "লগ আউট",
+    saveChanges: "পরিবর্তন সংরক্ষণ করুন",
+    saveAddress: "ঠিকানা সংরক্ষণ করুন",
+    updatePassword: "পাসওয়ার্ড আপডেট করুন",
+    preferenceSaved: "পছন্দ সংরক্ষিত হয়েছে",
+    testAlert: "টেস্ট অ্যালার্ট",
+    toggleOffSuppressed: "লাইভ অ্যালার্ট পেতে এই সুইচটি চালু করুন",
+
+    categoriesHeading: "ক্যাটাগরি",
+    moreDepartments: "আরও বিভাগ",
+    customerCare: "কাস্টমার কেয়ার",
+    allRightsReserved: "সর্বস্বত্ব সংরক্ষিত।",
+  },
+};
+
+export function getTranslations(lang: AppLanguage): TranslationDictionary {
+  return TRANSLATIONS[lang] || TRANSLATIONS.en;
+}
+
+export function getCategoryLabel(cat: CategoryId, lang: AppLanguage): string {
+  return CATEGORY_LABELS[lang]?.[cat] || cat;
+}

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import {
   ArrowLeft,
   Star,
@@ -6,25 +6,37 @@ import {
   ShoppingCart,
   Zap,
   Play,
-  X,
   Minus,
   Plus,
   Truck,
   ShieldCheck,
   Wallet,
-  ChevronLeft,
   ChevronRight,
-  Images,
+  Camera,
+  Store,
+  Sparkles,
+  Heart,
+  Check,
 } from "lucide-react";
 import { Product, ProductVariant } from "../types/store";
 import { formatTaka } from "../utils/formatters";
+import {
+  AppLanguage,
+  getCategoryLabel,
+  getTranslations,
+} from "../utils/i18n";
 import ProductVisual from "./ProductVisual";
 import ProductCard from "./ProductCard";
 import ProductVideoPlayer from "./ProductVideoPlayer";
+import ProductImageViewer from "./ProductImageViewer";
+import AllReviewsView, { ReviewFilterTab } from "./AllReviewsView";
+import ReviewMediaLightbox, { LightboxMediaItem } from "./ReviewMediaLightbox";
 
 interface ProductDetailPageProps {
   product: Product;
   allProducts: Product[];
+  wishlistIds: string[];
+  language: AppLanguage;
   onBack: () => void;
   onAddToCart: (
     product: Product,
@@ -36,34 +48,32 @@ interface ProductDetailPageProps {
     variant: ProductVariant | null,
     quantity: number
   ) => void;
+  onToggleWishlist: (product: Product) => void;
+  onFindSimilar: (product: Product) => void;
   onOpenProduct: (product: Product) => void;
   onQuickAdd: (product: Product) => void;
 }
 
-interface ReviewMediaItem {
-  id: string;
-  type: "photo" | "video";
-  src: string;
-  duration?: string;
-  caption?: string;
-  fbVideoUrl?: string;
-  author: string;
-  location: string;
-  date: string;
-  rating: number;
-  verified: boolean;
-  comment: string;
+function getReviewerInitials(name: string): string {
+  const parts = name.trim().split(/\s+/);
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0] || ""}${parts[parts.length - 1][0] || ""}`.toUpperCase();
 }
 
 export default function ProductDetailPage({
   product,
   allProducts,
+  wishlistIds,
+  language,
   onBack,
   onAddToCart,
   onBuyNow,
+  onToggleWishlist,
+  onFindSimilar,
   onOpenProduct,
   onQuickAdd,
 }: ProductDetailPageProps) {
+  const t = getTranslations(language);
   const [activeMedia, setActiveMedia] = useState<{
     type: "image" | "video";
     idx: number;
@@ -76,23 +86,55 @@ export default function ProductDetailPage({
   );
   const [quantity, setQuantity] = useState(1);
 
-  // Interactive Review Media Gallery Lightbox state
-  const [reviewLightboxIndex, setReviewLightboxIndex] = useState<number | null>(
+  // Full-Screen Black Mobile Gallery Product Image Viewer state
+  const [galleryViewerIndex, setGalleryViewerIndex] = useState<number | null>(
     null
   );
-  const touchStartX = useRef<number | null>(null);
+
+  // Step 2: Full-Page Vertical "All Reviews" View state
+  const [allReviewsState, setAllReviewsState] = useState<{
+    open: boolean;
+    initialFilter: ReviewFilterTab;
+  }>({
+    open: false,
+    initialFilter: "all",
+  });
+
+  // Step 3: Direct Full-Screen Black Lightbox state when tapping a preview photo/video
+  const [previewLightboxIndex, setPreviewLightboxIndex] = useState<number | null>(
+    null
+  );
 
   useEffect(() => {
     setActiveMedia({ type: "image", idx: 0 });
     setSelectedVariant(product.variants[0] || null);
     setQuantity(1);
-    setReviewLightboxIndex(null);
+    setGalleryViewerIndex(null);
+    setAllReviewsState({ open: false, initialFilter: "all" });
+    setPreviewLightboxIndex(null);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }, [product]);
 
-  // Flatten ALL customer review photos and videos into a unified browsable gallery
-  const allReviewMedia = useMemo<ReviewMediaItem[]>(() => {
-    const items: ReviewMediaItem[] = [];
+  // Count reviews that include photos or videos for the Daraz filter chip
+  const reviewsWithMediaCount = useMemo(
+    () =>
+      product.reviews.filter(
+        (r) =>
+          (r.photos && r.photos.length > 0) ||
+          Boolean(r.videos && r.videos.length > 0)
+      ).length,
+    [product.reviews]
+  );
+
+  // Compact preview list on the main product page (2–3 previews max)
+  const previewReviews = useMemo(
+    () => product.reviews.slice(0, 3),
+    [product.reviews]
+  );
+
+  // All customer review media items (for direct Step 3 lightbox launch from preview cards)
+  const allReviewMedia = useMemo<LightboxMediaItem[]>(() => {
+    const items: LightboxMediaItem[] = [];
     product.reviews.forEach((review) => {
       (review.videos || []).forEach((vid) => {
         items.push({
@@ -107,6 +149,7 @@ export default function ProductDetailPage({
           date: review.date,
           rating: review.rating,
           verified: review.verified,
+          variant: review.variant,
           comment: review.comment,
         });
       });
@@ -120,6 +163,7 @@ export default function ProductDetailPage({
           date: review.date,
           rating: review.rating,
           verified: review.verified,
+          variant: review.variant,
           comment: review.comment,
         });
       });
@@ -127,30 +171,10 @@ export default function ProductDetailPage({
     return items;
   }, [product.reviews]);
 
-  // Keyboard navigation for Review Media Lightbox
-  useEffect(() => {
-    if (reviewLightboxIndex === null) return;
-    function handleKey(e: KeyboardEvent) {
-      if (e.key === "Escape") {
-        setReviewLightboxIndex(null);
-      } else if (e.key === "ArrowRight") {
-        setReviewLightboxIndex((prev) =>
-          prev === null ? null : (prev + 1) % allReviewMedia.length
-        );
-      } else if (e.key === "ArrowLeft") {
-        setReviewLightboxIndex((prev) =>
-          prev === null
-            ? null
-            : (prev - 1 + allReviewMedia.length) % allReviewMedia.length
-        );
-      }
-    }
-    window.addEventListener("keydown", handleKey);
-    return () => window.removeEventListener("keydown", handleKey);
-  }, [reviewLightboxIndex, allReviewMedia.length]);
-
   const currentPrice = selectedVariant?.price ?? product.selling_price;
   const currentStock = selectedVariant?.stock ?? product.stock;
+  const isOutOfStock = currentStock === 0;
+  const isWishlisted = wishlistIds.includes(product.id);
   const discountPct =
     product.compare_at_price > currentPrice
       ? Math.round(
@@ -161,7 +185,8 @@ export default function ProductDetailPage({
       : 0;
 
   const hasProductVideo = Boolean(
-    product.fb_video_url || (product.video_highlights && product.video_highlights.length > 0)
+    product.fb_video_url ||
+      (product.video_highlights && product.video_highlights.length > 0)
   );
 
   const relatedProducts = useMemo(() => {
@@ -170,12 +195,13 @@ export default function ProductDetailPage({
       .slice(0, 5);
   }, [allProducts, product.category, product.id]);
 
-  const activeReviewMediaItem =
-    reviewLightboxIndex !== null ? allReviewMedia[reviewLightboxIndex] : null;
+  const openAllReviews = (initialFilter: ReviewFilterTab = "all") => {
+    setAllReviewsState({ open: true, initialFilter });
+  };
 
-  const openSpecificReviewMedia = (mediaId: string) => {
+  const openSpecificPreviewMedia = (mediaId: string) => {
     const idx = allReviewMedia.findIndex((m) => m.id === mediaId);
-    setReviewLightboxIndex(idx >= 0 ? idx : 0);
+    setPreviewLightboxIndex(idx >= 0 ? idx : 0);
   };
 
   return (
@@ -188,10 +214,12 @@ export default function ProductDetailPage({
           className="inline-flex items-center gap-1 font-semibold text-zinc-700 hover:text-[#F85606] transition-colors shrink-0"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
-          <span>Back</span>
+          <span>{t.back}</span>
         </button>
         <span aria-hidden="true">/</span>
-        <span className="truncate shrink-0">{product.category}</span>
+        <span className="truncate shrink-0">
+          {getCategoryLabel(product.category, language)}
+        </span>
         <span aria-hidden="true">/</span>
         <span className="truncate text-zinc-800 font-medium min-w-0">
           {product.name}
@@ -216,23 +244,47 @@ export default function ProductDetailPage({
                 />
               ) : (
                 <>
-                  <ProductVisual
-                    src={product.images[activeMedia.idx]}
-                    alt={product.name}
-                    className="w-full h-full object-cover"
-                  />
+                  <button
+                    type="button"
+                    onClick={() => setGalleryViewerIndex(activeMedia.idx)}
+                    aria-label="Open full screen product photo viewer"
+                    className="w-full h-full block cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F85606]"
+                  >
+                    <ProductVisual
+                      src={product.images[activeMedia.idx]}
+                      alt={product.name}
+                      className="w-full h-full object-cover"
+                    />
+                  </button>
                   {hasProductVideo && (
                     <button
                       type="button"
-                      onClick={() => setActiveMedia({ type: "video", idx: 0 })}
-                      className="absolute bottom-3 left-3 bg-zinc-950/80 hover:bg-[#F85606] text-white text-xs font-semibold px-3 py-1.5 rounded-full inline-flex items-center gap-1.5 shadow-md transition-colors"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setActiveMedia({ type: "video", idx: 0 });
+                      }}
+                      className="absolute bottom-3 left-3 z-20 bg-zinc-950/75 hover:bg-[#F85606] backdrop-blur-sm text-white text-xs font-semibold px-3 py-1.5 rounded-full inline-flex items-center gap-1.5 shadow-md transition-colors"
                     >
                       <Play className="w-3.5 h-3.5 fill-white" />
-                      <span>Play Video ({product.video_duration || "0:16"})</span>
+                      <span>Play ({product.video_duration || "0:16"})</span>
                     </button>
                   )}
                 </>
               )}
+
+              {/* Sleek Semi-Transparent "Find Similar" Pill Positioned Bottom-Right INSIDE Media Frame */}
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onFindSimilar(product);
+                }}
+                aria-label={t.findSimilar}
+                className="absolute bottom-3 right-3 z-20 bg-zinc-950/70 hover:bg-zinc-950/90 backdrop-blur-md text-white border border-white/25 text-xs font-semibold px-3 py-1.5 rounded-full inline-flex items-center gap-1.5 shadow-md transition-all active:scale-95 whitespace-nowrap"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-orange-300 shrink-0" />
+                <span>{t.findSimilar}</span>
+              </button>
             </div>
 
             {/* Daraz-Style Thumbnail Strip (Video Thumbnail with Play Badge + Product Photos) */}
@@ -296,11 +348,17 @@ export default function ProductDetailPage({
               </h1>
 
               <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500">
-                <span className="inline-flex items-center gap-1 text-zinc-800 font-semibold tabular-nums">
+                <button
+                  type="button"
+                  onClick={() => openAllReviews("all")}
+                  className="inline-flex items-center gap-1 text-zinc-800 hover:text-[#F85606] font-semibold tabular-nums transition-colors"
+                >
                   <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
-                  {product.rating.toFixed(1)}
-                </span>
-                <span className="tabular-nums">({product.review_count} Ratings)</span>
+                  <span>{product.rating.toFixed(1)}</span>
+                  <span className="font-normal text-zinc-500">
+                    ({product.review_count} Ratings)
+                  </span>
+                </button>
                 <span aria-hidden="true">·</span>
                 <span className="tabular-nums">{product.sold_count} Sold</span>
               </div>
@@ -328,9 +386,7 @@ export default function ProductDetailPage({
                   currentStock > 0 ? "text-emerald-700" : "text-rose-600"
                 }`}
               >
-                {currentStock > 0
-                  ? `In Stock (${currentStock} units available)`
-                  : "Out of Stock"}
+                {currentStock > 0 ? t.inStock(currentStock) : t.outOfStock}
               </p>
             </div>
 
@@ -344,26 +400,31 @@ export default function ProductDetailPage({
                 <div className="flex flex-wrap gap-2">
                   {product.variants.map((variant) => {
                     const isSelected = selectedVariant?.id === variant.id;
+                    const variantOos = variant.stock === 0;
                     return (
                       <button
                         key={variant.id}
                         type="button"
-                        disabled={variant.stock === 0}
                         onClick={() => {
                           setSelectedVariant(variant);
                           setQuantity(1);
                         }}
                         className={`px-3 py-1.5 rounded-md text-xs sm:text-sm font-medium border transition-colors ${
                           isSelected
-                            ? "border-[#F85606] bg-orange-50 text-[#F85606] font-semibold"
+                            ? variantOos
+                              ? "border-rose-500 bg-rose-50 text-rose-700 font-semibold"
+                              : "border-[#F85606] bg-orange-50 text-[#F85606] font-semibold"
                             : "border-zinc-300 bg-white text-zinc-800 hover:border-zinc-500"
-                        } ${
-                          variant.stock === 0
-                            ? "opacity-40 cursor-not-allowed line-through"
-                            : ""
-                        }`}
+                        } ${variantOos && !isSelected ? "opacity-65" : ""}`}
                       >
-                        {variant.label}
+                        <span className={variantOos ? "line-through" : ""}>
+                          {variant.label}
+                        </span>
+                        {variantOos && (
+                          <span className="ml-1.5 text-[10px] font-semibold text-rose-600 no-underline inline-block">
+                            ({t.outOfStock})
+                          </span>
+                        )}
                       </button>
                     );
                   })}
@@ -371,70 +432,102 @@ export default function ProductDetailPage({
               </div>
             )}
 
-            {/* Quantity Stepper */}
-            <div className="flex items-center gap-3 pt-1">
-              <span className="text-xs font-semibold text-zinc-700">Quantity</span>
-              <div className="inline-flex items-center border border-zinc-300 rounded-md bg-white">
-                <button
-                  type="button"
-                  onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-                  aria-label="Decrease quantity"
-                  className="w-8 h-8 flex items-center justify-center text-zinc-700 hover:bg-zinc-100 rounded-l-md"
-                >
-                  <Minus className="w-3.5 h-3.5" />
-                </button>
-                <span className="w-10 text-center text-sm font-bold text-zinc-950 tabular-nums">
-                  {quantity}
+            {/* Quantity Stepper (hidden when Out of Stock) */}
+            {!isOutOfStock && (
+              <div className="flex items-center gap-3 pt-1">
+                <span className="text-xs font-semibold text-zinc-700">
+                  {t.quantity}
                 </span>
+                <div className="inline-flex items-center border border-zinc-300 rounded-md bg-white">
+                  <button
+                    type="button"
+                    onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                    aria-label="Decrease quantity"
+                    className="w-8 h-8 flex items-center justify-center text-zinc-700 hover:bg-zinc-100 rounded-l-md"
+                  >
+                    <Minus className="w-3.5 h-3.5" />
+                  </button>
+                  <span className="w-10 text-center text-sm font-bold text-zinc-950 tabular-nums">
+                    {quantity}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setQuantity((q) => Math.min(currentStock || 1, q + 1))
+                    }
+                    aria-label="Increase quantity"
+                    className="w-8 h-8 flex items-center justify-center text-zinc-700 hover:bg-zinc-100 rounded-r-md"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Prominent Action Buttons (Desktop & Tablet) — Full-width Wishlist CTA when Out of Stock */}
+            {isOutOfStock ? (
+              <div className="hidden sm:block pt-2">
                 <button
                   type="button"
-                  onClick={() =>
-                    setQuantity((q) => Math.min(currentStock || 1, q + 1))
-                  }
-                  aria-label="Increase quantity"
-                  className="w-8 h-8 flex items-center justify-center text-zinc-700 hover:bg-zinc-100 rounded-r-md"
+                  onClick={() => onToggleWishlist(product)}
+                  className={`w-full h-11 px-4 rounded-lg font-semibold text-sm flex items-center justify-center gap-2 transition-colors whitespace-nowrap ${
+                    isWishlisted
+                      ? "bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-300"
+                      : "bg-[#F85606] hover:bg-[#e04a02] text-white shadow-xs"
+                  }`}
                 >
-                  <Plus className="w-3.5 h-3.5" />
+                  {isWishlisted ? (
+                    <>
+                      <Check className="w-4 h-4 shrink-0" />
+                      <span>{t.inWishlist}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Heart className="w-4 h-4 shrink-0" />
+                      <span>{t.addToWishlist}</span>
+                    </>
+                  )}
                 </button>
               </div>
-            </div>
-
-            {/* Prominent Action Buttons (Desktop & Tablet) */}
-            <div className="hidden sm:grid grid-cols-2 gap-2.5 pt-2">
-              <button
-                type="button"
-                disabled={currentStock === 0}
-                onClick={() => onBuyNow(product, selectedVariant, quantity)}
-                className="h-11 px-4 rounded-lg bg-[#F85606] hover:bg-[#e04a02] text-white font-semibold text-sm flex items-center justify-center gap-1.5 transition-colors disabled:opacity-40 whitespace-nowrap"
-              >
-                <Zap className="w-4 h-4" />
-                <span>Buy Now</span>
-              </button>
-              <button
-                type="button"
-                disabled={currentStock === 0}
-                onClick={() => onAddToCart(product, selectedVariant, quantity)}
-                className="h-11 px-4 rounded-lg bg-[#FFB000] hover:bg-[#e89f00] text-zinc-950 font-semibold text-sm flex items-center justify-center gap-1.5 transition-colors disabled:opacity-40 whitespace-nowrap"
-              >
-                <ShoppingCart className="w-4 h-4" />
-                <span>Add to Cart</span>
-              </button>
-            </div>
+            ) : (
+              <div className="hidden sm:grid grid-cols-2 gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => onBuyNow(product, selectedVariant, quantity)}
+                  className="h-11 px-4 rounded-lg bg-[#F85606] hover:bg-[#e04a02] text-white font-semibold text-sm flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+                >
+                  <Zap className="w-4 h-4" />
+                  <span>{t.buyNow}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onAddToCart(product, selectedVariant, quantity)}
+                  className="h-11 px-4 rounded-lg bg-[#FFB000] hover:bg-[#e89f00] text-zinc-950 font-semibold text-sm flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+                >
+                  <ShoppingCart className="w-4 h-4" />
+                  <span>{t.addToCart}</span>
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Right: Daraz-style Delivery & Assurance Box */}
           <div className="lg:col-span-3 bg-[#fafafa] rounded-lg border border-zinc-200/80 p-4 space-y-3.5 text-xs min-w-0">
-            <p className="font-bold text-zinc-900 text-sm">Delivery & Payment</p>
+            <p className="font-bold text-zinc-900 text-sm">
+              {t.deliveryAndPayment}
+            </p>
 
             <div className="flex items-start gap-2.5">
               <Truck className="w-4 h-4 text-[#F85606] shrink-0 mt-0.5" />
               <div className="min-w-0">
-                <p className="font-semibold text-zinc-900">Nationwide Delivery</p>
+                <p className="font-semibold text-zinc-900">
+                  {t.nationwideDelivery}
+                </p>
                 <p className="text-zinc-600 mt-0.5 tabular-nums">
-                  Inside Dhaka: ৳60 (1–2 days)
+                  {t.insideDhakaFee}
                 </p>
                 <p className="text-zinc-600 tabular-nums">
-                  Outside Dhaka: ৳120 (2–4 days)
+                  {t.outsideDhakaFee}
                 </p>
               </div>
             </div>
@@ -443,11 +536,9 @@ export default function ProductDetailPage({
               <Wallet className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
               <div className="min-w-0">
                 <p className="font-semibold text-emerald-800 tabular-nums">
-                  ৳30 Instant Advance Discount
+                  {t.advanceDiscountTitle}
                 </p>
-                <p className="text-zinc-600 mt-0.5">
-                  Save ৳30 automatically on grand total via bKash or Nagad advance payment.
-                </p>
+                <p className="text-zinc-600 mt-0.5">{t.advanceDiscountDesc}</p>
               </div>
             </div>
 
@@ -455,11 +546,9 @@ export default function ProductDetailPage({
               <ShieldCheck className="w-4 h-4 text-zinc-700 shrink-0 mt-0.5" />
               <div className="min-w-0">
                 <p className="font-semibold text-zinc-900">
-                  12-Hour Free Cancellation
+                  {t.freeCancelTitle}
                 </p>
-                <p className="text-zinc-600 mt-0.5">
-                  Self-cancel anytime within 12 hours before order confirmation.
-                </p>
+                <p className="text-zinc-600 mt-0.5">{t.freeCancelDesc}</p>
               </div>
             </div>
           </div>
@@ -470,22 +559,20 @@ export default function ProductDetailPage({
       <section className="bg-white rounded-xl border border-zinc-200/80 overflow-hidden">
         <div className="px-4 sm:px-6 py-3.5 border-b border-zinc-100 bg-[#fafafa]">
           <h2 className="text-base font-bold text-zinc-950">
-            Product Details & Specifications
+            {t.detailsAndSpecs}
           </h2>
         </div>
 
         <div className="p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
           <div className="lg:col-span-6 space-y-2 min-w-0">
-            <h3 className="text-sm font-bold text-zinc-900">Description</h3>
+            <h3 className="text-sm font-bold text-zinc-900">{t.description}</h3>
             <p className="text-sm text-zinc-600 leading-relaxed break-words">
               {product.description}
             </p>
           </div>
 
           <div className="lg:col-span-6 space-y-2 min-w-0">
-            <h3 className="text-sm font-bold text-zinc-900">
-              Key Specifications
-            </h3>
+            <h3 className="text-sm font-bold text-zinc-900">{t.keySpecs}</h3>
             {product.specs && Object.keys(product.specs).length > 0 && (
               <dl className="divide-y divide-zinc-100 border border-zinc-200/70 rounded-lg overflow-hidden text-sm">
                 {Object.entries(product.specs).map(([key, value]) => (
@@ -507,102 +594,87 @@ export default function ProductDetailPage({
         </div>
       </section>
 
-      {/* SECTION B: Interactive Ratings & Verified Customer Reviews with All Photos & Videos Gallery */}
+      {/* SECTION B: Step 1 — Daraz-Style Compact Ratings & Verified Customer Reviews Preview */}
       <section className="bg-white rounded-xl border border-zinc-200/80 overflow-hidden">
-        <div className="px-4 sm:px-6 py-3.5 border-b border-zinc-100 bg-[#fafafa] flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-base font-bold text-zinc-950">
-            Ratings & Verified Customer Reviews
+        {/* Clickable Header with Rating Summary (e.g. 4.9 ★ (112)) & Right Arrow */}
+        <button
+          type="button"
+          onClick={() => openAllReviews("all")}
+          className="w-full px-4 sm:px-6 py-3.5 border-b border-zinc-100 bg-[#fafafa] hover:bg-orange-50/40 flex items-center justify-between gap-2 text-left transition-colors group"
+        >
+          <h2 className="text-sm sm:text-base font-bold text-zinc-950 group-hover:text-[#F85606] transition-colors">
+            {t.ratingsAndReviews}
           </h2>
-          <div className="flex items-center gap-1.5 text-sm">
-            <Star className="w-4 h-4 fill-amber-400 text-amber-400" />
+          <div className="flex items-center gap-1.5 text-xs sm:text-sm shrink-0">
             <span className="font-bold text-zinc-950 tabular-nums">
-              {product.rating.toFixed(1)} / 5
+              {product.rating.toFixed(1)}
             </span>
-            <span className="text-xs text-zinc-500 tabular-nums">
-              ({product.review_count} verified ratings)
+            <Star className="w-3.5 h-3.5 sm:w-4 sm:h-4 fill-amber-400 text-amber-400" />
+            <span className="text-zinc-500 tabular-nums">
+              ({product.review_count})
             </span>
+            <ChevronRight className="w-4 h-4 text-zinc-400 group-hover:text-[#F85606] transition-colors" />
           </div>
+        </button>
+
+        {/* Clickable "With Photos & Videos (count)" Filter Chip + View All link */}
+        <div className="px-4 sm:px-6 py-3 border-b border-zinc-100 flex items-center justify-between gap-2 flex-wrap">
+          <button
+            type="button"
+            onClick={() => openAllReviews("media")}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-200 hover:border-[#F85606] bg-[#f5f5f5] hover:bg-orange-50 text-xs font-semibold text-zinc-800 hover:text-[#F85606] transition-colors tabular-nums"
+          >
+            <Camera className="w-3.5 h-3.5 text-[#F85606] shrink-0" />
+            <span>{t.withPhotosVideos(reviewsWithMediaCount)}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => openAllReviews("all")}
+            className="inline-flex items-center gap-0.5 text-xs font-semibold text-[#F85606] hover:underline whitespace-nowrap"
+          >
+            <span>{t.viewAll}</span>
+            <ChevronRight className="w-3.5 h-3.5" />
+          </button>
         </div>
 
-        {/* Clickable Customer Photos & Videos Preview Strip */}
-        {allReviewMedia.length > 0 && (
-          <div className="px-4 sm:px-6 py-4 border-b border-zinc-100 bg-zinc-50/60 space-y-2.5">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-1.5 text-xs sm:text-sm font-bold text-zinc-900">
-                <Images className="w-4 h-4 text-[#F85606] shrink-0" />
-                <span>Customer Photos & Videos ({allReviewMedia.length})</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setReviewLightboxIndex(0)}
-                className="text-xs font-semibold text-[#F85606] hover:underline whitespace-nowrap shrink-0"
-              >
-                View All Media
-              </button>
-            </div>
-
-            <div className="flex items-center gap-2.5 overflow-x-auto no-scrollbar pb-1">
-              {allReviewMedia.map((media, idx) => (
-                <button
-                  key={media.id}
-                  type="button"
-                  onClick={() => setReviewLightboxIndex(idx)}
-                  aria-label={`Open customer ${media.type} from ${media.author}`}
-                  className="relative w-18 h-18 sm:w-20 sm:h-20 rounded-lg overflow-hidden border border-zinc-200 hover:border-[#F85606] shrink-0 transition-colors group"
-                >
-                  <ProductVisual
-                    src={media.src}
-                    alt={`${media.type} by ${media.author}`}
-                    className="group-hover:scale-105 transition-transform duration-150"
-                  />
-                  {media.type === "video" && (
-                    <div className="absolute inset-0 bg-black/40 flex flex-col items-center justify-center">
-                      <span className="w-7 h-7 rounded-full bg-[#F85606] text-white flex items-center justify-center shadow">
-                        <Play className="w-3.5 h-3.5 fill-white ml-0.5" />
-                      </span>
-                      {media.duration && (
-                        <span className="text-[10px] font-bold text-white mt-0.5 tabular-nums">
-                          {media.duration}
-                        </span>
-                      )}
-                    </div>
-                  )}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Individual Verified Reviews List */}
+        {/* 2–3 Compact Review Previews */}
         <div className="p-4 sm:p-6">
-          {product.reviews.length === 0 ? (
-            <p className="text-sm text-zinc-500 py-4 text-center">
+          {previewReviews.length === 0 ? (
+            <p className="text-sm text-zinc-500 py-3 text-center">
               No written reviews yet for this product. Verified buyers can share photos and videos after delivery.
             </p>
           ) : (
             <div className="divide-y divide-zinc-100">
-              {product.reviews.map((review) => (
+              {previewReviews.map((review) => (
                 <article
                   key={review.id}
-                  className="py-4 first:pt-0 last:pb-0 space-y-2.5"
+                  className="py-3.5 first:pt-0 last:pb-0 space-y-2"
                 >
                   <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-sm font-bold text-zinc-950">
-                          {review.author}
-                        </span>
-                        {review.verified && (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            Verified Purchase
-                          </span>
-                        )}
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <div className="w-8 h-8 rounded-full bg-orange-100 text-[#F85606] font-bold text-[11px] flex items-center justify-center shrink-0 mt-0.5">
+                        {getReviewerInitials(review.author)}
                       </div>
-                      <p className="text-xs text-zinc-500 mt-0.5">
-                        {review.location} · {review.date}
-                      </p>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-xs sm:text-sm font-bold text-zinc-950">
+                            {review.author}
+                          </span>
+                          {review.verified && (
+                            <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-emerald-700">
+                              <CheckCircle2 className="w-3 h-3 shrink-0" />
+                              Verified
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-zinc-500 mt-0.5 truncate">
+                          {review.date}
+                          {review.variant ? ` · ${review.variant}` : ""}
+                        </p>
+                      </div>
                     </div>
+
                     <div className="flex items-center gap-0.5 shrink-0">
                       {Array.from({ length: 5 }).map((_, i) => (
                         <Star
@@ -617,30 +689,30 @@ export default function ProductDetailPage({
                     </div>
                   </div>
 
-                  <p className="text-sm text-zinc-700 leading-relaxed break-words">
+                  <p className="text-xs sm:text-sm text-zinc-700 leading-relaxed line-clamp-3 break-words">
                     {review.comment}
                   </p>
 
-                  {/* Review Video Clips & Photos */}
+                  {/* Compact Media Thumbnails on Preview Card */}
                   {((review.videos && review.videos.length > 0) ||
                     review.photos.length > 0) && (
-                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
                       {(review.videos || []).map((vid) => (
                         <button
                           key={vid.id}
                           type="button"
                           onClick={() =>
-                            openSpecificReviewMedia(`vid-${review.id}-${vid.id}`)
+                            openSpecificPreviewMedia(`vid-${review.id}-${vid.id}`)
                           }
                           aria-label={`Play review video by ${review.author}`}
-                          className="relative w-16 h-16 rounded-md overflow-hidden border border-zinc-200 hover:border-[#F85606] transition-colors"
+                          className="relative w-15 h-15 sm:w-16 sm:h-16 rounded-md overflow-hidden border border-zinc-200 hover:border-[#F85606] transition-colors shrink-0"
                         >
                           <ProductVisual
                             src={vid.thumbnail}
                             alt={`Review video by ${review.author}`}
                           />
-                          <div className="absolute inset-0 bg-black/45 flex flex-col items-center justify-center">
-                            <span className="w-6 h-6 rounded-full bg-[#F85606] text-white flex items-center justify-center">
+                          <div className="absolute inset-0 bg-black/40 flex flex-col items-center justify-center">
+                            <span className="w-6 h-6 rounded-full bg-[#F85606] text-white flex items-center justify-center shadow">
                               <Play className="w-3 h-3 fill-white ml-0.5" />
                             </span>
                             <span className="text-[9px] font-bold text-white mt-0.5 tabular-nums">
@@ -655,10 +727,10 @@ export default function ProductDetailPage({
                           key={pIdx}
                           type="button"
                           onClick={() =>
-                            openSpecificReviewMedia(`img-${review.id}-${pIdx}`)
+                            openSpecificPreviewMedia(`img-${review.id}-${pIdx}`)
                           }
                           aria-label={`View review photo by ${review.author}`}
-                          className="w-16 h-16 rounded-md overflow-hidden border border-zinc-200 hover:border-[#F85606] transition-colors"
+                          className="w-15 h-15 sm:w-16 sm:h-16 rounded-md overflow-hidden border border-zinc-200 hover:border-[#F85606] transition-colors shrink-0"
                         >
                           <ProductVisual
                             src={photoUrl}
@@ -668,11 +740,43 @@ export default function ProductDetailPage({
                       ))}
                     </div>
                   )}
+
+                  {/* Read-Only Daraz-Style Seller Response Box */}
+                  {review.seller_reply && (
+                    <div className="mt-2 ml-2 sm:ml-4 bg-[#f8f9fa] border-l-[3px] border-[#F85606] rounded-r-lg p-3 space-y-1">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <div className="inline-flex items-center gap-1.5 text-xs font-bold text-zinc-900">
+                          <Store className="w-3.5 h-3.5 text-[#F85606] shrink-0" />
+                          <span>{t.sellerResponse}</span>
+                        </div>
+                        {review.seller_reply_date && (
+                          <span className="text-[11px] text-zinc-500">
+                            {review.seller_reply_date}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-zinc-600 leading-relaxed break-words">
+                        {review.seller_reply}
+                      </p>
+                    </div>
+                  )}
                 </article>
               ))}
             </div>
           )}
         </div>
+
+        {/* Bottom CTA to open Step 2 Full-Page Vertical All Reviews */}
+        {product.reviews.length > 0 && (
+          <button
+            type="button"
+            onClick={() => openAllReviews("all")}
+            className="w-full py-3 px-4 border-t border-zinc-100 bg-[#fafafa] hover:bg-orange-50/50 text-xs sm:text-sm font-semibold text-[#F85606] flex items-center justify-center gap-1 transition-colors"
+          >
+            <span>{t.viewAllReviews(product.reviews.length)}</span>
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        )}
       </section>
 
       {/* SECTION C: Related Products Grid (Same Category) */}
@@ -686,7 +790,7 @@ export default function ProductDetailPage({
               id="related-products-heading"
               className="text-base sm:text-lg font-bold tracking-tight text-zinc-900"
             >
-              Related Products in {product.category}
+              {t.relatedInCategory(getCategoryLabel(product.category, language))}
             </h2>
           </div>
 
@@ -695,218 +799,90 @@ export default function ProductDetailPage({
               <ProductCard
                 key={relProduct.id}
                 product={relProduct}
+                language={language}
+                isWishlisted={wishlistIds.includes(relProduct.id)}
                 onOpenProduct={onOpenProduct}
                 onQuickAdd={onQuickAdd}
+                onToggleWishlist={onToggleWishlist}
+                onFindSimilar={onFindSimilar}
               />
             ))}
           </div>
         </section>
       )}
 
-      {/* Compact Mobile Sticky Bottom Bar (<= 15% mobile viewport cap) */}
-      <div className="sm:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-zinc-200 px-3 py-2 grid grid-cols-2 gap-2 shadow-lg">
-        <button
-          type="button"
-          disabled={currentStock === 0}
-          onClick={() => onAddToCart(product, selectedVariant, quantity)}
-          className="h-11 rounded-lg bg-[#FFB000] text-zinc-950 font-semibold text-sm flex items-center justify-center gap-1.5 disabled:opacity-40 whitespace-nowrap"
-        >
-          <ShoppingCart className="w-4 h-4" />
-          <span>Add to Cart</span>
-        </button>
-        <button
-          type="button"
-          disabled={currentStock === 0}
-          onClick={() => onBuyNow(product, selectedVariant, quantity)}
-          className="h-11 rounded-lg bg-[#F85606] text-white font-semibold text-sm flex items-center justify-center gap-1.5 disabled:opacity-40 whitespace-nowrap"
-        >
-          <Zap className="w-4 h-4" />
-          <span>Buy Now</span>
-        </button>
+      {/* Compact Mobile Sticky Bottom Bar — Replaces Add to Cart & Buy Now with full-width Wishlist CTA when Out of Stock */}
+      <div className="sm:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-zinc-200 px-3 py-2 shadow-lg">
+        {isOutOfStock ? (
+          <button
+            type="button"
+            onClick={() => onToggleWishlist(product)}
+            className={`w-full h-11 rounded-lg font-bold text-sm flex items-center justify-center gap-2 transition-colors whitespace-nowrap ${
+              isWishlisted
+                ? "bg-rose-50 text-rose-700 border border-rose-300"
+                : "bg-[#F85606] hover:bg-[#e04a02] text-white"
+            }`}
+          >
+            {isWishlisted ? (
+              <>
+                <Check className="w-4 h-4 shrink-0" />
+                <span>{t.inWishlist}</span>
+              </>
+            ) : (
+              <>
+                <Heart className="w-4 h-4 shrink-0" />
+                <span>{t.addToWishlist}</span>
+              </>
+            )}
+          </button>
+        ) : (
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => onAddToCart(product, selectedVariant, quantity)}
+              className="h-11 rounded-lg bg-[#FFB000] text-zinc-950 font-semibold text-sm flex items-center justify-center gap-1.5 whitespace-nowrap"
+            >
+              <ShoppingCart className="w-4 h-4" />
+              <span>{t.addToCart}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onBuyNow(product, selectedVariant, quantity)}
+              className="h-11 rounded-lg bg-[#F85606] text-white font-semibold text-sm flex items-center justify-center gap-1.5 whitespace-nowrap"
+            >
+              <Zap className="w-4 h-4" />
+              <span>{t.buyNow}</span>
+            </button>
+          </div>
+        )}
       </div>
 
-      {/* FULL-SCREEN INTERACTIVE REVIEW MEDIA GALLERY LIGHTBOX */}
-      {activeReviewMediaItem && reviewLightboxIndex !== null && (
-        <div
-          className="fixed inset-0 z-50 bg-zinc-950/90 flex items-center justify-center p-2 sm:p-5"
-          onClick={() => setReviewLightboxIndex(null)}
-          role="dialog"
-          aria-modal="true"
-          aria-label="Customer review photos and videos gallery"
-        >
-          <div
-            className="relative w-full max-w-4xl bg-zinc-950 sm:bg-white rounded-2xl overflow-hidden shadow-2xl border border-zinc-800 sm:border-zinc-200 max-h-[94vh] flex flex-col"
-            onClick={(e) => e.stopPropagation()}
-            onTouchStart={(e) => {
-              touchStartX.current = e.touches[0].clientX;
-            }}
-            onTouchEnd={(e) => {
-              if (touchStartX.current === null || allReviewMedia.length <= 1) return;
-              const diff = e.changedTouches[0].clientX - touchStartX.current;
-              touchStartX.current = null;
-              if (diff > 45) {
-                setReviewLightboxIndex(
-                  (reviewLightboxIndex - 1 + allReviewMedia.length) %
-                    allReviewMedia.length
-                );
-              } else if (diff < -45) {
-                setReviewLightboxIndex(
-                  (reviewLightboxIndex + 1) % allReviewMedia.length
-                );
-              }
-            }}
-          >
-            {/* Top Modal Header */}
-            <div className="px-4 py-3 bg-zinc-900 sm:bg-white border-b border-zinc-800 sm:border-zinc-200 flex items-center justify-between gap-3">
-              <div className="text-xs sm:text-sm font-bold text-white sm:text-zinc-950 tabular-nums">
-                Customer Media · {reviewLightboxIndex + 1} / {allReviewMedia.length}
-              </div>
-              <button
-                type="button"
-                onClick={() => setReviewLightboxIndex(null)}
-                aria-label="Close review media gallery"
-                className="w-8 h-8 rounded-lg bg-zinc-800 sm:bg-zinc-100 hover:bg-zinc-700 sm:hover:bg-zinc-200 text-white sm:text-zinc-700 flex items-center justify-center transition-colors"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+      {/* Pure Full-Screen Black Mobile Gallery Viewer (Back Button History Supported) */}
+      <ProductImageViewer
+        images={product.images}
+        productName={product.name}
+        initialIndex={galleryViewerIndex}
+        onClose={() => setGalleryViewerIndex(null)}
+      />
 
-            {/* Main Viewer + Reviewer Info */}
-            <div className="grid grid-cols-1 md:grid-cols-12 flex-1 overflow-y-auto">
-              {/* Media Viewport */}
-              <div className="md:col-span-7 relative bg-black flex items-center justify-center aspect-[4/3] md:aspect-auto md:min-h-[380px]">
-                {activeReviewMediaItem.type === "video" ? (
-                  <ProductVideoPlayer
-                    key={activeReviewMediaItem.id}
-                    title={`Review by ${activeReviewMediaItem.author}`}
-                    poster={activeReviewMediaItem.src}
-                    fbVideoUrl={activeReviewMediaItem.fbVideoUrl}
-                    durationLabel={activeReviewMediaItem.duration || "0:12"}
-                    highlights={
-                      activeReviewMediaItem.caption
-                        ? [activeReviewMediaItem.caption]
-                        : [activeReviewMediaItem.comment]
-                    }
-                    autoPlay={true}
-                  />
-                ) : (
-                  <ProductVisual
-                    src={activeReviewMediaItem.src}
-                    alt={`Review photo by ${activeReviewMediaItem.author}`}
-                    className="w-full h-full object-contain bg-black"
-                  />
-                )}
-
-                {allReviewMedia.length > 1 && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setReviewLightboxIndex(
-                          (reviewLightboxIndex - 1 + allReviewMedia.length) %
-                            allReviewMedia.length
-                        )
-                      }
-                      aria-label="Previous media"
-                      className="absolute left-2.5 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/60 hover:bg-black/85 text-white flex items-center justify-center transition-colors z-20"
-                    >
-                      <ChevronLeft className="w-5 h-5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setReviewLightboxIndex(
-                          (reviewLightboxIndex + 1) % allReviewMedia.length
-                        )
-                      }
-                      aria-label="Next media"
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/60 hover:bg-black/85 text-white flex items-center justify-center transition-colors z-20"
-                    >
-                      <ChevronRight className="w-5 h-5" />
-                    </button>
-                  </>
-                )}
-              </div>
-
-              {/* Reviewer Details Column */}
-              <div className="md:col-span-5 bg-white p-4 sm:p-5 flex flex-col justify-between gap-4">
-                <div className="space-y-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <p className="text-sm font-bold text-zinc-950">
-                        {activeReviewMediaItem.author}
-                      </p>
-                      <p className="text-xs text-zinc-500">
-                        {activeReviewMediaItem.location} ·{" "}
-                        {activeReviewMediaItem.date}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-0.5 shrink-0">
-                      {Array.from({ length: 5 }).map((_, i) => (
-                        <Star
-                          key={i}
-                          className={`w-3.5 h-3.5 ${
-                            i < activeReviewMediaItem.rating
-                              ? "fill-amber-400 text-amber-400"
-                              : "text-zinc-200"
-                          }`}
-                        />
-                      ))}
-                    </div>
-                  </div>
-
-                  {activeReviewMediaItem.verified && (
-                    <p className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      Verified Purchase
-                    </p>
-                  )}
-
-                  {activeReviewMediaItem.caption && (
-                    <p className="text-xs font-semibold text-zinc-800 bg-[#f5f5f5] px-3 py-2 rounded-md">
-                      Clip: {activeReviewMediaItem.caption}
-                    </p>
-                  )}
-
-                  <p className="text-sm text-zinc-700 leading-relaxed">
-                    {activeReviewMediaItem.comment}
-                  </p>
-                </div>
-
-                {/* Bottom Filmstrip Selector */}
-                {allReviewMedia.length > 1 && (
-                  <div className="pt-3 border-t border-zinc-200 space-y-2">
-                    <p className="text-[11px] font-semibold text-zinc-500">
-                      All Customer Photos & Videos (Swipe or tap)
-                    </p>
-                    <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
-                      {allReviewMedia.map((m, idx) => (
-                        <button
-                          key={m.id}
-                          type="button"
-                          onClick={() => setReviewLightboxIndex(idx)}
-                          className={`relative w-13 h-13 rounded-md overflow-hidden border-2 shrink-0 transition-all ${
-                            idx === reviewLightboxIndex
-                              ? "border-[#F85606]"
-                              : "border-zinc-200 opacity-70 hover:opacity-100"
-                          }`}
-                        >
-                          <ProductVisual src={m.src} alt={m.author} />
-                          {m.type === "video" && (
-                            <span className="absolute inset-0 bg-black/35 flex items-center justify-center">
-                              <Play className="w-3.5 h-3.5 text-white fill-white" />
-                            </span>
-                          )}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
+      {/* STEP 2: Full-Page Vertical "All Reviews" View */}
+      {allReviewsState.open && (
+        <AllReviewsView
+          product={product}
+          initialFilter={allReviewsState.initialFilter}
+          onClose={() =>
+            setAllReviewsState((prev) => ({ ...prev, open: false }))
+          }
+        />
       )}
+
+      {/* STEP 3: Full-Screen Black Media Viewer (when tapping media from Product Page preview) */}
+      <ReviewMediaLightbox
+        items={allReviewMedia}
+        currentIndex={previewLightboxIndex}
+        onChangeIndex={setPreviewLightboxIndex}
+        onClose={() => setPreviewLightboxIndex(null)}
+      />
     </main>
   );
 }

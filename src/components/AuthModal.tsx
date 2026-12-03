@@ -202,7 +202,7 @@ export default function AuthModal({
           </button>
         </div>
 
-        <div className="p-5 sm:p-6 space-y-5">
+        <div className="p-5 sm:p-6 pb-8 space-y-5">
           {checkoutRequiredNotice && (
             <div className="p-3 rounded-lg bg-orange-50 border border-orange-200 flex items-start gap-2.5 text-xs sm:text-sm text-zinc-800">
               <Lock className="w-4 h-4 text-[#F85606] shrink-0 mt-0.5" />

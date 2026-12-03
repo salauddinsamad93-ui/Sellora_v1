@@ -1,20 +1,32 @@
 import React from "react";
-import { Star, ShoppingCart } from "lucide-react";
+import { Star, ShoppingCart, Heart } from "lucide-react";
 import { Product } from "../types/store";
 import { formatTaka } from "../utils/formatters";
+import { AppLanguage, getTranslations } from "../utils/i18n";
+import { useLongPress } from "../hooks/useLongPress";
 import ProductVisual from "./ProductVisual";
 
 interface ProductCardProps {
   product: Product;
+  language?: AppLanguage;
+  isWishlisted?: boolean;
   onOpenProduct: (product: Product) => void;
   onQuickAdd: (product: Product) => void;
+  onToggleWishlist?: (product: Product) => void;
+  onFindSimilar?: (product: Product) => void;
 }
 
 export default function ProductCard({
   product,
+  language = "en",
+  isWishlisted = false,
   onOpenProduct,
   onQuickAdd,
+  onToggleWishlist,
+  onFindSimilar,
 }: ProductCardProps) {
+  const t = getTranslations(language);
+  const isOutOfStock = product.stock === 0;
   const discountPct =
     product.compare_at_price > product.selling_price
       ? Math.round(
@@ -24,31 +36,50 @@ export default function ProductCard({
         )
       : 0;
 
+  const { handlers: longPressHandlers, consumeLongPress } = useLongPress({
+    delay: 500,
+    onLongPress: () => {
+      onFindSimilar?.(product);
+    },
+  });
+
+  const handleCardOpen = () => {
+    if (consumeLongPress()) return;
+    onOpenProduct(product);
+  };
+
   return (
-    <article className="group bg-white rounded-lg border border-zinc-200/70 hover:border-zinc-300 hover:shadow-md hover:-translate-y-0.5 transition-all duration-150 overflow-hidden flex flex-col">
+    <article
+      {...longPressHandlers}
+      className="group bg-white rounded-lg border border-zinc-200/70 hover:border-zinc-300 hover:shadow-md hover:-translate-y-0.5 transition-all duration-150 overflow-hidden flex flex-col select-none"
+    >
       <button
         type="button"
-        onClick={() => onOpenProduct(product)}
-        className="relative aspect-[4/3] w-full bg-zinc-100 overflow-hidden text-left block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F85606]"
+        onClick={handleCardOpen}
+        className="relative aspect-[4/3] w-full bg-zinc-100 overflow-hidden text-left block cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F85606]"
       >
         <ProductVisual
           src={product.images[0]}
           alt={product.name}
           className="group-hover:scale-[1.03] transition-transform duration-200"
         />
-        {discountPct > 0 && (
+        {isOutOfStock ? (
+          <span className="absolute top-2 left-2 bg-zinc-950/85 text-white text-[11px] font-bold px-2 py-0.5 rounded-sm leading-tight shadow-xs">
+            {t.outOfStock}
+          </span>
+        ) : discountPct > 0 ? (
           <span className="absolute top-2 left-2 bg-[#F85606] text-white text-[11px] font-bold px-1.5 py-0.5 rounded-sm tabular-nums leading-tight shadow-xs">
             -{discountPct}%
           </span>
-        )}
+        ) : null}
       </button>
 
       <div className="p-2.5 sm:p-3 flex-1 flex flex-col justify-between gap-2">
         <div className="space-y-1">
           <button
             type="button"
-            onClick={() => onOpenProduct(product)}
-            className="text-left text-[13px] sm:text-sm font-medium text-zinc-900 line-clamp-2 hover:text-[#F85606] transition-colors leading-snug block w-full"
+            onClick={handleCardOpen}
+            className="text-left text-[13px] sm:text-sm font-medium text-zinc-900 line-clamp-2 hover:text-[#F85606] transition-colors leading-snug block w-full cursor-pointer"
           >
             {product.name}
           </button>
@@ -72,17 +103,44 @@ export default function ProductCard({
               {product.rating.toFixed(1)}
             </span>
             <span aria-hidden="true">·</span>
-            <span className="truncate tabular-nums">{product.sold_count} sold</span>
+            <span className="truncate tabular-nums">
+              {t.soldCount(product.sold_count)}
+            </span>
           </div>
 
-          <button
-            type="button"
-            onClick={() => onQuickAdd(product)}
-            aria-label={`Add ${product.name} to cart`}
-            className="w-8 h-8 rounded-md bg-orange-50 text-[#F85606] hover:bg-[#F85606] hover:text-white flex items-center justify-center transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F85606]"
-          >
-            <ShoppingCart className="w-3.5 h-3.5" />
-          </button>
+          {isOutOfStock ? (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleWishlist?.(product);
+              }}
+              aria-label={`${
+                isWishlisted ? t.inWishlist : t.addToWishlist
+              }: ${product.name}`}
+              className={`w-8 h-8 rounded-md flex items-center justify-center transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 ${
+                isWishlisted
+                  ? "bg-rose-50 text-rose-600"
+                  : "bg-zinc-100 text-zinc-600 hover:bg-rose-50 hover:text-rose-600"
+              }`}
+            >
+              <Heart
+                className={`w-3.5 h-3.5 ${isWishlisted ? "fill-rose-600" : ""}`}
+              />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onQuickAdd(product);
+              }}
+              aria-label={`${t.addToCart}: ${product.name}`}
+              className="w-8 h-8 rounded-md bg-orange-50 text-[#F85606] hover:bg-[#F85606] hover:text-white flex items-center justify-center transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F85606]"
+            >
+              <ShoppingCart className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
       </div>
     </article>

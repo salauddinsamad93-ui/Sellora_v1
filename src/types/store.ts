@@ -32,9 +32,12 @@ export interface ProductReview {
   rating: number;
   date: string;
   verified: boolean;
+  variant?: string;
   comment: string;
   photos: string[];
   videos?: ReviewVideo[];
+  seller_reply?: string;
+  seller_reply_date?: string;
 }
 
 export interface Product {
@@ -96,6 +99,7 @@ export interface CustomerUser {
   mobile: string;
   email: string;
   passwordHash: string;
+  avatar?: string;
   address: CustomerAddress;
   created_at: string;
 }
@@ -108,7 +112,8 @@ export type OrderStatus =
   | "Packed"
   | "Shipped"
   | "Delivered"
-  | "Cancelled";
+  | "Cancelled"
+  | "Returned";
 
 export interface OrderItem {
   product_id: string;

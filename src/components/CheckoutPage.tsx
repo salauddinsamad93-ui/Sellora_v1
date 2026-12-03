@@ -22,6 +22,7 @@ import {
   normalizeBDPhone,
   validateBDPhone,
 } from "../utils/formatters";
+import { AppLanguage, getTranslations } from "../utils/i18n";
 import ProductVisual from "./ProductVisual";
 import SearchableSelect from "./SearchableSelect";
 
@@ -29,8 +30,10 @@ interface CheckoutPageProps {
   currentUser: CustomerUser;
   items: CartItem[];
   initialAdvancePayment: boolean;
+  language: AppLanguage;
   onUpdateUserAddress: (address: CustomerAddress) => void;
   onPlaceOrder: (order: Order) => void;
+  onOpenProductById: (productId: string) => void;
   onBackHome: () => void;
   onOpenAccountOrders: () => void;
 }
@@ -39,11 +42,14 @@ export default function CheckoutPage({
   currentUser,
   items,
   initialAdvancePayment,
+  language,
   onUpdateUserAddress,
   onPlaceOrder,
+  onOpenProductById,
   onBackHome,
   onOpenAccountOrders,
 }: CheckoutPageProps) {
+  const t = getTranslations(language);
   const [address, setAddress] = useState<CustomerAddress>(currentUser.address);
   const [editingAddress, setEditingAddress] = useState(false);
   const [saveAsDefault, setSaveAsDefault] = useState(true);
@@ -101,25 +107,33 @@ export default function CheckoutPage({
     setError("");
 
     if (items.length === 0) {
-      setError("Your cart is empty.");
+      setError(t.emptyCartTitle);
       return;
     }
 
     if (!address.exactAddress.trim()) {
-      setError("Please enter your exact delivery address.");
+      setError(
+        language === "bn"
+          ? "অনুগ্রহ করে আপনার সম্পূর্ণ ডেলিভারি ঠিকানা লিখুন।"
+          : "Please enter your exact delivery address."
+      );
       return;
     }
 
     if (isAdvance) {
       if (!validateBDPhone(senderPhone)) {
         setError(
-          "Enter a valid 11-digit bKash/Nagad sender mobile number starting with 01."
+          language === "bn"
+            ? "০১ দিয়ে শুরু হওয়া সঠিক ১১ সংখ্যার বিকাশ/নগদ নম্বর দিন।"
+            : "Enter a valid 11-digit bKash/Nagad sender mobile number starting with 01."
         );
         return;
       }
       if (trxId.trim().length < 5) {
         setError(
-          "Enter the payment Transaction ID (TrxID) to verify your ৳30 advance discount."
+          language === "bn"
+            ? "৳৩০ অগ্রিম ছাড় যাচাই করতে সঠিক Transaction ID (TrxID) লিখুন।"
+            : "Enter the payment Transaction ID (TrxID) to verify your ৳30 advance discount."
         );
         return;
       }
@@ -176,24 +190,44 @@ export default function CheckoutPage({
           <div className="space-y-2">
             <div className="inline-flex items-center gap-2 text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-md font-semibold text-xs sm:text-sm">
               <Clock className="w-4 h-4 shrink-0" />
-              <span>Order Placed · Pending (12h Window)</span>
+              <span>
+                {language === "bn"
+                  ? "অর্ডার সম্পন্ন · পেন্ডিং (১২ ঘণ্টা উইন্ডো)"
+                  : "Order Placed · Pending (12h Window)"}
+              </span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-extrabold text-zinc-950 break-words">
-              Thank you, {confirmedOrder.customer_name.split(" ")[0]}
+              {language === "bn"
+                ? `ধন্যবাদ, ${confirmedOrder.customer_name.split(" ")[0]}`
+                : `Thank you, ${confirmedOrder.customer_name.split(" ")[0]}`}
             </h1>
             <p className="text-sm text-zinc-600 leading-relaxed">
-              Order{" "}
-              <span className="font-mono font-semibold text-zinc-900">
-                {confirmedOrder.order_id}
-              </span>{" "}
-              has been recorded and will auto-confirm in 12 hours. You can cancel
-              this order anytime during the 12-hour window from{" "}
-              <span className="font-semibold text-zinc-900">My Orders</span>.
+              {language === "bn" ? (
+                <>
+                  অর্ডার{" "}
+                  <span className="font-mono font-semibold text-zinc-900">
+                    {confirmedOrder.order_id}
+                  </span>{" "}
+                  সফলভাবে গ্রহণ করা হয়েছে এবং ১২ ঘণ্টা পর অটো-কনফার্ম হবে। এর মধ্যে আপনি{" "}
+                  <span className="font-semibold text-zinc-900">{t.myOrders}</span>{" "}
+                  থেকে অর্ডার বাতিল করতে পারবেন।
+                </>
+              ) : (
+                <>
+                  Order{" "}
+                  <span className="font-mono font-semibold text-zinc-900">
+                    {confirmedOrder.order_id}
+                  </span>{" "}
+                  has been recorded and will auto-confirm in 12 hours. You can cancel
+                  this order anytime during the 12-hour window from{" "}
+                  <span className="font-semibold text-zinc-900">My Orders</span>.
+                </>
+              )}
             </p>
           </div>
 
           <div className="border-t border-b border-zinc-200 py-4 space-y-1.5 text-sm">
-            <p className="font-semibold text-zinc-900">Delivery Destination</p>
+            <p className="font-semibold text-zinc-900">{t.deliveryAddress}</p>
             <p className="text-zinc-600 break-words">
               {confirmedOrder.delivery_address.exactAddress},{" "}
               {confirmedOrder.delivery_address.upazila},{" "}
@@ -201,40 +235,40 @@ export default function CheckoutPage({
               {confirmedOrder.delivery_address.division}
             </p>
             <p className="text-xs text-zinc-500 pt-1">
-              Payment:{" "}
+              {t.paymentMethod}:{" "}
               <span className="font-semibold text-zinc-800">
                 {confirmedOrder.payment_method === "COD"
-                  ? "Cash on Delivery"
+                  ? t.cashOnDelivery
                   : confirmedOrder.payment_method === "ADVANCE_BKASH"
-                  ? `Advance Payment via bKash (TrxID: ${confirmedOrder.advance_trx_id})`
-                  : `Advance Payment via Nagad (TrxID: ${confirmedOrder.advance_trx_id})`}
+                  ? `${t.advanceBkash} (TrxID: ${confirmedOrder.advance_trx_id})`
+                  : `${t.advanceNagad} (TrxID: ${confirmedOrder.advance_trx_id})`}
               </span>
             </p>
           </div>
 
           <div className="space-y-2 text-sm">
             <div className="flex justify-between text-zinc-600">
-              <span>Items Subtotal</span>
+              <span>{t.subtotal}</span>
               <span className="tabular-nums font-medium text-zinc-900">
                 {formatTaka(confirmedOrder.subtotal)}
               </span>
             </div>
             <div className="flex justify-between text-zinc-600">
-              <span>Delivery Charge</span>
+              <span>{t.deliveryCharge}</span>
               <span className="tabular-nums font-medium text-zinc-900">
                 {formatTaka(confirmedOrder.delivery_charge)}
               </span>
             </div>
             {confirmedOrder.advance_discount > 0 && (
               <div className="flex justify-between text-emerald-700 font-medium">
-                <span>Advance Payment Discount</span>
+                <span>{t.advanceDiscount}</span>
                 <span className="tabular-nums">
                   -{formatTaka(confirmedOrder.advance_discount)}
                 </span>
               </div>
             )}
             <div className="flex justify-between text-base font-extrabold text-zinc-950 pt-2 border-t border-zinc-200">
-              <span>Total Amount</span>
+              <span>{t.grandTotal}</span>
               <span className="tabular-nums text-[#F85606]">
                 {formatTaka(confirmedOrder.grand_total)}
               </span>
@@ -247,14 +281,14 @@ export default function CheckoutPage({
               onClick={onOpenAccountOrders}
               className="h-11 rounded-lg border border-zinc-300 hover:border-zinc-900 text-zinc-900 font-semibold text-sm transition-colors"
             >
-              View Order History
+              {t.viewAllOrders}
             </button>
             <button
               type="button"
               onClick={onBackHome}
               className="h-11 rounded-lg bg-[#F85606] hover:bg-[#e04a02] text-white font-semibold text-sm transition-colors"
             >
-              Continue Shopping
+              {t.continueShopping}
             </button>
           </div>
         </div>
@@ -263,18 +297,18 @@ export default function CheckoutPage({
   }
 
   return (
-    <main className="w-full max-w-6xl mx-auto px-3 sm:px-5 py-5 sm:py-7 overflow-x-hidden">
+    <main className="w-full max-w-6xl mx-auto px-3 sm:px-5 pt-5 sm:pt-7 pb-20 sm:pb-14 overflow-x-clip">
       <button
         type="button"
         onClick={onBackHome}
         className="inline-flex items-center gap-1.5 text-sm font-semibold text-zinc-600 hover:text-[#F85606] mb-4"
       >
         <ArrowLeft className="w-4 h-4" />
-        Continue Shopping
+        {t.continueShopping}
       </button>
 
       <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-zinc-950 mb-5">
-        Checkout
+        {t.checkout}
       </h1>
 
       <form
@@ -291,12 +325,12 @@ export default function CheckoutPage({
           )}
 
           {/* 1. Saved Delivery Address (1-Click Ready) */}
-          <section className="bg-white rounded-xl border border-zinc-200/80 p-4 sm:p-5 space-y-4">
+          <section className="bg-white rounded-xl border border-zinc-200/80 p-4 sm:p-5 space-y-4 overflow-visible">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2">
                 <MapPin className="w-4 h-4 text-[#F85606]" />
                 <h2 className="text-base font-bold text-zinc-950">
-                  Delivery Address
+                  {t.deliveryAddress}
                 </h2>
               </div>
               <button
@@ -305,7 +339,7 @@ export default function CheckoutPage({
                 className="inline-flex items-center gap-1 text-xs font-semibold text-[#F85606] hover:underline"
               >
                 <Edit3 className="w-3.5 h-3.5" />
-                <span>{editingAddress ? "Done Editing" : "Change Address"}</span>
+                <span>{editingAddress ? t.doneEditing : t.changeAddress}</span>
               </button>
             </div>
 
@@ -359,7 +393,9 @@ export default function CheckoutPage({
 
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-zinc-700 block">
-                    Exact Delivery Address (House, Road, Area / Landmark)
+                    {language === "bn"
+                      ? "সম্পূর্ণ ডেলিভারি ঠিকানা (বাসা, রোড, এলাকা)"
+                      : "Exact Delivery Address (House, Road, Area / Landmark)"}
                   </label>
                   <textarea
                     rows={2}
@@ -381,7 +417,11 @@ export default function CheckoutPage({
                     onChange={(e) => setSaveAsDefault(e.target.checked)}
                     className="w-4 h-4 rounded border-zinc-300 accent-[#F85606]"
                   />
-                  <span>Save as default address for future 1-click orders</span>
+                  <span>
+                    {language === "bn"
+                      ? "ভবিষ্যতের অর্ডারের জন্য ডিফল্ট ঠিকানা হিসেবে সংরক্ষণ করুন"
+                      : "Save as default address for future 1-click orders"}
+                  </span>
                 </label>
               </div>
             )}
@@ -389,7 +429,9 @@ export default function CheckoutPage({
 
           {/* 2. Payment Method & Advance Payment Discount */}
           <section className="bg-white rounded-xl border border-zinc-200/80 p-4 sm:p-5 space-y-3.5">
-            <h2 className="text-base font-bold text-zinc-950">Payment Method</h2>
+            <h2 className="text-base font-bold text-zinc-950">
+              {t.paymentMethod}
+            </h2>
 
             <div className="space-y-2.5">
               <label
@@ -408,10 +450,12 @@ export default function CheckoutPage({
                 />
                 <div>
                   <p className="text-sm font-bold text-zinc-950">
-                    Cash on Delivery (COD)
+                    {t.cashOnDelivery}
                   </p>
                   <p className="text-xs text-zinc-500 mt-0.5">
-                    Pay in cash when the rider delivers to your doorstep.
+                    {language === "bn"
+                      ? "পণ্য হাতে পেয়ে ডেলিভারি ম্যানের কাছে নগদ পরিশোধ করুন।"
+                      : "Pay in cash when the rider delivers to your doorstep."}
                   </p>
                 </div>
               </label>
@@ -433,7 +477,7 @@ export default function CheckoutPage({
                 <div className="flex-1">
                   <div className="flex items-center justify-between gap-2">
                     <p className="text-sm font-bold text-zinc-950">
-                      Advance Payment via bKash
+                      {t.advanceBkash}
                     </p>
                     <span className="text-xs font-bold text-emerald-700 tabular-nums">
                       -৳{STORE_CONFIG.advancePaymentDiscount} Off
@@ -444,7 +488,7 @@ export default function CheckoutPage({
                     <span className="font-mono font-semibold text-zinc-800">
                       {STORE_CONFIG.bkashMerchant}
                     </span>{" "}
-                    · Instant ৳30 discount applied.
+                    · {t.advancePaymentSub}
                   </p>
                 </div>
               </label>
@@ -466,7 +510,7 @@ export default function CheckoutPage({
                 <div className="flex-1">
                   <div className="flex items-center justify-between gap-2">
                     <p className="text-sm font-bold text-zinc-950">
-                      Advance Payment via Nagad
+                      {t.advanceNagad}
                     </p>
                     <span className="text-xs font-bold text-emerald-700 tabular-nums">
                       -৳{STORE_CONFIG.advancePaymentDiscount} Off
@@ -477,7 +521,7 @@ export default function CheckoutPage({
                     <span className="font-mono font-semibold text-zinc-800">
                       {STORE_CONFIG.nagadMerchant}
                     </span>{" "}
-                    · Instant ৳30 discount applied.
+                    · {t.advancePaymentSub}
                   </p>
                 </div>
               </label>
@@ -487,7 +531,9 @@ export default function CheckoutPage({
               <div className="p-3.5 rounded-lg bg-[#fafafa] border border-zinc-200 grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1 min-w-0">
                   <label className="text-xs font-semibold text-zinc-800 block">
-                    Sender Mobile Number *
+                    {language === "bn"
+                      ? "সেন্ডার মোবাইল নম্বর *"
+                      : "Sender Mobile Number *"}
                   </label>
                   <input
                     type="tel"
@@ -523,21 +569,34 @@ export default function CheckoutPage({
 
         {/* Right Column: Order Summary */}
         <aside className="lg:col-span-5 min-w-0 bg-white rounded-xl border border-zinc-200/80 p-4 sm:p-5 space-y-4 lg:sticky lg:top-20">
-          <h2 className="text-base font-bold text-zinc-950">Order Summary</h2>
+          <h2 className="text-base font-bold text-zinc-950">{t.orderSummary}</h2>
 
           <ul className="divide-y divide-zinc-100 max-h-72 overflow-y-auto">
             {items.map((item) => (
               <li key={item.key} className="py-2.5 flex items-center gap-3">
-                <div className="w-13 h-11 rounded-md overflow-hidden bg-zinc-100 border border-zinc-200/60 shrink-0">
-                  <ProductVisual src={item.image} alt={item.name} />
-                </div>
+                <button
+                  type="button"
+                  onClick={() => onOpenProductById(item.product_id)}
+                  aria-label={item.name}
+                  className="w-13 h-11 rounded-md overflow-hidden bg-zinc-100 border border-zinc-200/60 hover:border-[#F85606] shrink-0 group cursor-pointer transition-colors"
+                >
+                  <ProductVisual
+                    src={item.image}
+                    alt={item.name}
+                    className="group-hover:scale-105 transition-transform duration-150"
+                  />
+                </button>
                 <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium text-zinc-900 truncate">
+                  <button
+                    type="button"
+                    onClick={() => onOpenProductById(item.product_id)}
+                    className="text-left text-sm font-medium text-zinc-900 hover:text-[#F85606] truncate block w-full cursor-pointer transition-colors"
+                  >
                     {item.name}
-                  </p>
+                  </button>
                   <p className="text-xs text-zinc-500">
-                    {item.variant_label ? `${item.variant_label} · ` : ""}Qty{" "}
-                    {item.quantity}
+                    {item.variant_label ? `${item.variant_label} · ` : ""}
+                    {t.quantity} {item.quantity}
                   </p>
                 </div>
                 <p className="text-sm font-bold text-zinc-950 tabular-nums shrink-0">
@@ -549,14 +608,14 @@ export default function CheckoutPage({
 
           <div className="space-y-1.5 text-sm pt-3 border-t border-zinc-200">
             <div className="flex justify-between text-zinc-600">
-              <span>Subtotal</span>
+              <span>{t.subtotal}</span>
               <span className="font-semibold text-zinc-900 tabular-nums">
                 {formatTaka(subtotal)}
               </span>
             </div>
             <div className="flex justify-between text-zinc-600">
               <span>
-                Delivery (
+                {t.deliveryCharge} (
                 {isInsideDhaka(address.district)
                   ? "Inside Dhaka"
                   : address.district}
@@ -568,12 +627,14 @@ export default function CheckoutPage({
             </div>
             {advanceDiscount > 0 && (
               <div className="flex justify-between text-emerald-700 font-medium">
-                <span>Advance Payment Discount</span>
-                <span className="tabular-nums">-{formatTaka(advanceDiscount)}</span>
+                <span>{t.advanceDiscount}</span>
+                <span className="tabular-nums">
+                  -{formatTaka(advanceDiscount)}
+                </span>
               </div>
             )}
             <div className="flex justify-between text-lg font-extrabold text-zinc-950 pt-2.5 border-t border-zinc-200">
-              <span>Grand Total</span>
+              <span>{t.grandTotal}</span>
               <span className="tabular-nums text-[#F85606]">
                 {formatTaka(grandTotal)}
               </span>
@@ -585,7 +646,7 @@ export default function CheckoutPage({
             disabled={items.length === 0}
             className="w-full h-12 rounded-lg bg-[#F85606] hover:bg-[#e04a02] text-white font-semibold text-sm transition-colors disabled:opacity-40"
           >
-            Place Order · {formatTaka(grandTotal)}
+            {t.placeOrder} · {formatTaka(grandTotal)}
           </button>
         </aside>
       </form>
