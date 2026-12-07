@@ -214,6 +214,7 @@ export default function App() {
   const [activeStore, setActiveStore] = useState<StoreInfo>(
     DEFAULT_STORE_SETTINGS
   );
+  const [isLoadingStore, setIsLoadingStore] = useState(true);
   const [products, setProducts] = useState<Product[]>([]);
   const [banners, setBanners] = useState<StoreBanner[]>([]);
   const [isLoadingProducts, setIsLoadingProducts] = useState(true);
@@ -249,7 +250,32 @@ export default function App() {
     readStorage<string[]>(STORAGE_KEYS.wishlist, [])
   );
 
+  // Dynamically apply the loaded store's theme_color / primary_color across the entire storefront
+  useEffect(() => {
+    const root = document.documentElement;
+    const themeColor = activeStore.primaryColor || "#F85606";
+    root.style.setProperty("--store-primary", themeColor);
+    root.style.setProperty(
+      "--store-primary-hover",
+      `color-mix(in srgb, ${themeColor} 86%, black)`
+    );
+
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute("content", themeColor);
+    }
+
+    if (activeStore.name) {
+      document.title = activeStore.name;
+      const ogTitle = document.querySelector('meta[property="og:title"]');
+      if (ogTitle) {
+        ogTitle.setAttribute("content", activeStore.name);
+      }
+    }
+  }, [activeStore.primaryColor, activeStore.name]);
+
   const loadLiveCatalog = useCallback(async () => {
+    setIsLoadingStore(true);
     setIsLoadingProducts(true);
     try {
       const params = new URLSearchParams(window.location.search);
@@ -265,25 +291,49 @@ export default function App() {
 
       if (!resolvedStore || !resolvedStore.id) {
         setActiveStore(DEFAULT_STORE_SETTINGS);
-        document.title = DEFAULT_STORE_SETTINGS.name;
         setProducts([]);
         setBanners([]);
         return;
       }
 
       setActiveStore(resolvedStore);
-      document.title = resolvedStore.name;
 
-      const [liveProducts, liveBanners] = await Promise.all([
+      const [liveProducts, tableBanners] = await Promise.all([
         fetchProductsFromSupabase(resolvedStore.id),
         fetchBannersFromSupabase(resolvedStore.id),
       ]);
+
+      // Merge banners from `banners` table with store-level `banner_url` / `banners` field
+      const mergedBanners: StoreBanner[] = [...tableBanners];
+      if (
+        Array.isArray(resolvedStore.storeBanners) &&
+        resolvedStore.storeBanners.length > 0
+      ) {
+        for (const sb of resolvedStore.storeBanners) {
+          if (!mergedBanners.some((b) => b.image === sb.image && b.title === sb.title)) {
+            mergedBanners.push(sb);
+          }
+        }
+      }
+      if (
+        resolvedStore.bannerUrl &&
+        !mergedBanners.some((b) => b.image === resolvedStore.bannerUrl)
+      ) {
+        mergedBanners.unshift({
+          id: `store-hero-${resolvedStore.id}`,
+          title: resolvedStore.bannerTitle || resolvedStore.name,
+          subtitle: resolvedStore.bannerSubtitle || resolvedStore.tagline || undefined,
+          image: resolvedStore.bannerUrl,
+        });
+      }
+
       setProducts(liveProducts);
-      setBanners(liveBanners);
+      setBanners(mergedBanners);
     } catch {
       setProducts([]);
       setBanners([]);
     } finally {
+      setIsLoadingStore(false);
       setIsLoadingProducts(false);
     }
   }, []);
@@ -1223,6 +1273,7 @@ export default function App() {
     >
       <Header
         store={activeStore}
+        isLoadingStore={isLoadingStore}
         products={products}
         searchQuery={searchQuery}
         searchHistory={searchHistory}
@@ -1446,17 +1497,24 @@ export default function App() {
               {activeStore.logoUrl && (
                 <img
                   src={activeStore.logoUrl}
-                  alt={activeStore.name}
-                  className="h-7 w-auto max-w-[36px] object-contain rounded shrink-0"
+                  alt={activeStore.name || "Store logo"}
+                  className="h-7 w-auto max-w-[38px] object-contain rounded shrink-0"
                 />
               )}
-              <p className="font-display text-lg font-extrabold text-[#F85606]">
-                {activeStore.name}
-              </p>
+              {activeStore.name && (
+                <p className="font-display text-lg font-extrabold text-brand">
+                  {activeStore.name}
+                </p>
+              )}
             </div>
             {activeStore.tagline && (
               <p className="text-zinc-500 text-xs leading-relaxed max-w-xs">
                 {activeStore.tagline}
+              </p>
+            )}
+            {activeStore.address && (
+              <p className="text-zinc-500 text-xs leading-relaxed max-w-xs">
+                {activeStore.address}
               </p>
             )}
           </div>
@@ -1471,7 +1529,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => handleSelectCategory(cat.id)}
-                    className="hover:text-[#F85606] transition-colors"
+                    className="hover:text-brand transition-colors"
                   >
                     {getCategoryLabel(cat.id, language)}
                   </button>
@@ -1490,7 +1548,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => handleSelectCategory(cat.id)}
-                    className="hover:text-[#F85606] transition-colors"
+                    className="hover:text-brand transition-colors"
                   >
                     {getCategoryLabel(cat.id, language)}
                   </button>
@@ -1520,7 +1578,7 @@ export default function App() {
           </div>
         </div>
         <div className="border-t border-zinc-100 py-3.5 px-4 sm:px-5 text-center text-xs text-zinc-500">
-          © {new Date().getFullYear()} {activeStore.name}.{" "}
+          © {new Date().getFullYear()} {activeStore.name || activeStore.slug}.{" "}
           {t.allRightsReserved}
         </div>
       </footer>
@@ -1609,7 +1667,7 @@ export default function App() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed top-3 left-3 right-3 sm:left-auto sm:right-5 sm:w-[380px] z-[75] bg-white border border-orange-200 rounded-xl shadow-2xl p-3 flex items-start gap-2.5 transition-all"
+          className="fixed top-3 left-3 right-3 sm:left-auto sm:right-5 sm:w-[380px] z-[75] bg-white border border-brand/30 rounded-xl shadow-2xl p-3 flex items-start gap-2.5 transition-all"
         >
           <button
             type="button"
@@ -1625,7 +1683,7 @@ export default function App() {
             }}
             className="flex-1 min-w-0 flex items-start gap-2.5 text-left"
           >
-            <span className="w-9 h-9 rounded-lg bg-orange-50 text-[#F85606] flex items-center justify-center shrink-0 mt-0.5">
+            <span className="w-9 h-9 rounded-lg bg-brand/10 text-brand flex items-center justify-center shrink-0 mt-0.5">
               {activeTopBanner.prefKey === "pendingReminders" ? (
                 <Clock className="w-4 h-4" />
               ) : activeTopBanner.prefKey === "smsAlerts" ? (
@@ -1666,7 +1724,7 @@ export default function App() {
           aria-live="polite"
           className="fixed bottom-20 left-3 right-3 sm:left-auto sm:right-5 z-50 bg-zinc-950 text-white px-4 py-3 rounded-lg shadow-xl flex items-center gap-2.5 text-sm font-medium max-w-md sm:w-auto"
         >
-          <CheckCircle2 className="w-4 h-4 text-[#F85606] shrink-0" />
+          <CheckCircle2 className="w-4 h-4 text-brand shrink-0" />
           <span className="truncate">{toastMessage}</span>
         </div>
       )}

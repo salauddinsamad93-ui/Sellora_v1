@@ -150,7 +150,7 @@ function RecentlyViewedCard({
         if (consumeLongPress()) return;
         onOpenProduct(product);
       }}
-      className="w-[132px] sm:w-[156px] shrink-0 rounded-lg border border-zinc-200/80 hover:border-[#F85606] bg-white overflow-hidden flex flex-col text-left transition-colors group select-none cursor-pointer"
+      className="w-[132px] sm:w-[156px] shrink-0 rounded-lg border border-zinc-200/80 hover:border-brand bg-white overflow-hidden flex flex-col text-left transition-colors group select-none cursor-pointer"
     >
       <div className="relative aspect-square w-full bg-zinc-100 overflow-hidden">
         <ProductVisual
@@ -170,11 +170,11 @@ function RecentlyViewedCard({
       </div>
 
       <div className="p-2 space-y-1">
-        <p className="text-xs font-medium text-zinc-900 group-hover:text-[#F85606] transition-colors line-clamp-2 leading-snug min-h-[2rem]">
+        <p className="text-xs font-medium text-zinc-900 group-hover:text-brand transition-colors line-clamp-2 leading-snug min-h-[2rem]">
           {product.name}
         </p>
         <div className="flex items-baseline gap-1.5">
-          <span className="text-sm font-extrabold text-[#F85606] tabular-nums">
+          <span className="text-sm font-extrabold text-brand tabular-nums">
             {formatTaka(product.selling_price)}
           </span>
           {product.compare_at_price > product.selling_price && (
@@ -251,7 +251,7 @@ function OrderHistoryCard({
         selectMode && isDeletable ? "cursor-pointer select-none" : ""
       } ${
         selected && isDeletable
-          ? "border-[#F85606] ring-2 ring-[#F85606]/80"
+          ? "border-brand ring-2 ring-brand/80"
           : "border-zinc-200/80"
       }`}
     >
@@ -269,7 +269,7 @@ function OrderHistoryCard({
           aria-hidden="true"
           className={`absolute top-3 right-3 z-20 w-6 h-6 rounded-full flex items-center justify-center transition-colors shadow-sm ${
             selected
-              ? "bg-[#F85606] border-2 border-[#F85606] text-white"
+              ? "bg-brand border-2 border-brand text-white"
               : "bg-white border-2 border-zinc-300 text-transparent"
           }`}
         >
@@ -393,16 +393,16 @@ function OrderHistoryCard({
                     {idx > 0 && (
                       <div
                         className={`absolute top-2.5 right-1/2 w-full h-0.5 -z-0 ${
-                          idx <= activeStepIdx ? "bg-[#F85606]" : "bg-zinc-200"
+                          idx <= activeStepIdx ? "bg-brand" : "bg-zinc-200"
                         }`}
                       />
                     )}
                     <div
                       className={`relative z-10 w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold transition-colors ${
                         completed
-                          ? "bg-[#F85606] text-white"
+                          ? "bg-brand text-white"
                           : "bg-zinc-200 text-zinc-500"
-                      } ${isCurrent ? "ring-2 ring-orange-200" : ""}`}
+                      } ${isCurrent ? "ring-2 ring-brand/25" : ""}`}
                     >
                       {idx + 1}
                     </div>
@@ -462,7 +462,7 @@ function OrderHistoryCard({
                 aria-label={item.name}
                 className={`w-16 h-14 rounded-lg overflow-hidden bg-zinc-100 border border-zinc-200/70 shrink-0 group transition-all ${
                   canNavigate
-                    ? "cursor-pointer hover:border-[#F85606] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F85606]"
+                    ? "cursor-pointer hover:border-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                     : "cursor-default"
                 }`}
               >
@@ -484,7 +484,7 @@ function OrderHistoryCard({
                   onClick={handleOpenItem}
                   className={`text-left text-sm font-semibold text-zinc-900 line-clamp-2 leading-snug transition-colors ${
                     canNavigate
-                      ? "cursor-pointer hover:text-[#F85606] active:text-[#e04a02]"
+                      ? "cursor-pointer hover:text-brand active:text-brand-hover"
                       : "cursor-default"
                   }`}
                 >
@@ -538,7 +538,7 @@ function OrderHistoryCard({
                 : "Standard doorstep delivery"}
             </span>
           )}
-          <span className="text-sm sm:text-base font-extrabold text-[#F85606] tabular-nums">
+          <span className="text-sm sm:text-base font-extrabold text-brand tabular-nums">
             {t.grandTotal}: {formatTaka(order.grand_total)}
           </span>
         </div>
@@ -843,7 +843,7 @@ export default function AccountPage({
                   <button
                     type="button"
                     onClick={() => setOrderSelectMode(true)}
-                    className="h-9 px-3 rounded-lg border border-zinc-200 hover:border-[#F85606] hover:text-[#F85606] bg-white text-xs sm:text-sm font-semibold text-zinc-800 transition-colors whitespace-nowrap"
+                    className="h-9 px-3 rounded-lg border border-zinc-200 hover:border-brand hover:text-brand bg-white text-xs sm:text-sm font-semibold text-zinc-800 transition-colors whitespace-nowrap"
                   >
                     {t.select}
                   </button>
@@ -875,7 +875,7 @@ export default function AccountPage({
                 }}
                 className={`px-3 py-1.5 rounded-lg text-xs font-semibold border whitespace-nowrap shrink-0 transition-colors tabular-nums ${
                   active
-                    ? "border-[#F85606] bg-[#F85606] text-white"
+                    ? "border-brand bg-brand text-white"
                     : "border-zinc-200 bg-white text-zinc-700 hover:border-zinc-400"
                 }`}
               >
@@ -911,7 +911,7 @@ export default function AccountPage({
               <button
                 type="button"
                 onClick={onBackHome}
-                className="px-5 py-2 rounded-lg bg-[#F85606] hover:bg-[#e04a02] text-white text-xs sm:text-sm font-semibold transition-colors"
+                className="px-5 py-2 rounded-lg bg-brand hover:bg-brand-hover text-white text-xs sm:text-sm font-semibold transition-colors"
               >
                 {t.startShopping}
               </button>
@@ -1031,7 +1031,7 @@ export default function AccountPage({
                 <button
                   type="button"
                   onClick={handleConfirmDeleteOrders}
-                  className="h-11 rounded-xl bg-[#F85606] hover:bg-[#e04a02] text-white text-sm font-semibold transition-colors shadow-xs"
+                  className="h-11 rounded-xl bg-brand hover:bg-brand-hover text-white text-sm font-semibold transition-colors shadow-xs"
                 >
                   {t.confirm}
                 </button>
@@ -1056,7 +1056,7 @@ export default function AccountPage({
       />
 
       {/* 1. Top Profile Header Card with Clickable Avatar Upload, Name, Wishlist & Settings Gear */}
-      <section className="bg-gradient-to-br from-[#F85606] via-[#eb4f03] to-[#d94400] text-white rounded-2xl p-4 sm:p-5 shadow-sm space-y-4">
+      <section className="bg-gradient-to-br from-brand via-[#eb4f03] to-[#d94400] text-white rounded-2xl p-4 sm:p-5 shadow-sm space-y-4">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3.5 min-w-0">
             {/* Clickable Profile Avatar with Camera Edit Badge */}
@@ -1080,7 +1080,7 @@ export default function AccountPage({
                   <User className="w-6 h-6" />
                 )}
               </div>
-              <span className="absolute -bottom-0.5 -right-0.5 w-6 h-6 rounded-full bg-white text-[#F85606] border border-orange-200 shadow-sm flex items-center justify-center group-hover:scale-105 transition-transform">
+              <span className="absolute -bottom-0.5 -right-0.5 w-6 h-6 rounded-full bg-white text-brand border border-brand/25 shadow-sm flex items-center justify-center group-hover:scale-105 transition-transform">
                 <Camera className="w-3.5 h-3.5" />
               </span>
             </button>
@@ -1091,7 +1091,7 @@ export default function AccountPage({
                   <h1 className="text-base sm:text-xl font-extrabold text-white truncate">
                     {currentUser.fullName}
                   </h1>
-                  <p className="text-xs text-orange-100 mt-0.5">
+                  <p className="text-xs text-white/85 mt-0.5">
                     {t.verifiedCustomer}
                   </p>
                 </>
@@ -1103,7 +1103,7 @@ export default function AccountPage({
                   <button
                     type="button"
                     onClick={() => onOpenAuth("login")}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white text-[#F85606] hover:bg-orange-50 text-xs font-bold transition-colors"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white text-brand hover:bg-brand/10 text-xs font-bold transition-colors"
                   >
                     <LogIn className="w-3.5 h-3.5" />
                     <span>{t.signInRegister}</span>
@@ -1154,7 +1154,7 @@ export default function AccountPage({
           <button
             type="button"
             onClick={() => setOrdersViewFilter("all")}
-            className="inline-flex items-center gap-0.5 text-xs font-semibold text-[#F85606] hover:underline whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-0.5 text-xs font-semibold text-brand hover:underline whitespace-nowrap shrink-0"
           >
             <span>{t.viewAllOrders}</span>
             <ChevronRight className="w-4 h-4" />
@@ -1169,17 +1169,17 @@ export default function AccountPage({
                 key={shortcut.id}
                 type="button"
                 onClick={() => setOrdersViewFilter(shortcut.id)}
-                className="flex flex-col items-center text-center gap-1.5 py-2 px-1 rounded-xl hover:bg-orange-50/60 transition-colors min-w-0 group"
+                className="flex flex-col items-center text-center gap-1.5 py-2 px-1 rounded-xl hover:bg-brand/10 transition-colors min-w-0 group"
               >
-                <span className="relative w-10 h-10 rounded-full bg-[#f5f5f5] group-hover:bg-orange-100/70 text-zinc-800 group-hover:text-[#F85606] flex items-center justify-center transition-colors">
+                <span className="relative w-10 h-10 rounded-full bg-[#f5f5f5] group-hover:bg-brand/10 text-zinc-800 group-hover:text-brand flex items-center justify-center transition-colors">
                   <Icon className="w-4 h-4 sm:w-5 sm:h-5" />
                   {shortcut.count > 0 && (
-                    <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#F85606] text-white text-[10px] font-bold flex items-center justify-center tabular-nums ring-2 ring-white">
+                    <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-brand text-white text-[10px] font-bold flex items-center justify-center tabular-nums ring-2 ring-white">
                       {shortcut.count}
                     </span>
                   )}
                 </span>
-                <span className="text-[10px] sm:text-xs font-medium text-zinc-700 group-hover:text-[#F85606] leading-tight break-words w-full">
+                <span className="text-[10px] sm:text-xs font-medium text-zinc-700 group-hover:text-brand leading-tight break-words w-full">
                   {shortcut.label}
                 </span>
               </button>
@@ -1223,7 +1223,7 @@ export default function AccountPage({
             <button
               type="button"
               onClick={onOpenRecentlyViewed}
-              className="inline-flex items-center gap-0.5 text-xs font-semibold text-[#F85606] hover:underline whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-0.5 text-xs font-semibold text-brand hover:underline whitespace-nowrap shrink-0"
             >
               <span>{t.viewAll}</span>
               <ChevronRight className="w-4 h-4" />
@@ -1237,7 +1237,7 @@ export default function AccountPage({
             <button
               type="button"
               onClick={onBackHome}
-              className="text-xs font-semibold text-[#F85606] hover:underline"
+              className="text-xs font-semibold text-brand hover:underline"
             >
               {t.startShopping}
             </button>
@@ -1316,7 +1316,7 @@ export default function AccountPage({
                       setWishlistOpen(false);
                       onBackHome();
                     }}
-                    className="px-4 py-2 rounded-lg bg-[#F85606] hover:bg-[#e04a02] text-white text-xs font-semibold transition-colors"
+                    className="px-4 py-2 rounded-lg bg-brand hover:bg-brand-hover text-white text-xs font-semibold transition-colors"
                   >
                     {t.startShopping}
                   </button>
@@ -1325,7 +1325,7 @@ export default function AccountPage({
                 wishlistProducts.map((item) => (
                   <div
                     key={item.id}
-                    className="w-full p-2.5 rounded-xl border border-zinc-200 hover:border-[#F85606] flex items-center gap-2.5 transition-colors bg-white"
+                    className="w-full p-2.5 rounded-xl border border-zinc-200 hover:border-brand flex items-center gap-2.5 transition-colors bg-white"
                   >
                     <button
                       type="button"
@@ -1343,11 +1343,11 @@ export default function AccountPage({
                         />
                       </div>
                       <div className="flex-1 min-w-0">
-                        <p className="text-xs sm:text-sm font-semibold text-zinc-900 group-hover:text-[#F85606] transition-colors truncate">
+                        <p className="text-xs sm:text-sm font-semibold text-zinc-900 group-hover:text-brand transition-colors truncate">
                           {item.name}
                         </p>
                         <div className="flex items-center gap-2 mt-0.5">
-                          <span className="text-sm font-extrabold text-[#F85606] tabular-nums">
+                          <span className="text-sm font-extrabold text-brand tabular-nums">
                             {formatTaka(item.selling_price)}
                           </span>
                           {item.stock === 0 && (

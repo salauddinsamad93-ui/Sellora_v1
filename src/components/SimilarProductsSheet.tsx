@@ -66,7 +66,7 @@ export default function SimilarProductsSheet({
         {/* Sheet Header */}
         <div className="px-4 sm:px-5 py-3 border-b border-zinc-200 flex items-center justify-between gap-3 shrink-0 bg-white">
           <div className="flex items-center gap-2.5 min-w-0">
-            <span className="w-8 h-8 rounded-lg bg-orange-50 text-[#F85606] flex items-center justify-center shrink-0">
+            <span className="w-8 h-8 rounded-lg bg-brand/10 text-brand flex items-center justify-center shrink-0">
               <Sparkles className="w-4 h-4" />
             </span>
             <div className="min-w-0">
@@ -96,9 +96,9 @@ export default function SimilarProductsSheet({
             onClose();
             onOpenProduct(sourceProduct);
           }}
-          className="w-full px-4 sm:px-5 py-2.5 bg-[#fafafa] hover:bg-orange-50/40 border-b border-zinc-100 flex items-center gap-3 shrink-0 text-left group cursor-pointer transition-colors"
+          className="w-full px-4 sm:px-5 py-2.5 bg-[#fafafa] hover:bg-brand/10 border-b border-zinc-100 flex items-center gap-3 shrink-0 text-left group cursor-pointer transition-colors"
         >
-          <div className="w-12 h-10 rounded-md overflow-hidden bg-zinc-100 border border-zinc-200 group-hover:border-[#F85606] shrink-0 transition-colors">
+          <div className="w-12 h-10 rounded-md overflow-hidden bg-zinc-100 border border-zinc-200 group-hover:border-brand shrink-0 transition-colors">
             <ProductVisual
               src={sourceProduct.images[0]}
               alt={sourceProduct.name}
@@ -106,10 +106,10 @@ export default function SimilarProductsSheet({
             />
           </div>
           <div className="min-w-0 flex-1">
-            <p className="text-xs font-semibold text-zinc-900 group-hover:text-[#F85606] truncate transition-colors">
+            <p className="text-xs font-semibold text-zinc-900 group-hover:text-brand truncate transition-colors">
               {sourceProduct.name}
             </p>
-            <p className="text-xs font-extrabold text-[#F85606] tabular-nums">
+            <p className="text-xs font-extrabold text-brand tabular-nums">
               {formatTaka(sourceProduct.selling_price)}
             </p>
           </div>
@@ -136,7 +136,7 @@ export default function SimilarProductsSheet({
               return (
                 <article
                   key={`sim-${product.id}`}
-                  className="bg-white rounded-lg border border-zinc-200/80 hover:border-[#F85606] overflow-hidden flex flex-col transition-colors"
+                  className="bg-white rounded-lg border border-zinc-200/80 hover:border-brand overflow-hidden flex flex-col transition-colors"
                 >
                   <button
                     type="button"
@@ -157,7 +157,7 @@ export default function SimilarProductsSheet({
                           {t.outOfStock}
                         </span>
                       ) : discountPct > 0 ? (
-                        <span className="absolute top-1.5 left-1.5 bg-[#F85606] text-white text-[10px] font-bold px-1.5 py-0.5 rounded tabular-nums">
+                        <span className="absolute top-1.5 left-1.5 bg-brand text-white text-[10px] font-bold px-1.5 py-0.5 rounded tabular-nums">
                           -{discountPct}%
                         </span>
                       ) : null}
@@ -168,13 +168,13 @@ export default function SimilarProductsSheet({
                         <p className="text-[10px] font-medium text-zinc-500 truncate">
                           {language === "bn" ? reasonBn : reasonEn}
                         </p>
-                        <p className="text-xs font-medium text-zinc-900 group-hover:text-[#F85606] line-clamp-2 leading-snug transition-colors">
+                        <p className="text-xs font-medium text-zinc-900 group-hover:text-brand line-clamp-2 leading-snug transition-colors">
                           {product.name}
                         </p>
                       </div>
 
                       <div>
-                        <p className="text-sm font-extrabold text-[#F85606] tabular-nums">
+                        <p className="text-sm font-extrabold text-brand tabular-nums">
                           {formatTaka(product.selling_price)}
                         </p>
                         <div className="flex items-center gap-1 text-[10px] text-zinc-500 mt-0.5">
@@ -218,7 +218,7 @@ export default function SimilarProductsSheet({
                       <button
                         type="button"
                         onClick={() => onQuickAdd(product)}
-                        className="w-full h-8 rounded-md bg-[#f5f5f5] hover:bg-[#F85606] hover:text-white text-zinc-800 text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition-colors"
+                        className="w-full h-8 rounded-md bg-[#f5f5f5] hover:bg-brand hover:text-white text-zinc-800 text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition-colors"
                       >
                         <ShoppingCart className="w-3 h-3" />
                         <span>{t.addToCart}</span>

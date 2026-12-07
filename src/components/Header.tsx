@@ -6,6 +6,7 @@ import { AppLanguage, getTranslations } from "../utils/i18n";
 
 interface HeaderProps {
   store: StoreInfo;
+  isLoadingStore?: boolean;
   products: Product[];
   searchQuery: string;
   searchHistory: string[];
@@ -17,6 +18,7 @@ interface HeaderProps {
 
 export default function Header({
   store,
+  isLoadingStore = false,
   products,
   searchQuery,
   searchHistory,
@@ -57,7 +59,6 @@ export default function Header({
   const textSuggestions = useMemo(() => {
     if (!trimmed) return [];
     const generated = getSearchSuggestions(trimmed, products, searchHistory);
-    // Always ensure the exact user phrase is selectable if not already top item
     const lowerTyped = trimmed.toLowerCase();
     if (!generated.includes(lowerTyped)) {
       return [lowerTyped, ...generated].slice(0, 7);
@@ -78,6 +79,8 @@ export default function Header({
     executeSearch(inputVal);
   };
 
+  const displayName = store.name.trim() || store.slug.trim();
+
   return (
     <header className="sticky top-0 z-40 w-full max-w-full bg-white border-b border-zinc-200 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
       <div className="w-full max-w-7xl mx-auto px-3 sm:px-5 h-14 sm:h-[60px] flex items-center gap-2.5 sm:gap-5">
@@ -89,17 +92,26 @@ export default function Header({
             setShowDropdown(false);
             onGoHome();
           }}
-          className="inline-flex items-center gap-2 font-display text-base sm:text-xl font-extrabold tracking-tight text-[#F85606] whitespace-nowrap shrink-0 max-w-[160px] sm:max-w-[240px] hover:opacity-90 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F85606] rounded"
+          className="inline-flex items-center gap-2 font-display text-base sm:text-xl font-extrabold tracking-tight text-brand whitespace-nowrap shrink-0 max-w-[165px] sm:max-w-[240px] hover:opacity-90 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand rounded"
         >
-          {store.logoUrl && !logoFailed && (
-            <img
-              src={store.logoUrl}
-              alt={store.name}
-              onError={() => setLogoFailed(true)}
-              className="h-7 sm:h-8 w-auto max-w-[36px] sm:max-w-[44px] object-contain rounded shrink-0"
+          {isLoadingStore && !displayName && !store.logoUrl ? (
+            <span
+              aria-label="Loading store"
+              className="inline-block h-5 w-24 sm:w-32 rounded bg-zinc-200 animate-pulse"
             />
+          ) : (
+            <>
+              {store.logoUrl && !logoFailed && (
+                <img
+                  src={store.logoUrl}
+                  alt={displayName || "Store logo"}
+                  onError={() => setLogoFailed(true)}
+                  className="h-7 sm:h-8 w-auto max-w-[38px] sm:max-w-[46px] object-contain rounded shrink-0"
+                />
+              )}
+              {displayName && <span className="truncate">{displayName}</span>}
+            </>
           )}
-          <span className="truncate">{store.name}</span>
         </button>
 
         {/* Wide Smart Search Bar with Integrated Camera (Image Search) Icon */}
@@ -119,7 +131,7 @@ export default function Header({
               }}
               placeholder={t.searchPlaceholder}
               aria-label={t.searchBtn}
-              className={`w-full min-w-0 h-9 sm:h-10 pl-9 text-xs sm:text-sm bg-[#f5f5f5] hover:bg-zinc-200/70 focus:bg-white rounded-lg border border-zinc-200 focus:border-[#F85606] focus:ring-2 focus:ring-[#F85606]/15 outline-none transition-all text-zinc-900 placeholder:text-zinc-500 ${
+              className={`w-full min-w-0 h-9 sm:h-10 pl-9 text-xs sm:text-sm bg-[#f5f5f5] hover:bg-zinc-200/70 focus:bg-white rounded-lg border border-zinc-200 focus:border-brand focus:ring-2 focus:ring-brand/15 outline-none transition-all text-zinc-900 placeholder:text-zinc-500 ${
                 inputVal ? "pr-[118px] sm:pr-[132px]" : "pr-[92px] sm:pr-[106px]"
               }`}
             />
@@ -148,7 +160,7 @@ export default function Header({
                 }}
                 aria-label={t.imageSearchTitle}
                 title={t.imageSearchTitle}
-                className="w-7 h-7 sm:w-8 sm:h-8 rounded-md text-zinc-600 hover:text-[#F85606] hover:bg-orange-50 flex items-center justify-center transition-colors shrink-0"
+                className="w-7 h-7 sm:w-8 sm:h-8 rounded-md text-zinc-600 hover:text-brand hover:bg-brand/10 flex items-center justify-center transition-colors shrink-0"
               >
                 <Camera className="w-4 h-4" />
               </button>
@@ -156,7 +168,7 @@ export default function Header({
               <button
                 type="submit"
                 aria-label={t.searchBtn}
-                className="h-7 sm:h-8 px-2.5 sm:px-3.5 bg-[#F85606] hover:bg-[#e04a02] text-white text-[11px] sm:text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0"
+                className="h-7 sm:h-8 px-2.5 sm:px-3.5 bg-brand hover:bg-brand-hover text-white text-[11px] sm:text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0"
               >
                 {t.searchBtn}
               </button>
@@ -176,7 +188,7 @@ export default function Header({
                   const matchIdx = lower.indexOf(trimmed.toLowerCase());
                   return (
                     <li key={phrase} role="option" aria-selected={false}>
-                      <div className="flex items-center hover:bg-orange-50/60 transition-colors">
+                      <div className="flex items-center hover:bg-brand/5 transition-colors">
                         <button
                           type="button"
                           onClick={() => executeSearch(phrase)}
@@ -204,7 +216,7 @@ export default function Header({
                           type="button"
                           onClick={() => executeSearch(phrase)}
                           aria-label={`Search ${phrase}`}
-                          className="px-3 py-2.5 text-zinc-400 hover:text-[#F85606] transition-colors shrink-0"
+                          className="px-3 py-2.5 text-zinc-400 hover:text-brand transition-colors shrink-0"
                         >
                           <ArrowUpLeft className="w-4 h-4" />
                         </button>

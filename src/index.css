@@ -1,9 +1,19 @@
 @import "tailwindcss";
 
+:root {
+  --store-primary: #F85606;
+  --store-primary-hover: color-mix(in srgb, var(--store-primary) 86%, black);
+}
+
 @theme {
   --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
   --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@theme inline {
+  --color-brand: var(--store-primary);
+  --color-brand-hover: var(--store-primary-hover);
 }
 
 @layer base {

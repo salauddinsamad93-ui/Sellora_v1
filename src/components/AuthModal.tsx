@@ -205,8 +205,8 @@ export default function AuthModal({
 
         <div className="p-5 sm:p-6 pb-8 space-y-5">
           {checkoutRequiredNotice && (
-            <div className="p-3 rounded-lg bg-orange-50 border border-orange-200 flex items-start gap-2.5 text-xs sm:text-sm text-zinc-800">
-              <Lock className="w-4 h-4 text-[#F85606] shrink-0 mt-0.5" />
+            <div className="p-3 rounded-lg bg-brand/10 border border-brand/25 flex items-start gap-2.5 text-xs sm:text-sm text-zinc-800">
+              <Lock className="w-4 h-4 text-brand shrink-0 mt-0.5" />
               <span>
                 Please sign in or register to complete your order. Your cart items are saved.
               </span>
@@ -223,7 +223,7 @@ export default function AuthModal({
               }}
               className={`py-2 text-sm font-semibold rounded-md transition-colors ${
                 tab === "login"
-                  ? "bg-white text-[#F85606] shadow-xs"
+                  ? "bg-white text-brand shadow-xs"
                   : "text-zinc-600 hover:text-zinc-900"
               }`}
             >
@@ -237,7 +237,7 @@ export default function AuthModal({
               }}
               className={`py-2 text-sm font-semibold rounded-md transition-colors ${
                 tab === "register"
-                  ? "bg-white text-[#F85606] shadow-xs"
+                  ? "bg-white text-brand shadow-xs"
                   : "text-zinc-600 hover:text-zinc-900"
               }`}
             >
@@ -264,7 +264,7 @@ export default function AuthModal({
                   value={loginIdentifier}
                   onChange={(e) => setLoginIdentifier(e.target.value)}
                   placeholder="017XXXXXXXX or name@example.com"
-                  className="w-full h-11 px-3.5 rounded-lg border border-zinc-300 text-sm text-zinc-900 focus:border-[#F85606] focus:ring-2 focus:ring-[#F85606]/15 outline-none"
+                  className="w-full h-11 px-3.5 rounded-lg border border-zinc-300 text-sm text-zinc-900 focus:border-brand focus:ring-2 focus:ring-brand/15 outline-none"
                   required
                 />
               </div>
@@ -279,14 +279,14 @@ export default function AuthModal({
                   value={loginPassword}
                   onChange={(e) => setLoginPassword(e.target.value)}
                   placeholder="Enter your password"
-                  className="w-full h-11 px-3.5 rounded-lg border border-zinc-300 text-sm text-zinc-900 focus:border-[#F85606] focus:ring-2 focus:ring-[#F85606]/15 outline-none"
+                  className="w-full h-11 px-3.5 rounded-lg border border-zinc-300 text-sm text-zinc-900 focus:border-brand focus:ring-2 focus:ring-brand/15 outline-none"
                   required
                 />
               </div>
 
               <button
                 type="submit"
-                className="w-full h-11 rounded-lg bg-[#F85606] hover:bg-[#e04a02] text-white font-semibold text-sm transition-colors"
+                className="w-full h-11 rounded-lg bg-brand hover:bg-brand-hover text-white font-semibold text-sm transition-colors"
               >
                 Sign In & Continue
               </button>
@@ -299,7 +299,7 @@ export default function AuthModal({
                     setTab("register");
                     setError("");
                   }}
-                  className="font-semibold text-[#F85606] hover:underline"
+                  className="font-semibold text-brand hover:underline"
                 >
                   Create an account
                 </button>
@@ -318,7 +318,7 @@ export default function AuthModal({
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
                     placeholder="e.g. Tanvir Ahmed"
-                    className="w-full h-10 px-3 rounded-lg border border-zinc-300 text-sm text-zinc-900 focus:border-[#F85606] outline-none"
+                    className="w-full h-10 px-3 rounded-lg border border-zinc-300 text-sm text-zinc-900 focus:border-brand outline-none"
                     required
                   />
                 </div>
@@ -335,7 +335,7 @@ export default function AuthModal({
                     value={mobile}
                     onChange={(e) => setMobile(e.target.value.replace(/[^\d]/g, ""))}
                     placeholder="01712345678"
-                    className="w-full h-10 px-3 rounded-lg border border-zinc-300 text-sm text-zinc-900 font-mono focus:border-[#F85606] outline-none"
+                    className="w-full h-10 px-3 rounded-lg border border-zinc-300 text-sm text-zinc-900 font-mono focus:border-brand outline-none"
                     required
                   />
                 </div>
@@ -352,7 +352,7 @@ export default function AuthModal({
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="you@example.com"
-                    className="w-full h-10 px-3 rounded-lg border border-zinc-300 text-sm text-zinc-900 focus:border-[#F85606] outline-none"
+                    className="w-full h-10 px-3 rounded-lg border border-zinc-300 text-sm text-zinc-900 focus:border-brand outline-none"
                     required
                   />
                 </div>
@@ -367,7 +367,7 @@ export default function AuthModal({
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Minimum 6 characters"
-                    className="w-full h-10 px-3 rounded-lg border border-zinc-300 text-sm text-zinc-900 focus:border-[#F85606] outline-none"
+                    className="w-full h-10 px-3 rounded-lg border border-zinc-300 text-sm text-zinc-900 focus:border-brand outline-none"
                     required
                   />
                 </div>
@@ -418,7 +418,7 @@ export default function AuthModal({
                     value={exactAddress}
                     onChange={(e) => setExactAddress(e.target.value)}
                     placeholder="House 14, Road 7, Block C, Near Central Mosque"
-                    className="w-full p-3 rounded-lg border border-zinc-300 text-sm text-zinc-900 focus:border-[#F85606] outline-none resize-none"
+                    className="w-full p-3 rounded-lg border border-zinc-300 text-sm text-zinc-900 focus:border-brand outline-none resize-none"
                     required
                   />
                 </div>
@@ -426,7 +426,7 @@ export default function AuthModal({
 
               <button
                 type="submit"
-                className="w-full h-11 rounded-lg bg-[#F85606] hover:bg-[#e04a02] text-white font-semibold text-sm transition-colors"
+                className="w-full h-11 rounded-lg bg-brand hover:bg-brand-hover text-white font-semibold text-sm transition-colors"
               >
                 Create Account & Save Address
               </button>

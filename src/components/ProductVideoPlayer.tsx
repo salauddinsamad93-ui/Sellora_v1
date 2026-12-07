@@ -166,7 +166,7 @@ export default function ProductVideoPlayer({
                   className="bg-white/95 hover:bg-white text-zinc-900 text-[11px] font-semibold px-2.5 py-1 rounded-md inline-flex items-center gap-1 shadow-xs transition-colors"
                 >
                   <span>Facebook Player</span>
-                  <ExternalLink className="w-3 h-3 text-[#F85606]" />
+                  <ExternalLink className="w-3 h-3 text-brand" />
                 </button>
               )}
             </div>
@@ -174,7 +174,7 @@ export default function ProductVideoPlayer({
             {/* Center Play Button Overlay when paused */}
             {!playing && (
               <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                <div className="w-14 h-14 rounded-full bg-[#F85606] text-white flex items-center justify-center shadow-xl">
+                <div className="w-14 h-14 rounded-full bg-brand text-white flex items-center justify-center shadow-xl">
                   <Play className="w-6 h-6 fill-white ml-0.5" />
                 </div>
               </div>
@@ -214,7 +214,7 @@ export default function ProductVideoPlayer({
                   value={elapsed}
                   onChange={(e) => setElapsed(Number(e.target.value))}
                   aria-label="Seek video timeline"
-                  className="flex-1 h-1.5 accent-[#F85606] cursor-pointer"
+                  className="flex-1 h-1.5 accent-brand cursor-pointer"
                 />
 
                 <span className="text-[11px] font-mono text-white/85 tabular-nums shrink-0">

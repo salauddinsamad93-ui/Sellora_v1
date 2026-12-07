@@ -107,6 +107,68 @@ function serverRowMatchesDomain(
   });
 }
 
+const GENERIC_STORE_NAMES = new Set([
+  "",
+  "online store",
+  "my store",
+  "my online store",
+  "default store",
+  "untitled store",
+  "new store",
+  "store",
+  "storefront",
+  "demo store",
+  "test store",
+]);
+
+function getServerStoreId(row: Record<string, unknown>): string {
+  const raw = row.id ?? row.store_id;
+  return raw !== null && raw !== undefined ? String(raw).trim() : "";
+}
+
+function getServerStoreName(row: Record<string, unknown>): string {
+  let settingsObj: Record<string, unknown> = {};
+  if (typeof row.settings === "string") {
+    try {
+      settingsObj = JSON.parse(row.settings) as Record<string, unknown>;
+    } catch {
+      settingsObj = {};
+    }
+  } else if (row.settings && typeof row.settings === "object") {
+    settingsObj = row.settings as Record<string, unknown>;
+  }
+  const candidates = [
+    row.name,
+    row.store_name,
+    row.shop_name,
+    row.business_name,
+    row.title,
+    settingsObj?.store_name,
+    settingsObj?.storeName,
+    settingsObj?.name,
+  ];
+  for (const val of candidates) {
+    if (typeof val === "string" && val.trim().length > 0) {
+      return val.trim();
+    }
+  }
+  return "";
+}
+
+function isServerPlaceholderStore(row: Record<string, unknown>): boolean {
+  return GENERIC_STORE_NAMES.has(getServerStoreName(row).toLowerCase());
+}
+
+function getServerFreshnessTimestamp(row: Record<string, unknown>): number {
+  const updated =
+    typeof row.updated_at === "string" ? Date.parse(row.updated_at) : NaN;
+  if (!Number.isNaN(updated)) return updated;
+  const created =
+    typeof row.created_at === "string" ? Date.parse(row.created_at) : NaN;
+  if (!Number.isNaN(created)) return created;
+  return 0;
+}
+
 async function resolveActiveStoreOnServer(
   supabase: SupabaseClient,
   opts: { storeId?: string; storeSlug?: string; domain?: string }
@@ -127,29 +189,46 @@ async function resolveActiveStoreOnServer(
   }
 
   if (storeSlug) {
-    const { data } = await supabase
+    const bySlug = await supabase
       .from("stores")
       .select("*")
       .ilike("slug", storeSlug)
       .limit(1);
-    if (Array.isArray(data) && data[0]) {
-      return data[0] as Record<string, unknown>;
+    if (Array.isArray(bySlug.data) && bySlug.data[0]) {
+      return bySlug.data[0] as Record<string, unknown>;
+    }
+    const byName = await supabase
+      .from("stores")
+      .select("*")
+      .ilike("name", storeSlug)
+      .limit(1);
+    if (Array.isArray(byName.data) && byName.data[0]) {
+      return byName.data[0] as Record<string, unknown>;
     }
   }
 
   let rows: Record<string, unknown>[] = [];
-  const ordered = await supabase
+  const byUpdated = await supabase
     .from("stores")
     .select("*")
-    .order("created_at", { ascending: false })
+    .order("updated_at", { ascending: false })
     .limit(100);
 
-  if (!ordered.error && Array.isArray(ordered.data)) {
-    rows = ordered.data as Record<string, unknown>[];
+  if (!byUpdated.error && Array.isArray(byUpdated.data)) {
+    rows = byUpdated.data as Record<string, unknown>[];
   } else {
-    const fallback = await supabase.from("stores").select("*").limit(100);
-    if (!fallback.error && Array.isArray(fallback.data)) {
-      rows = fallback.data as Record<string, unknown>[];
+    const byCreated = await supabase
+      .from("stores")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .limit(100);
+    if (!byCreated.error && Array.isArray(byCreated.data)) {
+      rows = byCreated.data as Record<string, unknown>[];
+    } else {
+      const fallback = await supabase.from("stores").select("*").limit(100);
+      if (!fallback.error && Array.isArray(fallback.data)) {
+        rows = fallback.data as Record<string, unknown>[];
+      }
     }
   }
 
@@ -160,7 +239,43 @@ async function resolveActiveStoreOnServer(
     if (domainMatch) return domainMatch;
   }
 
-  return rows[0];
+  const namedStores = rows.filter((row) => !isServerPlaceholderStore(row));
+  const candidates = namedStores.length > 0 ? namedStores : rows;
+
+  const productCounts = new Map<string, number>();
+  try {
+    const { data: prodRows } = await supabase
+      .from("products")
+      .select("store_id")
+      .limit(1000);
+    if (Array.isArray(prodRows)) {
+      for (const p of prodRows as Record<string, unknown>[]) {
+        const sid = p?.store_id ? String(p.store_id).trim() : "";
+        if (sid) {
+          productCounts.set(sid, (productCounts.get(sid) || 0) + 1);
+        }
+      }
+    }
+  } catch {
+    // ignore product count lookup failures
+  }
+
+  const storesWithProducts = candidates.filter(
+    (row) => (productCounts.get(getServerStoreId(row)) || 0) > 0
+  );
+  const pool = storesWithProducts.length > 0 ? storesWithProducts : candidates;
+
+  const sorted = [...pool].sort((a, b) => {
+    const tsDiff =
+      getServerFreshnessTimestamp(b) - getServerFreshnessTimestamp(a);
+    if (tsDiff !== 0) return tsDiff;
+    return (
+      (productCounts.get(getServerStoreId(b)) || 0) -
+      (productCounts.get(getServerStoreId(a)) || 0)
+    );
+  });
+
+  return sorted[0];
 }
 
 function stripMerchantPricing(row: Record<string, unknown>): Record<string, unknown> {
@@ -267,7 +382,17 @@ async function startServer() {
       }
 
       const safeProducts = rows
-        .filter((row) => row && row.is_active !== false)
+        .filter((row) => {
+          if (!row) return false;
+          if (row.is_active === false || row.active === false) return false;
+          if (typeof row.status === "string") {
+            const st = row.status.trim().toLowerCase();
+            if (st === "archived" || st === "inactive" || st === "draft" || st === "deleted") {
+              return false;
+            }
+          }
+          return true;
+        })
         .map((row) => stripMerchantPricing(row));
 
       res.json({ products: safeProducts, connected: true });

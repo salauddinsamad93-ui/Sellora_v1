@@ -174,10 +174,15 @@ export interface StoreInfo {
   slug: string;
   name: string;
   logoUrl?: string;
+  bannerUrl?: string;
+  bannerTitle?: string;
+  bannerSubtitle?: string;
+  storeBanners?: StoreBanner[];
   tagline: string;
   domain?: string;
   supportPhone: string;
   supportEmail: string;
+  address?: string;
   bkashMerchant: string;
   nagadMerchant: string;
   deliveryFees: {
@@ -187,4 +192,5 @@ export interface StoreInfo {
   advancePaymentDiscount: number;
   primaryColor?: string;
   createdAt?: string;
+  updatedAt?: string;
 }

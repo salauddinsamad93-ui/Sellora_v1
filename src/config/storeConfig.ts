@@ -3,12 +3,17 @@ import { CategoryId, StoreInfo } from "../types/store";
 export const DEFAULT_STORE_SETTINGS: StoreInfo = {
   id: "",
   slug: "",
-  name: "Online Store",
+  name: "",
   logoUrl: undefined,
+  bannerUrl: undefined,
+  bannerTitle: undefined,
+  bannerSubtitle: undefined,
+  storeBanners: [],
   tagline: "",
   domain: undefined,
   supportPhone: "",
   supportEmail: "",
+  address: "",
   bkashMerchant: "",
   nagadMerchant: "",
   deliveryFees: {
@@ -16,6 +21,7 @@ export const DEFAULT_STORE_SETTINGS: StoreInfo = {
     outsideDhaka: 120,
   },
   advancePaymentDiscount: 30,
+  primaryColor: undefined,
 };
 
 export interface CategoryMeta {

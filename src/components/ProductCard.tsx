@@ -56,7 +56,7 @@ export default function ProductCard({
       <button
         type="button"
         onClick={handleCardOpen}
-        className="relative aspect-[4/3] w-full bg-zinc-100 overflow-hidden text-left block cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F85606]"
+        className="relative aspect-[4/3] w-full bg-zinc-100 overflow-hidden text-left block cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
       >
         <ProductVisual
           src={product.images[0]}
@@ -68,7 +68,7 @@ export default function ProductCard({
             {t.outOfStock}
           </span>
         ) : discountPct > 0 ? (
-          <span className="absolute top-2 left-2 bg-[#F85606] text-white text-[11px] font-bold px-1.5 py-0.5 rounded-sm tabular-nums leading-tight shadow-xs">
+          <span className="absolute top-2 left-2 bg-brand text-white text-[11px] font-bold px-1.5 py-0.5 rounded-sm tabular-nums leading-tight shadow-xs">
             -{discountPct}%
           </span>
         ) : null}
@@ -79,13 +79,13 @@ export default function ProductCard({
           <button
             type="button"
             onClick={handleCardOpen}
-            className="text-left text-[13px] sm:text-sm font-medium text-zinc-900 line-clamp-2 hover:text-[#F85606] transition-colors leading-snug block w-full cursor-pointer"
+            className="text-left text-[13px] sm:text-sm font-medium text-zinc-900 line-clamp-2 hover:text-brand transition-colors leading-snug block w-full cursor-pointer"
           >
             {product.name}
           </button>
 
           <div className="flex items-baseline gap-1.5 pt-0.5 flex-wrap">
-            <span className="text-[15px] sm:text-base font-bold text-[#F85606] tabular-nums leading-none">
+            <span className="text-[15px] sm:text-base font-bold text-brand tabular-nums leading-none">
               {formatTaka(product.selling_price)}
             </span>
             {product.compare_at_price > product.selling_price && (
@@ -136,7 +136,7 @@ export default function ProductCard({
                 onQuickAdd(product);
               }}
               aria-label={`${t.addToCart}: ${product.name}`}
-              className="w-8 h-8 rounded-md bg-orange-50 text-[#F85606] hover:bg-[#F85606] hover:text-white flex items-center justify-center transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F85606]"
+              className="w-8 h-8 rounded-md bg-brand/10 text-brand hover:bg-brand hover:text-white flex items-center justify-center transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
             >
               <ShoppingCart className="w-3.5 h-3.5" />
             </button>

@@ -77,10 +77,10 @@ function NotificationItemCard({
       aria-pressed={selectMode ? selected : undefined}
       className={`relative w-full text-left rounded-xl border p-3.5 sm:p-4 flex items-start gap-3 transition-all select-none ${
         selected
-          ? "border-[#F85606] bg-zinc-950/[0.06] ring-1 ring-[#F85606]/70"
+          ? "border-brand bg-zinc-950/[0.06] ring-1 ring-brand/70"
           : item.read
           ? "bg-white border-zinc-200/80 hover:border-zinc-300"
-          : "bg-orange-50/30 border-orange-200 hover:border-[#F85606]"
+          : "bg-brand/10 border-brand/25 hover:border-brand"
       }`}
     >
       {/* Circular Checkbox at Top-Right Corner in Select Mode */}
@@ -89,7 +89,7 @@ function NotificationItemCard({
           aria-hidden="true"
           className={`absolute top-3 right-3 w-5 h-5 rounded-full flex items-center justify-center transition-colors ${
             selected
-              ? "bg-[#F85606] border-2 border-[#F85606] text-white"
+              ? "bg-brand border-2 border-brand text-white"
               : "bg-white border-2 border-zinc-300 text-transparent"
           }`}
         >
@@ -101,7 +101,7 @@ function NotificationItemCard({
         className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
           isOrder
             ? "bg-amber-50 text-amber-700"
-            : "bg-orange-50 text-[#F85606]"
+            : "bg-brand/10 text-brand"
         }`}
       >
         {isOrder ? (
@@ -155,7 +155,7 @@ function NotificationItemCard({
 
         <div className="flex items-center justify-between gap-2 pt-0.5">
           {!selectMode ? (
-            <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#F85606]">
+            <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-brand">
               <span>{isOrder ? viewOrderText : exploreOfferText}</span>
               <ChevronRight className="w-3 h-3" />
             </span>
@@ -274,7 +274,7 @@ export default function MessagesPage({
         ) : (
           <>
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-10 h-10 rounded-full bg-orange-50 text-[#F85606] flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-full bg-brand/10 text-brand flex items-center justify-center shrink-0">
                 <Bell className="w-5 h-5" />
               </div>
               <div className="min-w-0">
@@ -289,7 +289,7 @@ export default function MessagesPage({
               <button
                 type="button"
                 onClick={onMarkAllRead}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-[#F85606] hover:underline whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-brand hover:underline whitespace-nowrap shrink-0"
               >
                 <CheckCheck className="w-4 h-4" />
                 <span>{t.markAllRead}</span>
@@ -322,7 +322,7 @@ export default function MessagesPage({
             onClick={() => setFilter(tab.id)}
             className={`px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold border whitespace-nowrap shrink-0 transition-colors ${
               filter === tab.id
-                ? "border-[#F85606] bg-[#F85606] text-white"
+                ? "border-brand bg-brand text-white"
                 : "border-zinc-200 bg-white text-zinc-700 hover:border-zinc-400"
             }`}
           >

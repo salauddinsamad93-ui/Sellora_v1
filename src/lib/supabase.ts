@@ -20,6 +20,20 @@ const VALID_CATEGORIES = new Set<CategoryId>([
   "Kids Toys & Appliances",
 ]);
 
+const GENERIC_STORE_NAMES = new Set([
+  "",
+  "online store",
+  "my store",
+  "my online store",
+  "default store",
+  "untitled store",
+  "new store",
+  "store",
+  "storefront",
+  "demo store",
+  "test store",
+]);
+
 function isConfiguredValue(val: string | undefined): val is string {
   if (!val) return false;
   const trimmed = val.trim();
@@ -86,6 +100,23 @@ function pickNumber(fallback: number, ...values: unknown[]): number {
   return fallback;
 }
 
+export function sanitizeThemeColor(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  // Allow valid hex (#RGB, #RRGGBB, #RRGGBBAA), rgb/rgba(), or hsl/hsla()
+  if (/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(trimmed)) {
+    return trimmed;
+  }
+  if (
+    /^(rgb|rgba|hsl|hsla)\(\s*[\d.\s%,/-]+\s*\)$/i.test(trimmed) &&
+    trimmed.length <= 48
+  ) {
+    return trimmed;
+  }
+  return undefined;
+}
+
 function normalizeHostname(raw: string): string {
   return raw
     .trim()
@@ -94,6 +125,40 @@ function normalizeHostname(raw: string): string {
     .replace(/\/.*$/, "")
     .replace(/:\d+$/, "")
     .replace(/^www\./, "");
+}
+
+function getRowStoreId(row: Record<string, unknown>): string {
+  const raw = row.id ?? row.store_id;
+  return raw !== null && raw !== undefined ? String(raw).trim() : "";
+}
+
+function getRowStoreName(row: Record<string, unknown>): string {
+  const settingsObj = parseJsonIfString<Record<string, unknown>>(row.settings, {});
+  return pickString(
+    row.name,
+    row.store_name,
+    row.shop_name,
+    row.business_name,
+    row.title,
+    settingsObj?.store_name,
+    settingsObj?.storeName,
+    settingsObj?.name
+  );
+}
+
+function isGenericPlaceholderStore(row: Record<string, unknown>): boolean {
+  const name = getRowStoreName(row).toLowerCase();
+  return GENERIC_STORE_NAMES.has(name);
+}
+
+function getStoreFreshnessTimestamp(row: Record<string, unknown>): number {
+  const updated =
+    typeof row.updated_at === "string" ? Date.parse(row.updated_at) : NaN;
+  if (!Number.isNaN(updated)) return updated;
+  const created =
+    typeof row.created_at === "string" ? Date.parse(row.created_at) : NaN;
+  if (!Number.isNaN(created)) return created;
+  return 0;
 }
 
 function rowMatchesDomain(row: Record<string, unknown>, hostname: string): boolean {
@@ -119,39 +184,118 @@ function rowMatchesDomain(row: Record<string, unknown>, hostname: string): boole
   });
 }
 
+function isRowProductActive(row: Record<string, unknown>): boolean {
+  if (!row) return false;
+  if (row.is_active === false || row.active === false) return false;
+  if (typeof row.status === "string") {
+    const status = row.status.trim().toLowerCase();
+    if (status === "archived" || status === "inactive" || status === "draft" || status === "deleted") {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function normalizeSupabaseStore(row: Record<string, unknown>): StoreInfo {
   const settingsObj = parseJsonIfString<Record<string, unknown>>(row.settings, {});
+  const themeObj = parseJsonIfString<Record<string, unknown>>(
+    row.theme ?? settingsObj?.theme,
+    {}
+  );
   const deliveryObj = parseJsonIfString<Record<string, unknown>>(
-    row.delivery_fees ?? settingsObj?.delivery_fees ?? settingsObj?.deliveryFees,
+    row.delivery_fees ??
+      row.delivery_charges ??
+      settingsObj?.delivery_fees ??
+      settingsObj?.deliveryFees ??
+      settingsObj?.delivery_charges,
     {}
   );
 
-  const id = pickString(row.id, row.store_id);
-  const name =
-    pickString(
-      row.name,
-      row.store_name,
-      row.title,
-      settingsObj?.store_name,
-      settingsObj?.storeName,
-      settingsObj?.name
-    ) || DEFAULT_STORE_SETTINGS.name;
-
+  const id = getRowStoreId(row);
   const slug = pickString(row.slug, row.store_slug, settingsObj?.slug);
+  const name = getRowStoreName(row) || slug || "";
+
   const logoUrl =
     pickString(
       row.logo_url,
       row.logo,
       row.brand_logo,
+      row.store_logo,
       row.avatar_url,
+      row.icon_url,
       settingsObj?.logo_url,
       settingsObj?.logo
     ) || undefined;
+
+  const bannerUrl =
+    pickString(
+      row.banner_url,
+      row.banner,
+      row.hero_banner_url,
+      row.hero_banner,
+      row.cover_url,
+      row.cover_image,
+      row.cover_image_url,
+      row.hero_image,
+      row.hero_image_url,
+      row.banner_image,
+      row.banner_image_url,
+      settingsObj?.banner_url,
+      settingsObj?.banner,
+      settingsObj?.hero_banner_url,
+      settingsObj?.cover_image
+    ) || undefined;
+
+  const bannerTitle =
+    pickString(
+      row.banner_title,
+      row.hero_title,
+      settingsObj?.banner_title,
+      settingsObj?.hero_title
+    ) || undefined;
+
+  const bannerSubtitle =
+    pickString(
+      row.banner_subtitle,
+      row.hero_subtitle,
+      settingsObj?.banner_subtitle,
+      settingsObj?.hero_subtitle
+    ) || undefined;
+
+  // Support optional banners array stored directly on the store row or settings JSON
+  const rawInlineBanners = parseJsonIfString<unknown>(
+    row.banners ?? settingsObj?.banners,
+    []
+  );
+  const storeBanners: StoreBanner[] = Array.isArray(rawInlineBanners)
+    ? rawInlineBanners
+        .map((item, idx): StoreBanner | null => {
+          if (typeof item === "string" && item.trim()) {
+            return {
+              id: `store-banner-${idx + 1}`,
+              title: bannerTitle || name,
+              subtitle: bannerSubtitle,
+              image: item.trim(),
+            };
+          }
+          if (item && typeof item === "object") {
+            const normalized = normalizeSupabaseBanner({
+              id: `store-banner-${idx + 1}`,
+              ...(item as Record<string, unknown>),
+            });
+            if (normalized.image || normalized.title) return normalized;
+          }
+          return null;
+        })
+        .filter((b): b is StoreBanner => b !== null)
+    : [];
 
   const tagline = pickString(
     row.tagline,
     row.description,
     row.subtitle,
+    row.about,
+    row.bio,
     settingsObj?.tagline,
     settingsObj?.description
   );
@@ -169,12 +313,17 @@ export function normalizeSupabaseStore(row: Record<string, unknown>): StoreInfo 
   const supportPhone = pickString(
     row.support_phone,
     row.phone,
+    row.phone_number,
     row.contact_phone,
+    row.hotline,
+    row.mobile,
     row.whatsapp_number,
     row.whatsapp,
     settingsObj?.support_phone,
     settingsObj?.supportPhone,
-    settingsObj?.phone
+    settingsObj?.phone,
+    settingsObj?.contact_phone,
+    settingsObj?.whatsapp
   );
 
   const supportEmail = pickString(
@@ -183,7 +332,17 @@ export function normalizeSupabaseStore(row: Record<string, unknown>): StoreInfo 
     row.contact_email,
     settingsObj?.support_email,
     settingsObj?.supportEmail,
-    settingsObj?.email
+    settingsObj?.email,
+    settingsObj?.contact_email
+  );
+
+  const address = pickString(
+    row.address,
+    row.store_address,
+    row.business_address,
+    row.location,
+    settingsObj?.address,
+    settingsObj?.store_address
   );
 
   const bkashMerchant = pickString(
@@ -192,7 +351,8 @@ export function normalizeSupabaseStore(row: Record<string, unknown>): StoreInfo 
     row.bkash,
     settingsObj?.bkash_number,
     settingsObj?.bkash_merchant,
-    settingsObj?.bkashMerchant
+    settingsObj?.bkashMerchant,
+    settingsObj?.bkash
   );
 
   const nagadMerchant = pickString(
@@ -201,31 +361,42 @@ export function normalizeSupabaseStore(row: Record<string, unknown>): StoreInfo 
     row.nagad,
     settingsObj?.nagad_number,
     settingsObj?.nagad_merchant,
-    settingsObj?.nagadMerchant
+    settingsObj?.nagadMerchant,
+    settingsObj?.nagad
   );
 
   const insideDhaka = pickNumber(
     DEFAULT_STORE_SETTINGS.deliveryFees.insideDhaka,
     row.inside_dhaka_fee,
+    row.inside_dhaka_charge,
     row.delivery_fee_inside_dhaka,
     row.delivery_charge_inside_dhaka,
+    row.dhaka_delivery_charge,
     row.inside_dhaka_delivery,
+    row.delivery_charge,
+    row.shipping_fee,
     deliveryObj?.inside_dhaka,
     deliveryObj?.insideDhaka,
     settingsObj?.inside_dhaka_fee,
-    settingsObj?.delivery_fee_inside_dhaka
+    settingsObj?.inside_dhaka_charge,
+    settingsObj?.delivery_fee_inside_dhaka,
+    settingsObj?.delivery_charge_inside_dhaka,
+    settingsObj?.delivery_charge
   );
 
   const outsideDhaka = pickNumber(
     DEFAULT_STORE_SETTINGS.deliveryFees.outsideDhaka,
     row.outside_dhaka_fee,
+    row.outside_dhaka_charge,
     row.delivery_fee_outside_dhaka,
     row.delivery_charge_outside_dhaka,
     row.outside_dhaka_delivery,
     deliveryObj?.outside_dhaka,
     deliveryObj?.outsideDhaka,
     settingsObj?.outside_dhaka_fee,
-    settingsObj?.delivery_fee_outside_dhaka
+    settingsObj?.outside_dhaka_charge,
+    settingsObj?.delivery_fee_outside_dhaka,
+    settingsObj?.delivery_charge_outside_dhaka
   );
 
   const advancePaymentDiscount = pickNumber(
@@ -233,27 +404,42 @@ export function normalizeSupabaseStore(row: Record<string, unknown>): StoreInfo 
     row.advance_payment_discount,
     row.advance_discount,
     settingsObj?.advance_payment_discount,
-    settingsObj?.advancePaymentDiscount
+    settingsObj?.advancePaymentDiscount,
+    settingsObj?.advance_discount
   );
 
-  const primaryColor =
+  const primaryColor = sanitizeThemeColor(
     pickString(
+      row.theme_color,
       row.primary_color,
       row.brand_color,
-      row.theme_color,
+      row.accent_color,
+      row.color,
+      themeObj?.theme_color,
+      themeObj?.primary_color,
+      themeObj?.primaryColor,
+      settingsObj?.theme_color,
+      settingsObj?.themeColor,
       settingsObj?.primary_color,
-      settingsObj?.primaryColor
-    ) || undefined;
+      settingsObj?.primaryColor,
+      settingsObj?.brand_color
+    )
+  );
 
   return {
     id,
     slug,
     name,
     logoUrl,
+    bannerUrl,
+    bannerTitle,
+    bannerSubtitle,
+    storeBanners,
     tagline,
     domain,
     supportPhone,
     supportEmail,
+    address,
     bkashMerchant,
     nagadMerchant,
     deliveryFees: {
@@ -263,21 +449,34 @@ export function normalizeSupabaseStore(row: Record<string, unknown>): StoreInfo 
     advancePaymentDiscount,
     primaryColor,
     createdAt: typeof row.created_at === "string" ? row.created_at : undefined,
+    updatedAt: typeof row.updated_at === "string" ? row.updated_at : undefined,
   };
 }
 
 function normalizeImages(row: Record<string, unknown>): string[] {
   const rawImages = parseJsonIfString<unknown>(row.images, null);
   if (Array.isArray(rawImages)) {
-    return rawImages
-      .filter((img): img is string => typeof img === "string" && img.trim().length > 0)
-      .map((img) => img.trim());
+    const urls = rawImages
+      .map((img) => {
+        if (typeof img === "string") return img.trim();
+        if (img && typeof img === "object") {
+          const obj = img as Record<string, unknown>;
+          return pickString(obj.url, obj.src, obj.image_url, obj.image);
+        }
+        return "";
+      })
+      .filter((u) => u.length > 0);
+    if (urls.length > 0) return urls;
   }
-  const single =
-    (typeof row.image_url === "string" && row.image_url.trim()) ||
-    (typeof row.image === "string" && row.image.trim()) ||
-    (typeof row.thumbnail === "string" && row.thumbnail.trim()) ||
-    "";
+
+  const single = pickString(
+    row.image_url,
+    row.image,
+    row.thumbnail_url,
+    row.thumbnail,
+    row.main_image,
+    row.photo_url
+  );
   return single ? [single] : [];
 }
 
@@ -361,16 +560,28 @@ function normalizeSpecs(row: Record<string, unknown>): ProductSpecs {
  * Internal merchant fields (buying_price, min_price) are strictly zeroed out.
  */
 export function normalizeSupabaseProduct(row: Record<string, unknown>): Product {
-  const name = String(row.name ?? row.title ?? "").trim();
-  const sellingPrice = Number(row.selling_price ?? row.price ?? 0) || 0;
-  const compareAtPrice =
-    Number(
-      row.compare_at_price ??
-        row.original_price ??
-        row.regular_price ??
-        sellingPrice
-    ) || sellingPrice;
-  const stock = Number(row.stock ?? row.stock_quantity ?? row.quantity ?? 0) || 0;
+  const name = pickString(row.name, row.title, row.product_name);
+  const sellingPrice = pickNumber(
+    0,
+    row.selling_price,
+    row.sale_price,
+    row.discount_price,
+    row.price
+  );
+  const compareAtPrice = pickNumber(
+    sellingPrice,
+    row.compare_at_price,
+    row.original_price,
+    row.regular_price,
+    row.mrp,
+    row.price
+  );
+  const rawStock =
+    row.stock ?? row.stock_quantity ?? row.quantity ?? row.inventory;
+  const stock =
+    rawStock === undefined || rawStock === null || rawStock === ""
+      ? 10
+      : Math.max(0, Number(rawStock) || 0);
   const reviews = normalizeReviews(row);
   const reviewCount =
     Number(row.review_count ?? reviews.length) || reviews.length;
@@ -390,7 +601,7 @@ export function normalizeSupabaseProduct(row: Record<string, unknown>): Product 
     slug,
     category: normalizeCategory(row.category),
     selling_price: sellingPrice,
-    compare_at_price: compareAtPrice,
+    compare_at_price: Math.max(sellingPrice, compareAtPrice),
     buying_price: 0,
     min_price: 0,
     stock,
@@ -459,7 +670,7 @@ export function normalizeSupabaseBanner(row: Record<string, unknown>): StoreBann
       VALID_CATEGORIES.has(row.category as CategoryId)
         ? (row.category as CategoryId)
         : undefined,
-    image: String(row.image ?? row.image_url ?? ""),
+    image: pickString(row.image, row.image_url, row.banner_url, row.url),
     gradient: typeof row.gradient === "string" ? row.gradient : undefined,
   };
 }
@@ -473,9 +684,11 @@ export interface ActiveStoreQuery {
 /**
  * Resolves the active store STRICTLY from Supabase `stores` table:
  * 1. `?store_id=` URL parameter (exact id match)
- * 2. `?store=` URL parameter (slug match)
+ * 2. `?store=` URL parameter (slug or name match)
  * 3. Current domain match against store domain/custom_domain/subdomain
- * 4. Latest store record from `stores` ordered by `created_at` descending
+ * 4. Smart seller store selection: excludes generic "Online Store" placeholders
+ *    when a real named store exists, prefers stores that have products in `products`,
+ *    and breaks ties by most recently updated (`updated_at` / `created_at` DESC).
  */
 export async function fetchActiveStoreFromSupabase(
   query: ActiveStoreQuery = {}
@@ -501,35 +714,53 @@ export async function fetchActiveStoreFromSupabase(
       }
 
       if (storeSlug) {
-        const { data } = await supabase
+        const bySlug = await supabase
           .from("stores")
           .select("*")
           .ilike("slug", storeSlug)
           .limit(1);
-        if (Array.isArray(data) && data[0]) {
-          return normalizeSupabaseStore(data[0] as Record<string, unknown>);
+        if (Array.isArray(bySlug.data) && bySlug.data[0]) {
+          return normalizeSupabaseStore(bySlug.data[0] as Record<string, unknown>);
+        }
+        const byName = await supabase
+          .from("stores")
+          .select("*")
+          .ilike("name", storeSlug)
+          .limit(1);
+        if (Array.isArray(byName.data) && byName.data[0]) {
+          return normalizeSupabaseStore(byName.data[0] as Record<string, unknown>);
         }
       }
 
-      // Fetch latest stores ordered by created_at descending (fallback to unordered if created_at absent)
+      // Fetch stores ordered by updated_at DESC (fallback created_at DESC -> unordered)
       let rows: Record<string, unknown>[] = [];
-      const ordered = await supabase
+      const byUpdated = await supabase
         .from("stores")
         .select("*")
-        .order("created_at", { ascending: false })
+        .order("updated_at", { ascending: false })
         .limit(100);
 
-      if (!ordered.error && Array.isArray(ordered.data)) {
-        rows = ordered.data as Record<string, unknown>[];
+      if (!byUpdated.error && Array.isArray(byUpdated.data)) {
+        rows = byUpdated.data as Record<string, unknown>[];
       } else {
-        const fallback = await supabase.from("stores").select("*").limit(100);
-        if (!fallback.error && Array.isArray(fallback.data)) {
-          rows = fallback.data as Record<string, unknown>[];
+        const byCreated = await supabase
+          .from("stores")
+          .select("*")
+          .order("created_at", { ascending: false })
+          .limit(100);
+        if (!byCreated.error && Array.isArray(byCreated.data)) {
+          rows = byCreated.data as Record<string, unknown>[];
+        } else {
+          const fallback = await supabase.from("stores").select("*").limit(100);
+          if (!fallback.error && Array.isArray(fallback.data)) {
+            rows = fallback.data as Record<string, unknown>[];
+          }
         }
       }
 
       if (rows.length === 0) return null;
 
+      // Check explicit domain match
       if (domain) {
         const domainMatch = rows.find((row) => rowMatchesDomain(row, domain));
         if (domainMatch) {
@@ -537,7 +768,45 @@ export async function fetchActiveStoreFromSupabase(
         }
       }
 
-      return normalizeSupabaseStore(rows[0]);
+      // Exclude generic "Online Store" placeholders when a real named store exists
+      const namedStores = rows.filter((row) => !isGenericPlaceholderStore(row));
+      const candidates = namedStores.length > 0 ? namedStores : rows;
+
+      // Prefer stores that actually have products in the `products` table
+      const productCounts = new Map<string, number>();
+      try {
+        const { data: prodRows } = await supabase
+          .from("products")
+          .select("store_id")
+          .limit(1000);
+        if (Array.isArray(prodRows)) {
+          for (const p of prodRows as Record<string, unknown>[]) {
+            const sid = p?.store_id ? String(p.store_id).trim() : "";
+            if (sid) {
+              productCounts.set(sid, (productCounts.get(sid) || 0) + 1);
+            }
+          }
+        }
+      } catch {
+        // continue with freshness ordering
+      }
+
+      const storesWithProducts = candidates.filter(
+        (row) => (productCounts.get(getRowStoreId(row)) || 0) > 0
+      );
+      const pool = storesWithProducts.length > 0 ? storesWithProducts : candidates;
+
+      const sorted = [...pool].sort((a, b) => {
+        const tsDiff =
+          getStoreFreshnessTimestamp(b) - getStoreFreshnessTimestamp(a);
+        if (tsDiff !== 0) return tsDiff;
+        return (
+          (productCounts.get(getRowStoreId(b)) || 0) -
+          (productCounts.get(getRowStoreId(a)) || 0)
+        );
+      });
+
+      return normalizeSupabaseStore(sorted[0]);
     } catch {
       return null;
     }
@@ -602,7 +871,7 @@ export async function fetchProductsFromSupabase(
       }
 
       return rows
-        .filter((row) => row && row.is_active !== false)
+        .filter(isRowProductActive)
         .map(normalizeSupabaseProduct)
         .filter((p) => p.id.length > 0 && p.name.length > 0);
     } catch {
@@ -630,7 +899,7 @@ export async function fetchProductsFromSupabase(
       .filter((row): row is Record<string, unknown> =>
         Boolean(row && typeof row === "object")
       )
-      .filter((row) => row.is_active !== false)
+      .filter(isRowProductActive)
       .map(normalizeSupabaseProduct)
       .filter((p) => p.id.length > 0 && p.name.length > 0);
   } catch {
@@ -667,13 +936,13 @@ export async function fetchBannersFromSupabase(
         return fallback.data
           .filter((row) => row && row.is_active !== false)
           .map((row) => normalizeSupabaseBanner(row as Record<string, unknown>))
-          .filter((b) => b.id.length > 0 && b.title.length > 0);
+          .filter((b) => b.id.length > 0 && (b.title.length > 0 || b.image.length > 0));
       }
 
       return data
         .filter((row) => row && row.is_active !== false)
         .map((row) => normalizeSupabaseBanner(row as Record<string, unknown>))
-        .filter((b) => b.id.length > 0 && b.title.length > 0);
+        .filter((b) => b.id.length > 0 && (b.title.length > 0 || b.image.length > 0));
     } catch {
       return [];
     }
@@ -700,7 +969,7 @@ export async function fetchBannersFromSupabase(
       )
       .filter((row) => row.is_active !== false)
       .map(normalizeSupabaseBanner)
-      .filter((b) => b.id.length > 0 && b.title.length > 0);
+      .filter((b) => b.id.length > 0 && (b.title.length > 0 || b.image.length > 0));
   } catch {
     return [];
   }

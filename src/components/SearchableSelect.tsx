@@ -166,7 +166,7 @@ export default function SearchableSelect({
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder={searchPlaceholder}
-          className="w-full h-9 pl-8.5 pr-8 text-sm sm:text-xs bg-white rounded-lg border border-zinc-200 focus:border-[#F85606] outline-none text-zinc-900 placeholder:text-zinc-400"
+          className="w-full h-9 pl-8.5 pr-8 text-sm sm:text-xs bg-white rounded-lg border border-zinc-200 focus:border-brand outline-none text-zinc-900 placeholder:text-zinc-400"
         />
         {query && (
           <button
@@ -204,7 +204,7 @@ export default function SearchableSelect({
                 onClick={() => handleSelect(opt.value)}
                 className={`w-full px-4 sm:px-3 py-3 sm:py-2.5 text-left text-sm flex items-center justify-between gap-2 transition-colors ${
                   isSelected
-                    ? "bg-orange-50 text-[#F85606] font-semibold"
+                    ? "bg-brand/10 text-brand font-semibold"
                     : "text-zinc-800 hover:bg-zinc-50 active:bg-zinc-100"
                 }`}
               >
@@ -291,7 +291,7 @@ export default function SearchableSelect({
         onClick={() => setOpen((prev) => !prev)}
         aria-haspopup="listbox"
         aria-expanded={open}
-        className="w-full h-10 px-3 rounded-lg border border-zinc-300 bg-white hover:border-zinc-400 focus:border-[#F85606] focus:ring-2 focus:ring-[#F85606]/15 outline-none text-sm text-left flex items-center justify-between gap-2 transition-colors disabled:opacity-50 min-w-0"
+        className="w-full h-10 px-3 rounded-lg border border-zinc-300 bg-white hover:border-zinc-400 focus:border-brand focus:ring-2 focus:ring-brand/15 outline-none text-sm text-left flex items-center justify-between gap-2 transition-colors disabled:opacity-50 min-w-0"
       >
         <span
           className={`truncate ${

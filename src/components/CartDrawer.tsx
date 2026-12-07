@@ -118,7 +118,7 @@ export default function CartDrawer({
             <button
               type="button"
               onClick={onClose}
-              className="mt-2 px-5 py-2.5 rounded-lg bg-[#F85606] hover:bg-[#e04a02] text-white text-sm font-semibold transition-colors"
+              className="mt-2 px-5 py-2.5 rounded-lg bg-brand hover:bg-brand-hover text-white text-sm font-semibold transition-colors"
             >
               {t.continueShopping}
             </button>
@@ -138,7 +138,7 @@ export default function CartDrawer({
                     type="button"
                     onClick={handleOpenCartProduct}
                     aria-label={item.name}
-                    className="w-18 h-14 rounded-md overflow-hidden bg-zinc-100 border border-zinc-200/70 hover:border-[#F85606] shrink-0 group cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F85606]"
+                    className="w-18 h-14 rounded-md overflow-hidden bg-zinc-100 border border-zinc-200/70 hover:border-brand shrink-0 group cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                   >
                     <ProductVisual
                       src={item.image}
@@ -152,7 +152,7 @@ export default function CartDrawer({
                       <button
                         type="button"
                         onClick={handleOpenCartProduct}
-                        className="text-left text-sm font-medium text-zinc-900 hover:text-[#F85606] active:text-[#e04a02] line-clamp-2 leading-snug cursor-pointer transition-colors"
+                        className="text-left text-sm font-medium text-zinc-900 hover:text-brand active:text-brand-hover line-clamp-2 leading-snug cursor-pointer transition-colors"
                       >
                         {item.name}
                       </button>
@@ -193,7 +193,7 @@ export default function CartDrawer({
                         </button>
                       </div>
 
-                      <p className="text-sm font-bold text-[#F85606] tabular-nums">
+                      <p className="text-sm font-bold text-brand tabular-nums">
                         {formatTaka(item.final_agreed_price * item.quantity)}
                       </p>
                     </div>
@@ -227,7 +227,7 @@ export default function CartDrawer({
               </div>
 
               {/* Advance Payment Discount Toggle */}
-              <label className="flex items-start justify-between gap-3 p-3 rounded-lg bg-white border border-zinc-200 cursor-pointer hover:border-[#F85606] transition-colors">
+              <label className="flex items-start justify-between gap-3 p-3 rounded-lg bg-white border border-zinc-200 cursor-pointer hover:border-brand transition-colors">
                 <div className="space-y-0.5">
                   <span className="text-sm font-semibold text-zinc-900 block">
                     {t.advancePaymentLabel}
@@ -240,7 +240,7 @@ export default function CartDrawer({
                   type="checkbox"
                   checked={advancePaymentEnabled}
                   onChange={(e) => onToggleAdvancePayment(e.target.checked)}
-                  className="mt-0.5 w-5 h-5 rounded border-zinc-300 accent-[#F85606] cursor-pointer shrink-0"
+                  className="mt-0.5 w-5 h-5 rounded border-zinc-300 accent-brand cursor-pointer shrink-0"
                 />
               </label>
 
@@ -274,7 +274,7 @@ export default function CartDrawer({
                 )}
                 <div className="flex justify-between text-base font-extrabold text-zinc-950 pt-2 border-t border-zinc-200">
                   <span>{t.grandTotal}</span>
-                  <span className="tabular-nums text-[#F85606]">
+                  <span className="tabular-nums text-brand">
                     {formatTaka(grandTotal)}
                   </span>
                 </div>
@@ -283,7 +283,7 @@ export default function CartDrawer({
               <button
                 type="button"
                 onClick={onProceedCheckout}
-                className="w-full h-11 rounded-lg bg-[#F85606] hover:bg-[#e04a02] text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
+                className="w-full h-11 rounded-lg bg-brand hover:bg-brand-hover text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
               >
                 <span>{t.proceedCheckout}</span>
                 <ArrowRight className="w-4 h-4" />

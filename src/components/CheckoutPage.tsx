@@ -274,7 +274,7 @@ export default function CheckoutPage({
             )}
             <div className="flex justify-between text-base font-extrabold text-zinc-950 pt-2 border-t border-zinc-200">
               <span>{t.grandTotal}</span>
-              <span className="tabular-nums text-[#F85606]">
+              <span className="tabular-nums text-brand">
                 {formatTaka(confirmedOrder.grand_total)}
               </span>
             </div>
@@ -291,7 +291,7 @@ export default function CheckoutPage({
             <button
               type="button"
               onClick={onBackHome}
-              className="h-11 rounded-lg bg-[#F85606] hover:bg-[#e04a02] text-white font-semibold text-sm transition-colors"
+              className="h-11 rounded-lg bg-brand hover:bg-brand-hover text-white font-semibold text-sm transition-colors"
             >
               {t.continueShopping}
             </button>
@@ -306,7 +306,7 @@ export default function CheckoutPage({
       <button
         type="button"
         onClick={onBackHome}
-        className="inline-flex items-center gap-1.5 text-sm font-semibold text-zinc-600 hover:text-[#F85606] mb-4"
+        className="inline-flex items-center gap-1.5 text-sm font-semibold text-zinc-600 hover:text-brand mb-4"
       >
         <ArrowLeft className="w-4 h-4" />
         {t.continueShopping}
@@ -333,7 +333,7 @@ export default function CheckoutPage({
           <section className="bg-white rounded-xl border border-zinc-200/80 p-4 sm:p-5 space-y-4 overflow-visible">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2">
-                <MapPin className="w-4 h-4 text-[#F85606]" />
+                <MapPin className="w-4 h-4 text-brand" />
                 <h2 className="text-base font-bold text-zinc-950">
                   {t.deliveryAddress}
                 </h2>
@@ -341,7 +341,7 @@ export default function CheckoutPage({
               <button
                 type="button"
                 onClick={() => setEditingAddress((prev) => !prev)}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-[#F85606] hover:underline"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-brand hover:underline"
               >
                 <Edit3 className="w-3.5 h-3.5" />
                 <span>{editingAddress ? t.doneEditing : t.changeAddress}</span>
@@ -411,7 +411,7 @@ export default function CheckoutPage({
                         exactAddress: e.target.value,
                       }))
                     }
-                    className="w-full p-3 rounded-lg border border-zinc-300 text-sm text-zinc-900 focus:border-[#F85606] outline-none resize-none"
+                    className="w-full p-3 rounded-lg border border-zinc-300 text-sm text-zinc-900 focus:border-brand outline-none resize-none"
                   />
                 </div>
 
@@ -420,7 +420,7 @@ export default function CheckoutPage({
                     type="checkbox"
                     checked={saveAsDefault}
                     onChange={(e) => setSaveAsDefault(e.target.checked)}
-                    className="w-4 h-4 rounded border-zinc-300 accent-[#F85606]"
+                    className="w-4 h-4 rounded border-zinc-300 accent-brand"
                   />
                   <span>
                     {language === "bn"
@@ -442,7 +442,7 @@ export default function CheckoutPage({
               <label
                 className={`flex items-start gap-3 p-3.5 rounded-lg border cursor-pointer transition-colors ${
                   paymentMethod === "COD"
-                    ? "border-[#F85606] bg-orange-50/40"
+                    ? "border-brand bg-brand/10"
                     : "border-zinc-200 hover:border-zinc-300"
                 }`}
               >
@@ -451,7 +451,7 @@ export default function CheckoutPage({
                   name="paymentMethod"
                   checked={paymentMethod === "COD"}
                   onChange={() => setPaymentMethod("COD")}
-                  className="mt-0.5 w-4 h-4 accent-[#F85606]"
+                  className="mt-0.5 w-4 h-4 accent-brand"
                 />
                 <div>
                   <p className="text-sm font-bold text-zinc-950">
@@ -468,7 +468,7 @@ export default function CheckoutPage({
               <label
                 className={`flex items-start gap-3 p-3.5 rounded-lg border cursor-pointer transition-colors ${
                   paymentMethod === "ADVANCE_BKASH"
-                    ? "border-[#F85606] bg-orange-50/40"
+                    ? "border-brand bg-brand/10"
                     : "border-zinc-200 hover:border-zinc-300"
                 }`}
               >
@@ -477,7 +477,7 @@ export default function CheckoutPage({
                   name="paymentMethod"
                   checked={paymentMethod === "ADVANCE_BKASH"}
                   onChange={() => setPaymentMethod("ADVANCE_BKASH")}
-                  className="mt-0.5 w-4 h-4 accent-[#F85606]"
+                  className="mt-0.5 w-4 h-4 accent-brand"
                 />
                 <div className="flex-1">
                   <div className="flex items-center justify-between gap-2">
@@ -506,7 +506,7 @@ export default function CheckoutPage({
               <label
                 className={`flex items-start gap-3 p-3.5 rounded-lg border cursor-pointer transition-colors ${
                   paymentMethod === "ADVANCE_NAGAD"
-                    ? "border-[#F85606] bg-orange-50/40"
+                    ? "border-brand bg-brand/10"
                     : "border-zinc-200 hover:border-zinc-300"
                 }`}
               >
@@ -515,7 +515,7 @@ export default function CheckoutPage({
                   name="paymentMethod"
                   checked={paymentMethod === "ADVANCE_NAGAD"}
                   onChange={() => setPaymentMethod("ADVANCE_NAGAD")}
-                  className="mt-0.5 w-4 h-4 accent-[#F85606]"
+                  className="mt-0.5 w-4 h-4 accent-brand"
                 />
                 <div className="flex-1">
                   <div className="flex items-center justify-between gap-2">
@@ -559,7 +559,7 @@ export default function CheckoutPage({
                       setSenderPhone(e.target.value.replace(/[^\d]/g, ""))
                     }
                     placeholder="017XXXXXXXX"
-                    className="w-full h-10 px-3 rounded-lg border border-zinc-300 bg-white text-sm font-mono text-zinc-900 focus:border-[#F85606] outline-none"
+                    className="w-full h-10 px-3 rounded-lg border border-zinc-300 bg-white text-sm font-mono text-zinc-900 focus:border-brand outline-none"
                     required
                   />
                 </div>
@@ -573,7 +573,7 @@ export default function CheckoutPage({
                     value={trxId}
                     onChange={(e) => setTrxId(e.target.value)}
                     placeholder="e.g. BKS8492A1X"
-                    className="w-full h-10 px-3 rounded-lg border border-zinc-300 bg-white text-sm font-mono uppercase text-zinc-900 focus:border-[#F85606] outline-none"
+                    className="w-full h-10 px-3 rounded-lg border border-zinc-300 bg-white text-sm font-mono uppercase text-zinc-900 focus:border-brand outline-none"
                     required
                   />
                 </div>
@@ -593,7 +593,7 @@ export default function CheckoutPage({
                   type="button"
                   onClick={() => onOpenProductById(item.product_id)}
                   aria-label={item.name}
-                  className="w-13 h-11 rounded-md overflow-hidden bg-zinc-100 border border-zinc-200/60 hover:border-[#F85606] shrink-0 group cursor-pointer transition-colors"
+                  className="w-13 h-11 rounded-md overflow-hidden bg-zinc-100 border border-zinc-200/60 hover:border-brand shrink-0 group cursor-pointer transition-colors"
                 >
                   <ProductVisual
                     src={item.image}
@@ -605,7 +605,7 @@ export default function CheckoutPage({
                   <button
                     type="button"
                     onClick={() => onOpenProductById(item.product_id)}
-                    className="text-left text-sm font-medium text-zinc-900 hover:text-[#F85606] truncate block w-full cursor-pointer transition-colors"
+                    className="text-left text-sm font-medium text-zinc-900 hover:text-brand truncate block w-full cursor-pointer transition-colors"
                   >
                     {item.name}
                   </button>
@@ -650,7 +650,7 @@ export default function CheckoutPage({
             )}
             <div className="flex justify-between text-lg font-extrabold text-zinc-950 pt-2.5 border-t border-zinc-200">
               <span>{t.grandTotal}</span>
-              <span className="tabular-nums text-[#F85606]">
+              <span className="tabular-nums text-brand">
                 {formatTaka(grandTotal)}
               </span>
             </div>
@@ -659,7 +659,7 @@ export default function CheckoutPage({
           <button
             type="submit"
             disabled={items.length === 0}
-            className="w-full h-12 rounded-lg bg-[#F85606] hover:bg-[#e04a02] text-white font-semibold text-sm transition-colors disabled:opacity-40"
+            className="w-full h-12 rounded-lg bg-brand hover:bg-brand-hover text-white font-semibold text-sm transition-colors disabled:opacity-40"
           >
             {t.placeOrder} · {formatTaka(grandTotal)}
           </button>

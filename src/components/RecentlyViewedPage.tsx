@@ -120,8 +120,8 @@ function RecentlyViewedGridCard({
       aria-pressed={selectMode ? selected : undefined}
       className={`group relative bg-white rounded-lg border overflow-hidden flex flex-col text-left cursor-pointer transition-all select-none ${
         selected
-          ? "border-[#F85606] ring-2 ring-[#F85606]/80"
-          : "border-zinc-200/80 hover:border-[#F85606]"
+          ? "border-brand ring-2 ring-brand/80"
+          : "border-zinc-200/80 hover:border-brand"
       }`}
     >
       {/* Product Image */}
@@ -160,7 +160,7 @@ function RecentlyViewedGridCard({
             aria-hidden="true"
             className={`absolute top-2 right-2 z-10 w-6 h-6 rounded-full flex items-center justify-center transition-colors shadow-sm ${
               selected
-                ? "bg-[#F85606] border-2 border-[#F85606] text-white"
+                ? "bg-brand border-2 border-brand text-white"
                 : "bg-white/95 border-2 border-zinc-400/90 text-transparent"
             }`}
           >
@@ -177,7 +177,7 @@ function RecentlyViewedGridCard({
       >
         <p
           className={`text-xs sm:text-[13px] font-medium text-zinc-900 line-clamp-2 leading-snug transition-colors ${
-            !selectMode ? "group-hover:text-[#F85606]" : ""
+            !selectMode ? "group-hover:text-brand" : ""
           }`}
         >
           {product.name}
@@ -185,7 +185,7 @@ function RecentlyViewedGridCard({
 
         <div className="space-y-1">
           <div className="flex items-baseline gap-1.5 flex-wrap">
-            <span className="text-sm sm:text-base font-extrabold text-[#F85606] tabular-nums">
+            <span className="text-sm sm:text-base font-extrabold text-brand tabular-nums">
               {formatTaka(product.selling_price)}
             </span>
             {product.compare_at_price > product.selling_price && (
@@ -437,7 +437,7 @@ export default function RecentlyViewedPage({
                   title={t.filterByDate}
                   className={`h-9 px-2.5 rounded-lg border inline-flex items-center gap-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
                     selectedDateKey !== "all" || dateFilterOpen
-                      ? "border-[#F85606] bg-orange-50 text-[#F85606]"
+                      ? "border-brand bg-brand/10 text-brand"
                       : "border-zinc-200 bg-white text-zinc-700 hover:border-zinc-400"
                   }`}
                 >
@@ -474,7 +474,7 @@ export default function RecentlyViewedPage({
                         }}
                         className={`w-full px-3.5 py-2.5 text-left text-xs font-semibold flex items-center justify-between gap-2 transition-colors ${
                           selectedDateKey === "all"
-                            ? "bg-orange-50 text-[#F85606]"
+                            ? "bg-brand/10 text-brand"
                             : "text-zinc-700 hover:bg-zinc-50"
                         }`}
                       >
@@ -498,7 +498,7 @@ export default function RecentlyViewedPage({
                             }}
                             className={`w-full px-3.5 py-2.5 text-left text-xs font-medium flex items-center justify-between gap-2 transition-colors ${
                               active
-                                ? "bg-orange-50 text-[#F85606] font-semibold"
+                                ? "bg-brand/10 text-brand font-semibold"
                                 : "text-zinc-700 hover:bg-zinc-50"
                             }`}
                           >
@@ -526,7 +526,7 @@ export default function RecentlyViewedPage({
                           setDateFilterOpen(false);
                         }}
                         aria-label={t.filterByDate}
-                        className="w-full h-8 px-2.5 rounded-lg border border-zinc-200 bg-white text-xs text-zinc-800 focus:border-[#F85606] outline-none"
+                        className="w-full h-8 px-2.5 rounded-lg border border-zinc-200 bg-white text-xs text-zinc-800 focus:border-brand outline-none"
                       />
                     </div>
                   </div>
@@ -538,7 +538,7 @@ export default function RecentlyViewedPage({
                 type="button"
                 disabled={filteredItems.length === 0}
                 onClick={() => setSelectMode(true)}
-                className="h-9 px-3 rounded-lg border border-zinc-200 hover:border-[#F85606] hover:text-[#F85606] bg-white text-xs sm:text-sm font-semibold text-zinc-800 transition-colors disabled:opacity-40 whitespace-nowrap"
+                className="h-9 px-3 rounded-lg border border-zinc-200 hover:border-brand hover:text-brand bg-white text-xs sm:text-sm font-semibold text-zinc-800 transition-colors disabled:opacity-40 whitespace-nowrap"
               >
                 {t.select}
               </button>
@@ -559,7 +559,7 @@ export default function RecentlyViewedPage({
           <button
             type="button"
             onClick={() => setSelectedDateKey("all")}
-            className="font-semibold text-[#F85606] hover:underline"
+            className="font-semibold text-brand hover:underline"
           >
             {t.allDates}
           </button>
@@ -591,7 +591,7 @@ export default function RecentlyViewedPage({
             <button
               type="button"
               onClick={onStartShopping}
-              className="px-5 py-2 rounded-lg bg-[#F85606] hover:bg-[#e04a02] text-white text-xs sm:text-sm font-semibold transition-colors"
+              className="px-5 py-2 rounded-lg bg-brand hover:bg-brand-hover text-white text-xs sm:text-sm font-semibold transition-colors"
             >
               {t.startShopping}
             </button>
@@ -684,7 +684,7 @@ export default function RecentlyViewedPage({
               <button
                 type="button"
                 onClick={handleConfirmDelete}
-                className="h-11 rounded-xl bg-[#F85606] hover:bg-[#e04a02] text-white text-sm font-semibold transition-colors shadow-xs"
+                className="h-11 rounded-xl bg-brand hover:bg-brand-hover text-white text-sm font-semibold transition-colors shadow-xs"
               >
                 {t.confirm}
               </button>

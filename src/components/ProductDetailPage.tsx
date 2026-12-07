@@ -211,7 +211,7 @@ export default function ProductDetailPage({
         <button
           type="button"
           onClick={onBack}
-          className="inline-flex items-center gap-1 font-semibold text-zinc-700 hover:text-[#F85606] transition-colors shrink-0"
+          className="inline-flex items-center gap-1 font-semibold text-zinc-700 hover:text-brand transition-colors shrink-0"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
           <span>{t.back}</span>
@@ -248,7 +248,7 @@ export default function ProductDetailPage({
                     type="button"
                     onClick={() => setGalleryViewerIndex(activeMedia.idx)}
                     aria-label="Open full screen product photo viewer"
-                    className="w-full h-full block cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F85606]"
+                    className="w-full h-full block cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                   >
                     <ProductVisual
                       src={product.images[activeMedia.idx]}
@@ -263,7 +263,7 @@ export default function ProductDetailPage({
                         e.stopPropagation();
                         setActiveMedia({ type: "video", idx: 0 });
                       }}
-                      className="absolute bottom-3 left-3 z-20 bg-zinc-950/75 hover:bg-[#F85606] backdrop-blur-sm text-white text-xs font-semibold px-3 py-1.5 rounded-full inline-flex items-center gap-1.5 shadow-md transition-colors"
+                      className="absolute bottom-3 left-3 z-20 bg-zinc-950/75 hover:bg-brand backdrop-blur-sm text-white text-xs font-semibold px-3 py-1.5 rounded-full inline-flex items-center gap-1.5 shadow-md transition-colors"
                     >
                       <Play className="w-3.5 h-3.5 fill-white" />
                       <span>Play ({product.video_duration || "0:16"})</span>
@@ -282,7 +282,7 @@ export default function ProductDetailPage({
                 aria-label={t.findSimilar}
                 className="absolute bottom-3 right-3 z-20 bg-zinc-950/70 hover:bg-zinc-950/90 backdrop-blur-md text-white border border-white/25 text-xs font-semibold px-3 py-1.5 rounded-full inline-flex items-center gap-1.5 shadow-md transition-all active:scale-95 whitespace-nowrap"
               >
-                <Sparkles className="w-3.5 h-3.5 text-orange-300 shrink-0" />
+                <Sparkles className="w-3.5 h-3.5 text-white/85 shrink-0" />
                 <span>{t.findSimilar}</span>
               </button>
             </div>
@@ -296,7 +296,7 @@ export default function ProductDetailPage({
                   aria-label="Play product video"
                   className={`relative w-16 h-14 sm:w-20 sm:h-16 rounded-md overflow-hidden border-2 shrink-0 transition-all ${
                     activeMedia.type === "video"
-                      ? "border-[#F85606]"
+                      ? "border-brand"
                       : "border-zinc-200 opacity-85 hover:opacity-100"
                   }`}
                 >
@@ -305,7 +305,7 @@ export default function ProductDetailPage({
                     alt={`${product.name} video thumbnail`}
                   />
                   <div className="absolute inset-0 bg-black/45 flex flex-col items-center justify-center">
-                    <span className="w-6 h-6 rounded-full bg-[#F85606] text-white flex items-center justify-center shadow">
+                    <span className="w-6 h-6 rounded-full bg-brand text-white flex items-center justify-center shadow">
                       <Play className="w-3 h-3 fill-white ml-0.5" />
                     </span>
                     <span className="text-[9px] font-bold text-white mt-0.5">
@@ -326,7 +326,7 @@ export default function ProductDetailPage({
                     aria-label={`View image ${idx + 1}`}
                     className={`w-16 h-14 sm:w-20 sm:h-16 rounded-md overflow-hidden border-2 shrink-0 transition-all ${
                       isSelected
-                        ? "border-[#F85606]"
+                        ? "border-brand"
                         : "border-zinc-200 opacity-75 hover:opacity-100"
                     }`}
                   >
@@ -351,7 +351,7 @@ export default function ProductDetailPage({
                 <button
                   type="button"
                   onClick={() => openAllReviews("all")}
-                  className="inline-flex items-center gap-1 text-zinc-800 hover:text-[#F85606] font-semibold tabular-nums transition-colors"
+                  className="inline-flex items-center gap-1 text-zinc-800 hover:text-brand font-semibold tabular-nums transition-colors"
                 >
                   <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
                   <span>{product.rating.toFixed(1)}</span>
@@ -367,7 +367,7 @@ export default function ProductDetailPage({
             {/* Dynamic Price Block */}
             <div className="py-3 border-y border-zinc-100 space-y-1">
               <div className="flex items-baseline gap-2.5 flex-wrap">
-                <span className="text-2xl sm:text-3xl font-extrabold text-[#F85606] tabular-nums">
+                <span className="text-2xl sm:text-3xl font-extrabold text-brand tabular-nums">
                   {formatTaka(currentPrice)}
                 </span>
                 {product.compare_at_price > currentPrice && (
@@ -375,7 +375,7 @@ export default function ProductDetailPage({
                     <span className="text-sm text-zinc-400 line-through tabular-nums">
                       {formatTaka(product.compare_at_price)}
                     </span>
-                    <span className="text-xs font-bold text-[#F85606] tabular-nums">
+                    <span className="text-xs font-bold text-brand tabular-nums">
                       -{discountPct}%
                     </span>
                   </>
@@ -413,7 +413,7 @@ export default function ProductDetailPage({
                           isSelected
                             ? variantOos
                               ? "border-rose-500 bg-rose-50 text-rose-700 font-semibold"
-                              : "border-[#F85606] bg-orange-50 text-[#F85606] font-semibold"
+                              : "border-brand bg-brand/10 text-brand font-semibold"
                             : "border-zinc-300 bg-white text-zinc-800 hover:border-zinc-500"
                         } ${variantOos && !isSelected ? "opacity-65" : ""}`}
                       >
@@ -473,7 +473,7 @@ export default function ProductDetailPage({
                   className={`w-full h-11 px-4 rounded-lg font-semibold text-sm flex items-center justify-center gap-2 transition-colors whitespace-nowrap ${
                     isWishlisted
                       ? "bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-300"
-                      : "bg-[#F85606] hover:bg-[#e04a02] text-white shadow-xs"
+                      : "bg-brand hover:bg-brand-hover text-white shadow-xs"
                   }`}
                 >
                   {isWishlisted ? (
@@ -494,7 +494,7 @@ export default function ProductDetailPage({
                 <button
                   type="button"
                   onClick={() => onBuyNow(product, selectedVariant, quantity)}
-                  className="h-11 px-4 rounded-lg bg-[#F85606] hover:bg-[#e04a02] text-white font-semibold text-sm flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+                  className="h-11 px-4 rounded-lg bg-brand hover:bg-brand-hover text-white font-semibold text-sm flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
                 >
                   <Zap className="w-4 h-4" />
                   <span>{t.buyNow}</span>
@@ -518,7 +518,7 @@ export default function ProductDetailPage({
             </p>
 
             <div className="flex items-start gap-2.5">
-              <Truck className="w-4 h-4 text-[#F85606] shrink-0 mt-0.5" />
+              <Truck className="w-4 h-4 text-brand shrink-0 mt-0.5" />
               <div className="min-w-0">
                 <p className="font-semibold text-zinc-900">
                   {t.nationwideDelivery}
@@ -600,9 +600,9 @@ export default function ProductDetailPage({
         <button
           type="button"
           onClick={() => openAllReviews("all")}
-          className="w-full px-4 sm:px-6 py-3.5 border-b border-zinc-100 bg-[#fafafa] hover:bg-orange-50/40 flex items-center justify-between gap-2 text-left transition-colors group"
+          className="w-full px-4 sm:px-6 py-3.5 border-b border-zinc-100 bg-[#fafafa] hover:bg-brand/10 flex items-center justify-between gap-2 text-left transition-colors group"
         >
-          <h2 className="text-sm sm:text-base font-bold text-zinc-950 group-hover:text-[#F85606] transition-colors">
+          <h2 className="text-sm sm:text-base font-bold text-zinc-950 group-hover:text-brand transition-colors">
             {t.ratingsAndReviews}
           </h2>
           <div className="flex items-center gap-1.5 text-xs sm:text-sm shrink-0">
@@ -613,7 +613,7 @@ export default function ProductDetailPage({
             <span className="text-zinc-500 tabular-nums">
               ({product.review_count})
             </span>
-            <ChevronRight className="w-4 h-4 text-zinc-400 group-hover:text-[#F85606] transition-colors" />
+            <ChevronRight className="w-4 h-4 text-zinc-400 group-hover:text-brand transition-colors" />
           </div>
         </button>
 
@@ -622,16 +622,16 @@ export default function ProductDetailPage({
           <button
             type="button"
             onClick={() => openAllReviews("media")}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-200 hover:border-[#F85606] bg-[#f5f5f5] hover:bg-orange-50 text-xs font-semibold text-zinc-800 hover:text-[#F85606] transition-colors tabular-nums"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-200 hover:border-brand bg-[#f5f5f5] hover:bg-brand/10 text-xs font-semibold text-zinc-800 hover:text-brand transition-colors tabular-nums"
           >
-            <Camera className="w-3.5 h-3.5 text-[#F85606] shrink-0" />
+            <Camera className="w-3.5 h-3.5 text-brand shrink-0" />
             <span>{t.withPhotosVideos(reviewsWithMediaCount)}</span>
           </button>
 
           <button
             type="button"
             onClick={() => openAllReviews("all")}
-            className="inline-flex items-center gap-0.5 text-xs font-semibold text-[#F85606] hover:underline whitespace-nowrap"
+            className="inline-flex items-center gap-0.5 text-xs font-semibold text-brand hover:underline whitespace-nowrap"
           >
             <span>{t.viewAll}</span>
             <ChevronRight className="w-3.5 h-3.5" />
@@ -653,7 +653,7 @@ export default function ProductDetailPage({
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex items-start gap-2.5 min-w-0">
-                      <div className="w-8 h-8 rounded-full bg-orange-100 text-[#F85606] font-bold text-[11px] flex items-center justify-center shrink-0 mt-0.5">
+                      <div className="w-8 h-8 rounded-full bg-brand/15 text-brand font-bold text-[11px] flex items-center justify-center shrink-0 mt-0.5">
                         {getReviewerInitials(review.author)}
                       </div>
                       <div className="min-w-0">
@@ -705,14 +705,14 @@ export default function ProductDetailPage({
                             openSpecificPreviewMedia(`vid-${review.id}-${vid.id}`)
                           }
                           aria-label={`Play review video by ${review.author}`}
-                          className="relative w-15 h-15 sm:w-16 sm:h-16 rounded-md overflow-hidden border border-zinc-200 hover:border-[#F85606] transition-colors shrink-0"
+                          className="relative w-15 h-15 sm:w-16 sm:h-16 rounded-md overflow-hidden border border-zinc-200 hover:border-brand transition-colors shrink-0"
                         >
                           <ProductVisual
                             src={vid.thumbnail}
                             alt={`Review video by ${review.author}`}
                           />
                           <div className="absolute inset-0 bg-black/40 flex flex-col items-center justify-center">
-                            <span className="w-6 h-6 rounded-full bg-[#F85606] text-white flex items-center justify-center shadow">
+                            <span className="w-6 h-6 rounded-full bg-brand text-white flex items-center justify-center shadow">
                               <Play className="w-3 h-3 fill-white ml-0.5" />
                             </span>
                             <span className="text-[9px] font-bold text-white mt-0.5 tabular-nums">
@@ -730,7 +730,7 @@ export default function ProductDetailPage({
                             openSpecificPreviewMedia(`img-${review.id}-${pIdx}`)
                           }
                           aria-label={`View review photo by ${review.author}`}
-                          className="w-15 h-15 sm:w-16 sm:h-16 rounded-md overflow-hidden border border-zinc-200 hover:border-[#F85606] transition-colors shrink-0"
+                          className="w-15 h-15 sm:w-16 sm:h-16 rounded-md overflow-hidden border border-zinc-200 hover:border-brand transition-colors shrink-0"
                         >
                           <ProductVisual
                             src={photoUrl}
@@ -743,10 +743,10 @@ export default function ProductDetailPage({
 
                   {/* Read-Only Daraz-Style Seller Response Box */}
                   {review.seller_reply && (
-                    <div className="mt-2 ml-2 sm:ml-4 bg-[#f8f9fa] border-l-[3px] border-[#F85606] rounded-r-lg p-3 space-y-1">
+                    <div className="mt-2 ml-2 sm:ml-4 bg-[#f8f9fa] border-l-[3px] border-brand rounded-r-lg p-3 space-y-1">
                       <div className="flex items-center justify-between gap-2 flex-wrap">
                         <div className="inline-flex items-center gap-1.5 text-xs font-bold text-zinc-900">
-                          <Store className="w-3.5 h-3.5 text-[#F85606] shrink-0" />
+                          <Store className="w-3.5 h-3.5 text-brand shrink-0" />
                           <span>{t.sellerResponse}</span>
                         </div>
                         {review.seller_reply_date && (
@@ -771,7 +771,7 @@ export default function ProductDetailPage({
           <button
             type="button"
             onClick={() => openAllReviews("all")}
-            className="w-full py-3 px-4 border-t border-zinc-100 bg-[#fafafa] hover:bg-orange-50/50 text-xs sm:text-sm font-semibold text-[#F85606] flex items-center justify-center gap-1 transition-colors"
+            className="w-full py-3 px-4 border-t border-zinc-100 bg-[#fafafa] hover:bg-brand/10 text-xs sm:text-sm font-semibold text-brand flex items-center justify-center gap-1 transition-colors"
           >
             <span>{t.viewAllReviews(product.reviews.length)}</span>
             <ChevronRight className="w-4 h-4" />
@@ -820,7 +820,7 @@ export default function ProductDetailPage({
             className={`w-full h-11 rounded-lg font-bold text-sm flex items-center justify-center gap-2 transition-colors whitespace-nowrap ${
               isWishlisted
                 ? "bg-rose-50 text-rose-700 border border-rose-300"
-                : "bg-[#F85606] hover:bg-[#e04a02] text-white"
+                : "bg-brand hover:bg-brand-hover text-white"
             }`}
           >
             {isWishlisted ? (
@@ -848,7 +848,7 @@ export default function ProductDetailPage({
             <button
               type="button"
               onClick={() => onBuyNow(product, selectedVariant, quantity)}
-              className="h-11 rounded-lg bg-[#F85606] text-white font-semibold text-sm flex items-center justify-center gap-1.5 whitespace-nowrap"
+              className="h-11 rounded-lg bg-brand text-white font-semibold text-sm flex items-center justify-center gap-1.5 whitespace-nowrap"
             >
               <Zap className="w-4 h-4" />
               <span>{t.buyNow}</span>
