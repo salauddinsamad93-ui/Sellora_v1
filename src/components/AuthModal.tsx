@@ -1,8 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { X, AlertCircle, Lock } from "lucide-react";
 import { BD_DIVISIONS, BD_LOCATIONS } from "../data/bdLocations";
-import { STORE_CONFIG } from "../config/storeConfig";
-import { CustomerUser } from "../types/store";
+import { CustomerUser, StoreInfo } from "../types/store";
 import {
   normalizeBDPhone,
   validateBDPhone,
@@ -11,6 +10,7 @@ import {
 import SearchableSelect from "./SearchableSelect";
 
 interface AuthModalProps {
+  store: StoreInfo;
   isOpen: boolean;
   initialTab: "login" | "register";
   checkoutRequiredNotice?: boolean;
@@ -21,6 +21,7 @@ interface AuthModalProps {
 }
 
 export default function AuthModal({
+  store,
   isOpen,
   initialTab,
   checkoutRequiredNotice,
@@ -150,7 +151,7 @@ export default function AuthModal({
 
     const newUser: CustomerUser = {
       id: `cust_${Date.now()}`,
-      store_id: STORE_CONFIG.store_id,
+      store_id: store.id,
       fullName: fullName.trim(),
       mobile: cleanPhone,
       email: email.trim().toLowerCase(),
@@ -291,7 +292,7 @@ export default function AuthModal({
               </button>
 
               <p className="text-center text-xs text-zinc-500 pt-1">
-                New to {STORE_CONFIG.storeName}?{" "}
+                New to {store.name}?{" "}
                 <button
                   type="button"
                   onClick={() => {

@@ -1,13 +1,16 @@
-import { CategoryId } from "../types/store";
+import { CategoryId, StoreInfo } from "../types/store";
 
-export const STORE_CONFIG = {
-  store_id: "store_bd_1001",
-  storeName: "DeshBazaar",
-  tagline: "Everyday Essentials Across Bangladesh",
-  supportPhone: "01711-000000",
-  supportEmail: "care@deshbazaar.com.bd",
-  bkashMerchant: "01711-223344",
-  nagadMerchant: "01811-223344",
+export const DEFAULT_STORE_SETTINGS: StoreInfo = {
+  id: "",
+  slug: "",
+  name: "Online Store",
+  logoUrl: undefined,
+  tagline: "",
+  domain: undefined,
+  supportPhone: "",
+  supportEmail: "",
+  bkashMerchant: "",
+  nagadMerchant: "",
   deliveryFees: {
     insideDhaka: 60,
     outsideDhaka: 120,

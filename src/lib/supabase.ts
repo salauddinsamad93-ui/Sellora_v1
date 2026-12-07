@@ -1,5 +1,5 @@
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
-import { STORE_CONFIG } from "../config/storeConfig";
+import { DEFAULT_STORE_SETTINGS } from "../config/storeConfig";
 import {
   CategoryId,
   Order,
@@ -8,6 +8,7 @@ import {
   ProductSpecs,
   ProductVariant,
   StoreBanner,
+  StoreInfo,
 } from "../types/store";
 
 const VALID_CATEGORIES = new Set<CategoryId>([
@@ -39,12 +40,19 @@ const clientSupabaseUrl = import.meta.env.VITE_SUPABASE_URL as
 const clientSupabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as
   | string
   | undefined;
-const configuredStoreId = import.meta.env.VITE_STORE_ID as string | undefined;
+
+const noCacheFetch: typeof fetch = (input, init) =>
+  fetch(input, {
+    ...init,
+    cache: "no-store",
+  });
 
 export const supabase: SupabaseClient | null =
   isConfiguredValue(clientSupabaseUrl) &&
   isConfiguredValue(clientSupabaseAnonKey)
-    ? createClient(clientSupabaseUrl.trim(), clientSupabaseAnonKey.trim())
+    ? createClient(clientSupabaseUrl.trim(), clientSupabaseAnonKey.trim(), {
+        global: { fetch: noCacheFetch },
+      })
     : null;
 
 function parseJsonIfString<T>(value: unknown, fallback: T): T {
@@ -56,6 +64,206 @@ function parseJsonIfString<T>(value: unknown, fallback: T): T {
     }
   }
   return (value as T) ?? fallback;
+}
+
+function pickString(...values: unknown[]): string {
+  for (const val of values) {
+    if (typeof val === "string" && val.trim().length > 0) {
+      return val.trim();
+    }
+  }
+  return "";
+}
+
+function pickNumber(fallback: number, ...values: unknown[]): number {
+  for (const val of values) {
+    if (val === null || val === undefined || val === "") continue;
+    const num = Number(val);
+    if (Number.isFinite(num) && num >= 0) {
+      return num;
+    }
+  }
+  return fallback;
+}
+
+function normalizeHostname(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, "")
+    .replace(/\/.*$/, "")
+    .replace(/:\d+$/, "")
+    .replace(/^www\./, "");
+}
+
+function rowMatchesDomain(row: Record<string, unknown>, hostname: string): boolean {
+  const target = normalizeHostname(hostname);
+  if (!target) return false;
+
+  const settingsObj = parseJsonIfString<Record<string, unknown>>(row.settings, {});
+  const candidates = [
+    row.domain,
+    row.custom_domain,
+    row.subdomain,
+    row.store_domain,
+    row.website,
+    settingsObj?.domain,
+    settingsObj?.custom_domain,
+  ];
+
+  return candidates.some((candidate) => {
+    if (typeof candidate !== "string" || !candidate.trim()) return false;
+    const normalized = normalizeHostname(candidate);
+    if (!normalized) return false;
+    return normalized === target || target.startsWith(`${normalized}.`);
+  });
+}
+
+export function normalizeSupabaseStore(row: Record<string, unknown>): StoreInfo {
+  const settingsObj = parseJsonIfString<Record<string, unknown>>(row.settings, {});
+  const deliveryObj = parseJsonIfString<Record<string, unknown>>(
+    row.delivery_fees ?? settingsObj?.delivery_fees ?? settingsObj?.deliveryFees,
+    {}
+  );
+
+  const id = pickString(row.id, row.store_id);
+  const name =
+    pickString(
+      row.name,
+      row.store_name,
+      row.title,
+      settingsObj?.store_name,
+      settingsObj?.storeName,
+      settingsObj?.name
+    ) || DEFAULT_STORE_SETTINGS.name;
+
+  const slug = pickString(row.slug, row.store_slug, settingsObj?.slug);
+  const logoUrl =
+    pickString(
+      row.logo_url,
+      row.logo,
+      row.brand_logo,
+      row.avatar_url,
+      settingsObj?.logo_url,
+      settingsObj?.logo
+    ) || undefined;
+
+  const tagline = pickString(
+    row.tagline,
+    row.description,
+    row.subtitle,
+    settingsObj?.tagline,
+    settingsObj?.description
+  );
+
+  const domain =
+    pickString(
+      row.custom_domain,
+      row.domain,
+      row.store_domain,
+      row.subdomain,
+      settingsObj?.custom_domain,
+      settingsObj?.domain
+    ) || undefined;
+
+  const supportPhone = pickString(
+    row.support_phone,
+    row.phone,
+    row.contact_phone,
+    row.whatsapp_number,
+    row.whatsapp,
+    settingsObj?.support_phone,
+    settingsObj?.supportPhone,
+    settingsObj?.phone
+  );
+
+  const supportEmail = pickString(
+    row.support_email,
+    row.email,
+    row.contact_email,
+    settingsObj?.support_email,
+    settingsObj?.supportEmail,
+    settingsObj?.email
+  );
+
+  const bkashMerchant = pickString(
+    row.bkash_number,
+    row.bkash_merchant,
+    row.bkash,
+    settingsObj?.bkash_number,
+    settingsObj?.bkash_merchant,
+    settingsObj?.bkashMerchant
+  );
+
+  const nagadMerchant = pickString(
+    row.nagad_number,
+    row.nagad_merchant,
+    row.nagad,
+    settingsObj?.nagad_number,
+    settingsObj?.nagad_merchant,
+    settingsObj?.nagadMerchant
+  );
+
+  const insideDhaka = pickNumber(
+    DEFAULT_STORE_SETTINGS.deliveryFees.insideDhaka,
+    row.inside_dhaka_fee,
+    row.delivery_fee_inside_dhaka,
+    row.delivery_charge_inside_dhaka,
+    row.inside_dhaka_delivery,
+    deliveryObj?.inside_dhaka,
+    deliveryObj?.insideDhaka,
+    settingsObj?.inside_dhaka_fee,
+    settingsObj?.delivery_fee_inside_dhaka
+  );
+
+  const outsideDhaka = pickNumber(
+    DEFAULT_STORE_SETTINGS.deliveryFees.outsideDhaka,
+    row.outside_dhaka_fee,
+    row.delivery_fee_outside_dhaka,
+    row.delivery_charge_outside_dhaka,
+    row.outside_dhaka_delivery,
+    deliveryObj?.outside_dhaka,
+    deliveryObj?.outsideDhaka,
+    settingsObj?.outside_dhaka_fee,
+    settingsObj?.delivery_fee_outside_dhaka
+  );
+
+  const advancePaymentDiscount = pickNumber(
+    DEFAULT_STORE_SETTINGS.advancePaymentDiscount,
+    row.advance_payment_discount,
+    row.advance_discount,
+    settingsObj?.advance_payment_discount,
+    settingsObj?.advancePaymentDiscount
+  );
+
+  const primaryColor =
+    pickString(
+      row.primary_color,
+      row.brand_color,
+      row.theme_color,
+      settingsObj?.primary_color,
+      settingsObj?.primaryColor
+    ) || undefined;
+
+  return {
+    id,
+    slug,
+    name,
+    logoUrl,
+    tagline,
+    domain,
+    supportPhone,
+    supportEmail,
+    bkashMerchant,
+    nagadMerchant,
+    deliveryFees: {
+      insideDhaka,
+      outsideDhaka,
+    },
+    advancePaymentDiscount,
+    primaryColor,
+    createdAt: typeof row.created_at === "string" ? row.created_at : undefined,
+  };
 }
 
 function normalizeImages(row: Record<string, unknown>): string[] {
@@ -82,7 +290,11 @@ function normalizeCategory(raw: unknown): CategoryId {
     : "Home Appliances") as CategoryId;
 }
 
-function normalizeVariants(row: Record<string, unknown>, fallbackPrice: number, fallbackStock: number): ProductVariant[] {
+function normalizeVariants(
+  row: Record<string, unknown>,
+  fallbackPrice: number,
+  fallbackStock: number
+): ProductVariant[] {
   const parsed = parseJsonIfString<unknown>(row.variants, []);
   if (!Array.isArray(parsed)) return [];
   return parsed
@@ -114,7 +326,9 @@ function normalizeReviews(row: Record<string, unknown>): ProductReview[] {
       photos: Array.isArray(r.photos)
         ? r.photos.filter((p): p is string => typeof p === "string")
         : [],
-      videos: Array.isArray(r.videos) ? (r.videos as ProductReview["videos"]) : undefined,
+      videos: Array.isArray(r.videos)
+        ? (r.videos as ProductReview["videos"])
+        : undefined,
       seller_reply:
         typeof r.seller_reply === "string" ? r.seller_reply : undefined,
       seller_reply_date:
@@ -171,7 +385,7 @@ export function normalizeSupabaseProduct(row: Record<string, unknown>): Product 
 
   return {
     id: String(row.id ?? ""),
-    store_id: String(row.store_id ?? STORE_CONFIG.store_id),
+    store_id: String(row.store_id ?? ""),
     name,
     slug,
     category: normalizeCategory(row.category),
@@ -250,41 +464,172 @@ export function normalizeSupabaseBanner(row: Record<string, unknown>): StoreBann
   };
 }
 
+export interface ActiveStoreQuery {
+  storeSlug?: string | null;
+  storeId?: string | null;
+  domain?: string | null;
+}
+
 /**
- * Fetches live products STRICTLY from the connected Supabase database.
- * NEVER returns hardcoded, mock, sample, or fallback products.
+ * Resolves the active store STRICTLY from Supabase `stores` table:
+ * 1. `?store_id=` URL parameter (exact id match)
+ * 2. `?store=` URL parameter (slug match)
+ * 3. Current domain match against store domain/custom_domain/subdomain
+ * 4. Latest store record from `stores` ordered by `created_at` descending
  */
-export async function fetchProductsFromSupabase(): Promise<Product[]> {
+export async function fetchActiveStoreFromSupabase(
+  query: ActiveStoreQuery = {}
+): Promise<StoreInfo | null> {
+  const storeId = query.storeId?.trim() || "";
+  const storeSlug = query.storeSlug?.trim() || "";
+  const domain =
+    query.domain?.trim() ||
+    (typeof window !== "undefined" ? window.location.hostname : "");
+
   // 1. Direct client-side Supabase query when VITE_SUPABASE_* env vars are configured
   if (supabase) {
     try {
-      let query = supabase.from("products").select("*");
-      if (isConfiguredValue(configuredStoreId)) {
-        query = query.eq("store_id", configuredStoreId.trim());
+      if (storeId) {
+        const { data } = await supabase
+          .from("stores")
+          .select("*")
+          .eq("id", storeId)
+          .limit(1);
+        if (Array.isArray(data) && data[0]) {
+          return normalizeSupabaseStore(data[0] as Record<string, unknown>);
+        }
       }
-      const { data, error } = await query;
-      if (error || !Array.isArray(data)) {
-        return [];
+
+      if (storeSlug) {
+        const { data } = await supabase
+          .from("stores")
+          .select("*")
+          .ilike("slug", storeSlug)
+          .limit(1);
+        if (Array.isArray(data) && data[0]) {
+          return normalizeSupabaseStore(data[0] as Record<string, unknown>);
+        }
       }
-      return data
+
+      // Fetch latest stores ordered by created_at descending (fallback to unordered if created_at absent)
+      let rows: Record<string, unknown>[] = [];
+      const ordered = await supabase
+        .from("stores")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(100);
+
+      if (!ordered.error && Array.isArray(ordered.data)) {
+        rows = ordered.data as Record<string, unknown>[];
+      } else {
+        const fallback = await supabase.from("stores").select("*").limit(100);
+        if (!fallback.error && Array.isArray(fallback.data)) {
+          rows = fallback.data as Record<string, unknown>[];
+        }
+      }
+
+      if (rows.length === 0) return null;
+
+      if (domain) {
+        const domainMatch = rows.find((row) => rowMatchesDomain(row, domain));
+        if (domainMatch) {
+          return normalizeSupabaseStore(domainMatch);
+        }
+      }
+
+      return normalizeSupabaseStore(rows[0]);
+    } catch {
+      return null;
+    }
+  }
+
+  // 2. Server-side Supabase proxy (/api/store) with strict no-cache
+  try {
+    const params = new URLSearchParams();
+    if (storeId) params.set("store_id", storeId);
+    if (storeSlug) params.set("store", storeSlug);
+    if (domain) params.set("domain", domain);
+    params.set("_t", String(Date.now()));
+
+    const response = await fetch(`/api/store?${params.toString()}`, {
+      cache: "no-store",
+      headers: {
+        Accept: "application/json",
+        "Cache-Control": "no-cache",
+      },
+    });
+    if (!response.ok) return null;
+    const payload = (await response.json()) as {
+      store?: Record<string, unknown> | null;
+    };
+    if (!payload.store || typeof payload.store !== "object") return null;
+    return normalizeSupabaseStore(payload.store);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Fetches live products STRICTLY from Supabase `products` table filtered by `store_id`,
+ * ordered by `created_at` descending. NEVER returns mock or fallback products.
+ */
+export async function fetchProductsFromSupabase(
+  storeId: string
+): Promise<Product[]> {
+  const cleanStoreId = storeId.trim();
+  if (!cleanStoreId) return [];
+
+  // 1. Direct client-side Supabase query
+  if (supabase) {
+    try {
+      let rows: Record<string, unknown>[] = [];
+      const ordered = await supabase
+        .from("products")
+        .select("*")
+        .eq("store_id", cleanStoreId)
+        .order("created_at", { ascending: false });
+
+      if (!ordered.error && Array.isArray(ordered.data)) {
+        rows = ordered.data as Record<string, unknown>[];
+      } else {
+        const fallback = await supabase
+          .from("products")
+          .select("*")
+          .eq("store_id", cleanStoreId);
+        if (!fallback.error && Array.isArray(fallback.data)) {
+          rows = fallback.data as Record<string, unknown>[];
+        }
+      }
+
+      return rows
         .filter((row) => row && row.is_active !== false)
-        .map((row) => normalizeSupabaseProduct(row as Record<string, unknown>))
+        .map(normalizeSupabaseProduct)
         .filter((p) => p.id.length > 0 && p.name.length > 0);
     } catch {
       return [];
     }
   }
 
-  // 2. Server-side Supabase proxy (/api/products) when SUPABASE_* env vars are configured on the server
+  // 2. Server-side Supabase proxy (/api/products) with strict no-cache
   try {
-    const response = await fetch("/api/products", {
-      headers: { Accept: "application/json" },
+    const params = new URLSearchParams({
+      store_id: cleanStoreId,
+      _t: String(Date.now()),
+    });
+    const response = await fetch(`/api/products?${params.toString()}`, {
+      cache: "no-store",
+      headers: {
+        Accept: "application/json",
+        "Cache-Control": "no-cache",
+      },
     });
     if (!response.ok) return [];
     const payload = (await response.json()) as { products?: unknown[] };
     if (!Array.isArray(payload.products)) return [];
     return payload.products
-      .filter((row): row is Record<string, unknown> => Boolean(row && typeof row === "object"))
+      .filter((row): row is Record<string, unknown> =>
+        Boolean(row && typeof row === "object")
+      )
       .filter((row) => row.is_active !== false)
       .map(normalizeSupabaseProduct)
       .filter((p) => p.id.length > 0 && p.name.length > 0);
@@ -294,16 +639,37 @@ export async function fetchProductsFromSupabase(): Promise<Product[]> {
 }
 
 /**
- * Fetches live banners STRICTLY from the connected Supabase database (`banners` table).
+ * Fetches live banners STRICTLY from Supabase `banners` table for the active store.
  * Returns [] if the table is empty, absent, or fails—NEVER returns hardcoded banners.
  */
-export async function fetchBannersFromSupabase(): Promise<StoreBanner[]> {
+export async function fetchBannersFromSupabase(
+  storeId: string
+): Promise<StoreBanner[]> {
+  const cleanStoreId = storeId.trim();
+  if (!cleanStoreId) return [];
+
   if (supabase) {
     try {
-      const { data, error } = await supabase.from("banners").select("*");
+      const { data, error } = await supabase
+        .from("banners")
+        .select("*")
+        .eq("store_id", cleanStoreId)
+        .order("created_at", { ascending: false });
+
       if (error || !Array.isArray(data)) {
-        return [];
+        const fallback = await supabase
+          .from("banners")
+          .select("*")
+          .eq("store_id", cleanStoreId);
+        if (fallback.error || !Array.isArray(fallback.data)) {
+          return [];
+        }
+        return fallback.data
+          .filter((row) => row && row.is_active !== false)
+          .map((row) => normalizeSupabaseBanner(row as Record<string, unknown>))
+          .filter((b) => b.id.length > 0 && b.title.length > 0);
       }
+
       return data
         .filter((row) => row && row.is_active !== false)
         .map((row) => normalizeSupabaseBanner(row as Record<string, unknown>))
@@ -314,14 +680,24 @@ export async function fetchBannersFromSupabase(): Promise<StoreBanner[]> {
   }
 
   try {
-    const response = await fetch("/api/banners", {
-      headers: { Accept: "application/json" },
+    const params = new URLSearchParams({
+      store_id: cleanStoreId,
+      _t: String(Date.now()),
+    });
+    const response = await fetch(`/api/banners?${params.toString()}`, {
+      cache: "no-store",
+      headers: {
+        Accept: "application/json",
+        "Cache-Control": "no-cache",
+      },
     });
     if (!response.ok) return [];
     const payload = (await response.json()) as { banners?: unknown[] };
     if (!Array.isArray(payload.banners)) return [];
     return payload.banners
-      .filter((row): row is Record<string, unknown> => Boolean(row && typeof row === "object"))
+      .filter((row): row is Record<string, unknown> =>
+        Boolean(row && typeof row === "object")
+      )
       .filter((row) => row.is_active !== false)
       .map(normalizeSupabaseBanner)
       .filter((b) => b.id.length > 0 && b.title.length > 0);
@@ -355,10 +731,17 @@ export async function fetchOrdersFromSupabase(
   }
 
   try {
-    const response = await fetch(
-      `/api/orders?customer_id=${encodeURIComponent(customerId)}`,
-      { headers: { Accept: "application/json" } }
-    );
+    const params = new URLSearchParams({
+      customer_id: customerId,
+      _t: String(Date.now()),
+    });
+    const response = await fetch(`/api/orders?${params.toString()}`, {
+      cache: "no-store",
+      headers: {
+        Accept: "application/json",
+        "Cache-Control": "no-cache",
+      },
+    });
     if (!response.ok) return null;
     const payload = (await response.json()) as {
       orders?: Order[];
@@ -384,6 +767,7 @@ export async function createOrderInSupabase(order: Order): Promise<void> {
   try {
     await fetch("/api/orders", {
       method: "POST",
+      cache: "no-store",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(order),
     });
@@ -408,6 +792,7 @@ export async function updateOrderStatusInSupabase(
   try {
     await fetch(`/api/orders/${encodeURIComponent(orderId)}`, {
       method: "PATCH",
+      cache: "no-store",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(updates),
     });
@@ -431,6 +816,7 @@ export async function deleteOrdersInSupabase(orderIds: string[]): Promise<void> 
   try {
     await fetch("/api/orders", {
       method: "DELETE",
+      cache: "no-store",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ orderIds }),
     });

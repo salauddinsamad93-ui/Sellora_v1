@@ -19,7 +19,6 @@ import {
   Check,
   CheckSquare,
 } from "lucide-react";
-import { STORE_CONFIG } from "../config/storeConfig";
 import { CustomerUser, Order, OrderStatus, Product } from "../types/store";
 import { formatTaka } from "../utils/formatters";
 import { processImageFile } from "../utils/imageUpload";
@@ -36,6 +35,7 @@ export type OrderBucketFilter =
   | "returns_cancellations";
 
 interface AccountPageProps {
+  storeName: string;
   currentUser: CustomerUser | null;
   avatarUrl: string | null;
   language: AppLanguage;
@@ -548,6 +548,7 @@ function OrderHistoryCard({
 }
 
 export default function AccountPage({
+  storeName,
   currentUser,
   avatarUrl,
   language,
@@ -1097,7 +1098,7 @@ export default function AccountPage({
               ) : (
                 <div className="space-y-1.5">
                   <h1 className="text-base sm:text-lg font-extrabold text-white">
-                    {t.welcomeGuest(STORE_CONFIG.storeName)}
+                    {t.welcomeGuest(storeName)}
                   </h1>
                   <button
                     type="button"

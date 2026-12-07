@@ -32,6 +32,16 @@ function isConfiguredEnv(val: string | undefined): val is string {
   return true;
 }
 
+function setNoCacheHeaders(res: express.Response): void {
+  res.setHeader(
+    "Cache-Control",
+    "no-store, no-cache, must-revalidate, proxy-revalidate"
+  );
+  res.setHeader("Pragma", "no-cache");
+  res.setHeader("Expires", "0");
+  res.setHeader("Surrogate-Control", "no-store");
+}
+
 function getServerSupabase(): SupabaseClient | null {
   const url = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
   const key =
@@ -46,7 +56,111 @@ function getServerSupabase(): SupabaseClient | null {
 
   return createClient(url.trim(), key.trim(), {
     auth: { persistSession: false },
+    global: {
+      fetch: (input, init) => fetch(input, { ...init, cache: "no-store" }),
+    },
   });
+}
+
+function normalizeHostname(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, "")
+    .replace(/\/.*$/, "")
+    .replace(/:\d+$/, "")
+    .replace(/^www\./, "");
+}
+
+function serverRowMatchesDomain(
+  row: Record<string, unknown>,
+  hostname: string
+): boolean {
+  const target = normalizeHostname(hostname);
+  if (!target) return false;
+  let settingsObj: Record<string, unknown> = {};
+  if (typeof row.settings === "string") {
+    try {
+      settingsObj = JSON.parse(row.settings) as Record<string, unknown>;
+    } catch {
+      settingsObj = {};
+    }
+  } else if (row.settings && typeof row.settings === "object") {
+    settingsObj = row.settings as Record<string, unknown>;
+  }
+
+  const candidates = [
+    row.domain,
+    row.custom_domain,
+    row.subdomain,
+    row.store_domain,
+    row.website,
+    settingsObj?.domain,
+    settingsObj?.custom_domain,
+  ];
+
+  return candidates.some((candidate) => {
+    if (typeof candidate !== "string" || !candidate.trim()) return false;
+    const normalized = normalizeHostname(candidate);
+    if (!normalized) return false;
+    return normalized === target || target.startsWith(`${normalized}.`);
+  });
+}
+
+async function resolveActiveStoreOnServer(
+  supabase: SupabaseClient,
+  opts: { storeId?: string; storeSlug?: string; domain?: string }
+): Promise<Record<string, unknown> | null> {
+  const storeId = (opts.storeId || "").trim();
+  const storeSlug = (opts.storeSlug || "").trim();
+  const domain = (opts.domain || "").trim();
+
+  if (storeId) {
+    const { data } = await supabase
+      .from("stores")
+      .select("*")
+      .eq("id", storeId)
+      .limit(1);
+    if (Array.isArray(data) && data[0]) {
+      return data[0] as Record<string, unknown>;
+    }
+  }
+
+  if (storeSlug) {
+    const { data } = await supabase
+      .from("stores")
+      .select("*")
+      .ilike("slug", storeSlug)
+      .limit(1);
+    if (Array.isArray(data) && data[0]) {
+      return data[0] as Record<string, unknown>;
+    }
+  }
+
+  let rows: Record<string, unknown>[] = [];
+  const ordered = await supabase
+    .from("stores")
+    .select("*")
+    .order("created_at", { ascending: false })
+    .limit(100);
+
+  if (!ordered.error && Array.isArray(ordered.data)) {
+    rows = ordered.data as Record<string, unknown>[];
+  } else {
+    const fallback = await supabase.from("stores").select("*").limit(100);
+    if (!fallback.error && Array.isArray(fallback.data)) {
+      rows = fallback.data as Record<string, unknown>[];
+    }
+  }
+
+  if (rows.length === 0) return null;
+
+  if (domain) {
+    const domainMatch = rows.find((row) => serverRowMatchesDomain(row, domain));
+    if (domainMatch) return domainMatch;
+  }
+
+  return rows[0];
 }
 
 function stripMerchantPricing(row: Record<string, unknown>): Record<string, unknown> {
@@ -60,8 +174,43 @@ async function startServer() {
   const app = express();
   app.use(express.json({ limit: "12mb" }));
 
-  // Live Supabase Products Endpoint (Strictly ZERO mock or fallback data)
-  app.get("/api/products", async (_req, res) => {
+  // Live Supabase Active Store Endpoint (?store_id= -> ?store= -> domain -> latest store)
+  app.get("/api/store", async (req, res) => {
+    setNoCacheHeaders(res);
+    const supabase = getServerSupabase();
+    if (!supabase) {
+      res.json({ store: null, connected: false });
+      return;
+    }
+
+    try {
+      const storeId =
+        typeof req.query.store_id === "string" ? req.query.store_id.trim() : "";
+      const storeSlug =
+        typeof req.query.store === "string" ? req.query.store.trim() : "";
+      const queryDomain =
+        typeof req.query.domain === "string" ? req.query.domain.trim() : "";
+      const headerHost =
+        (typeof req.headers["x-forwarded-host"] === "string"
+          ? req.headers["x-forwarded-host"]
+          : req.headers.host) || "";
+      const domain = queryDomain || headerHost;
+
+      const store = await resolveActiveStoreOnServer(supabase, {
+        storeId,
+        storeSlug,
+        domain,
+      });
+
+      res.json({ store, connected: true });
+    } catch {
+      res.json({ store: null, connected: true });
+    }
+  });
+
+  // Live Supabase Products Endpoint filtered by store_id, ordered by created_at DESC (ZERO mock/fallback)
+  app.get("/api/products", async (req, res) => {
+    setNoCacheHeaders(res);
     const supabase = getServerSupabase();
     if (!supabase) {
       res.json({ products: [], connected: false });
@@ -69,21 +218,57 @@ async function startServer() {
     }
 
     try {
-      const storeId =
-        process.env.SUPABASE_STORE_ID || process.env.VITE_STORE_ID;
-      let query = supabase.from("products").select("*");
-      if (isConfiguredEnv(storeId)) {
-        query = query.eq("store_id", storeId.trim());
+      let storeId =
+        typeof req.query.store_id === "string" ? req.query.store_id.trim() : "";
+
+      if (!storeId) {
+        const storeSlug =
+          typeof req.query.store === "string" ? req.query.store.trim() : "";
+        const domain =
+          (typeof req.query.domain === "string" ? req.query.domain.trim() : "") ||
+          (typeof req.headers["x-forwarded-host"] === "string"
+            ? req.headers["x-forwarded-host"]
+            : req.headers.host) ||
+          "";
+        const activeStore = await resolveActiveStoreOnServer(supabase, {
+          storeSlug,
+          domain,
+        });
+        storeId =
+          activeStore && typeof activeStore.id === "string"
+            ? activeStore.id
+            : activeStore && activeStore.id !== undefined
+            ? String(activeStore.id)
+            : "";
       }
-      const { data, error } = await query;
-      if (error || !Array.isArray(data)) {
+
+      if (!storeId) {
         res.json({ products: [], connected: true });
         return;
       }
 
-      const safeProducts = data
+      let rows: Record<string, unknown>[] = [];
+      const ordered = await supabase
+        .from("products")
+        .select("*")
+        .eq("store_id", storeId)
+        .order("created_at", { ascending: false });
+
+      if (!ordered.error && Array.isArray(ordered.data)) {
+        rows = ordered.data as Record<string, unknown>[];
+      } else {
+        const fallback = await supabase
+          .from("products")
+          .select("*")
+          .eq("store_id", storeId);
+        if (!fallback.error && Array.isArray(fallback.data)) {
+          rows = fallback.data as Record<string, unknown>[];
+        }
+      }
+
+      const safeProducts = rows
         .filter((row) => row && row.is_active !== false)
-        .map((row) => stripMerchantPricing(row as Record<string, unknown>));
+        .map((row) => stripMerchantPricing(row));
 
       res.json({ products: safeProducts, connected: true });
     } catch {
@@ -91,8 +276,9 @@ async function startServer() {
     }
   });
 
-  // Live Supabase Banners Endpoint (Strictly ZERO hardcoded banners)
-  app.get("/api/banners", async (_req, res) => {
+  // Live Supabase Banners Endpoint filtered by store_id (ZERO hardcoded banners)
+  app.get("/api/banners", async (req, res) => {
+    setNoCacheHeaders(res);
     const supabase = getServerSupabase();
     if (!supabase) {
       res.json({ banners: [], connected: false });
@@ -100,11 +286,32 @@ async function startServer() {
     }
 
     try {
-      const { data, error } = await supabase.from("banners").select("*");
-      if (error || !Array.isArray(data)) {
+      const storeId =
+        typeof req.query.store_id === "string" ? req.query.store_id.trim() : "";
+      if (!storeId) {
         res.json({ banners: [], connected: true });
         return;
       }
+
+      const ordered = await supabase
+        .from("banners")
+        .select("*")
+        .eq("store_id", storeId)
+        .order("created_at", { ascending: false });
+
+      let data = ordered.data;
+      if (ordered.error || !Array.isArray(data)) {
+        const fallback = await supabase
+          .from("banners")
+          .select("*")
+          .eq("store_id", storeId);
+        if (fallback.error || !Array.isArray(fallback.data)) {
+          res.json({ banners: [], connected: true });
+          return;
+        }
+        data = fallback.data;
+      }
+
       const activeBanners = data.filter((row) => row && row.is_active !== false);
       res.json({ banners: activeBanners, connected: true });
     } catch {
@@ -114,6 +321,7 @@ async function startServer() {
 
   // Live Supabase Orders Endpoints (Strictly ZERO demo/mock orders)
   app.get("/api/orders", async (req, res) => {
+    setNoCacheHeaders(res);
     const supabase = getServerSupabase();
     const customerId =
       typeof req.query.customer_id === "string"

@@ -169,3 +169,22 @@ export interface StoreBanner {
   gradient?: string;
 }
 
+export interface StoreInfo {
+  id: string;
+  slug: string;
+  name: string;
+  logoUrl?: string;
+  tagline: string;
+  domain?: string;
+  supportPhone: string;
+  supportEmail: string;
+  bkashMerchant: string;
+  nagadMerchant: string;
+  deliveryFees: {
+    insideDhaka: number;
+    outsideDhaka: number;
+  };
+  advancePaymentDiscount: number;
+  primaryColor?: string;
+  createdAt?: string;
+}

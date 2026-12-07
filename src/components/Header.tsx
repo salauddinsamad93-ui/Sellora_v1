@@ -1,11 +1,11 @@
 import React, { useState, useRef, useEffect, useMemo } from "react";
 import { Search, Camera, X, ArrowUpLeft } from "lucide-react";
-import { STORE_CONFIG } from "../config/storeConfig";
-import { Product } from "../types/store";
+import { Product, StoreInfo } from "../types/store";
 import { getSearchSuggestions } from "../utils/searchEngine";
 import { AppLanguage, getTranslations } from "../utils/i18n";
 
 interface HeaderProps {
+  store: StoreInfo;
   products: Product[];
   searchQuery: string;
   searchHistory: string[];
@@ -16,6 +16,7 @@ interface HeaderProps {
 }
 
 export default function Header({
+  store,
   products,
   searchQuery,
   searchHistory,
@@ -24,6 +25,11 @@ export default function Header({
   onGoHome,
   onOpenImageSearch,
 }: HeaderProps) {
+  const [logoFailed, setLogoFailed] = useState(false);
+
+  useEffect(() => {
+    setLogoFailed(false);
+  }, [store.logoUrl]);
   const [inputVal, setInputVal] = useState(searchQuery || "");
   const [showDropdown, setShowDropdown] = useState(false);
   const searchWrapperRef = useRef<HTMLDivElement>(null);
@@ -75,7 +81,7 @@ export default function Header({
   return (
     <header className="sticky top-0 z-40 w-full max-w-full bg-white border-b border-zinc-200 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
       <div className="w-full max-w-7xl mx-auto px-3 sm:px-5 h-14 sm:h-[60px] flex items-center gap-2.5 sm:gap-5">
-        {/* Compact Store Branding */}
+        {/* Live Store Branding from Supabase */}
         <button
           type="button"
           onClick={() => {
@@ -83,9 +89,17 @@ export default function Header({
             setShowDropdown(false);
             onGoHome();
           }}
-          className="font-display text-base sm:text-xl font-extrabold tracking-tight text-[#F85606] whitespace-nowrap shrink-0 hover:opacity-90 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F85606] rounded"
+          className="inline-flex items-center gap-2 font-display text-base sm:text-xl font-extrabold tracking-tight text-[#F85606] whitespace-nowrap shrink-0 max-w-[160px] sm:max-w-[240px] hover:opacity-90 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F85606] rounded"
         >
-          {STORE_CONFIG.storeName}
+          {store.logoUrl && !logoFailed && (
+            <img
+              src={store.logoUrl}
+              alt={store.name}
+              onError={() => setLogoFailed(true)}
+              className="h-7 sm:h-8 w-auto max-w-[36px] sm:max-w-[44px] object-contain rounded shrink-0"
+            />
+          )}
+          <span className="truncate">{store.name}</span>
         </button>
 
         {/* Wide Smart Search Bar with Integrated Camera (Image Search) Icon */}

@@ -6,7 +6,6 @@ import {
   AlertCircle,
   Edit3,
 } from "lucide-react";
-import { STORE_CONFIG } from "../config/storeConfig";
 import { BD_DIVISIONS, BD_LOCATIONS } from "../data/bdLocations";
 import {
   CartItem,
@@ -14,6 +13,7 @@ import {
   CustomerUser,
   Order,
   PaymentMethod,
+  StoreInfo,
 } from "../types/store";
 import {
   calculateDeliveryFee,
@@ -27,6 +27,7 @@ import ProductVisual from "./ProductVisual";
 import SearchableSelect from "./SearchableSelect";
 
 interface CheckoutPageProps {
+  store: StoreInfo;
   currentUser: CustomerUser;
   items: CartItem[];
   initialAdvancePayment: boolean;
@@ -39,6 +40,7 @@ interface CheckoutPageProps {
 }
 
 export default function CheckoutPage({
+  store,
   currentUser,
   items,
   initialAdvancePayment,
@@ -97,9 +99,12 @@ export default function CheckoutPage({
     (sum, item) => sum + item.final_agreed_price * item.quantity,
     0
   );
-  const deliveryCharge = calculateDeliveryFee(address.district);
+  const deliveryCharge = calculateDeliveryFee(
+    address.district,
+    store.deliveryFees
+  );
   const isAdvance = paymentMethod !== "COD";
-  const advanceDiscount = isAdvance ? STORE_CONFIG.advancePaymentDiscount : 0;
+  const advanceDiscount = isAdvance ? store.advancePaymentDiscount : 0;
   const grandTotal = Math.max(0, subtotal + deliveryCharge - advanceDiscount);
 
   const handleConfirmOrder = (e: React.FormEvent) => {
@@ -147,8 +152,8 @@ export default function CheckoutPage({
     const pendingUntil = new Date(now.getTime() + 12 * 60 * 60 * 1000);
 
     const order: Order = {
-      order_id: `DB-${Math.floor(100000 + Math.random() * 900000)}`,
-      store_id: STORE_CONFIG.store_id,
+      order_id: `ORD-${Math.floor(100000 + Math.random() * 900000)}`,
+      store_id: store.id,
       customer_id: currentUser.id,
       customer_name: currentUser.fullName,
       customer_mobile: currentUser.mobile,
@@ -356,8 +361,8 @@ export default function CheckoutPage({
                   {address.upazila}, {address.district}, {address.division} ·{" "}
                   <span className="font-semibold text-zinc-800 tabular-nums">
                     {isInsideDhaka(address.district)
-                      ? "Inside Dhaka (৳60)"
-                      : "Outside Dhaka (৳120)"}
+                      ? `Inside Dhaka (${formatTaka(store.deliveryFees.insideDhaka)})`
+                      : `Outside Dhaka (${formatTaka(store.deliveryFees.outsideDhaka)})`}
                   </span>
                 </p>
               </div>
@@ -480,15 +485,20 @@ export default function CheckoutPage({
                       {t.advanceBkash}
                     </p>
                     <span className="text-xs font-bold text-emerald-700 tabular-nums">
-                      -৳{STORE_CONFIG.advancePaymentDiscount} Off
+                      -৳{store.advancePaymentDiscount} Off
                     </span>
                   </div>
                   <p className="text-xs text-zinc-500 mt-0.5">
-                    Merchant bKash{" "}
-                    <span className="font-mono font-semibold text-zinc-800">
-                      {STORE_CONFIG.bkashMerchant}
-                    </span>{" "}
-                    · {t.advancePaymentSub}
+                    {store.bkashMerchant ? (
+                      <>
+                        Merchant bKash{" "}
+                        <span className="font-mono font-semibold text-zinc-800">
+                          {store.bkashMerchant}
+                        </span>{" "}
+                        ·{" "}
+                      </>
+                    ) : null}
+                    {t.advancePaymentSub}
                   </p>
                 </div>
               </label>
@@ -513,15 +523,20 @@ export default function CheckoutPage({
                       {t.advanceNagad}
                     </p>
                     <span className="text-xs font-bold text-emerald-700 tabular-nums">
-                      -৳{STORE_CONFIG.advancePaymentDiscount} Off
+                      -৳{store.advancePaymentDiscount} Off
                     </span>
                   </div>
                   <p className="text-xs text-zinc-500 mt-0.5">
-                    Merchant Nagad{" "}
-                    <span className="font-mono font-semibold text-zinc-800">
-                      {STORE_CONFIG.nagadMerchant}
-                    </span>{" "}
-                    · {t.advancePaymentSub}
+                    {store.nagadMerchant ? (
+                      <>
+                        Merchant Nagad{" "}
+                        <span className="font-mono font-semibold text-zinc-800">
+                          {store.nagadMerchant}
+                        </span>{" "}
+                        ·{" "}
+                      </>
+                    ) : null}
+                    {t.advancePaymentSub}
                   </p>
                 </div>
               </label>

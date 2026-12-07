@@ -1,4 +1,4 @@
-import { STORE_CONFIG } from "../config/storeConfig";
+import { DEFAULT_STORE_SETTINGS } from "../config/storeConfig";
 import { Product } from "../types/store";
 
 export function formatTaka(amount: number): string {
@@ -19,12 +19,13 @@ export function validateEmail(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test((email || "").trim());
 }
 
-export function calculateDeliveryFee(district?: string): number {
-  if (!district) return STORE_CONFIG.deliveryFees.insideDhaka;
+export function calculateDeliveryFee(
+  district?: string,
+  fees: { insideDhaka: number; outsideDhaka: number } = DEFAULT_STORE_SETTINGS.deliveryFees
+): number {
+  if (!district) return fees.insideDhaka;
   const normalized = district.trim().toLowerCase();
-  return normalized === "dhaka"
-    ? STORE_CONFIG.deliveryFees.insideDhaka
-    : STORE_CONFIG.deliveryFees.outsideDhaka;
+  return normalized === "dhaka" ? fees.insideDhaka : fees.outsideDhaka;
 }
 
 export function isInsideDhaka(district?: string): boolean {

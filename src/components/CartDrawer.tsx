@@ -1,8 +1,7 @@
 import React from "react";
 import { X, Minus, Plus, Trash2, ShoppingCart, ArrowRight } from "lucide-react";
-import { STORE_CONFIG } from "../config/storeConfig";
 import { ALL_DISTRICTS } from "../data/bdLocations";
-import { CartItem } from "../types/store";
+import { CartItem, StoreInfo } from "../types/store";
 import {
   calculateDeliveryFee,
   formatTaka,
@@ -13,6 +12,7 @@ import ProductVisual from "./ProductVisual";
 import SearchableSelect from "./SearchableSelect";
 
 interface CartDrawerProps {
+  store: StoreInfo;
   isOpen: boolean;
   items: CartItem[];
   selectedDistrict: string;
@@ -28,6 +28,7 @@ interface CartDrawerProps {
 }
 
 export default function CartDrawer({
+  store,
   isOpen,
   items,
   selectedDistrict,
@@ -50,10 +51,12 @@ export default function CartDrawer({
     0
   );
   const deliveryCharge =
-    items.length > 0 ? calculateDeliveryFee(selectedDistrict) : 0;
+    items.length > 0
+      ? calculateDeliveryFee(selectedDistrict, store.deliveryFees)
+      : 0;
   const advanceDiscount =
     items.length > 0 && advancePaymentEnabled
-      ? STORE_CONFIG.advancePaymentDiscount
+      ? store.advancePaymentDiscount
       : 0;
   const grandTotal = Math.max(0, subtotal + deliveryCharge - advanceDiscount);
 
@@ -61,8 +64,8 @@ export default function CartDrawer({
     value: dist,
     label:
       dist === "Dhaka"
-        ? "Dhaka (Inside Dhaka — ৳60)"
-        : `${dist} (Outside Dhaka — ৳120)`,
+        ? `Dhaka (Inside Dhaka — ${formatTaka(store.deliveryFees.insideDhaka)})`
+        : `${dist} (Outside Dhaka — ${formatTaka(store.deliveryFees.outsideDhaka)})`,
   }));
 
   const totalItems = items.reduce((sum, i) => sum + i.quantity, 0);
@@ -210,8 +213,8 @@ export default function CartDrawer({
                   </span>
                   <span className="text-zinc-600 font-medium tabular-nums">
                     {isInsideDhaka(selectedDistrict)
-                      ? "Inside Dhaka · ৳60"
-                      : "Outside Dhaka · ৳120"}
+                      ? `Inside Dhaka · ${formatTaka(store.deliveryFees.insideDhaka)}`
+                      : `Outside Dhaka · ${formatTaka(store.deliveryFees.outsideDhaka)}`}
                   </span>
                 </div>
                 <SearchableSelect

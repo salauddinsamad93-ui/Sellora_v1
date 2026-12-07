@@ -16,9 +16,9 @@ import {
   BellRing,
 } from "lucide-react";
 import { BD_DIVISIONS, BD_LOCATIONS } from "../data/bdLocations";
-import { STORE_CONFIG } from "../config/storeConfig";
-import { CustomerAddress, CustomerUser } from "../types/store";
+import { CustomerAddress, CustomerUser, StoreInfo } from "../types/store";
 import {
+  formatTaka,
   normalizeBDPhone,
   validateBDPhone,
   validateEmail,
@@ -44,6 +44,7 @@ type SettingsSection =
   | "policies";
 
 interface SettingsPageProps {
+  store: StoreInfo;
   currentUser: CustomerUser | null;
   avatarUrl: string | null;
   language: AppLanguage;
@@ -72,6 +73,7 @@ function getInitials(name: string): string {
 }
 
 export default function SettingsPage({
+  store,
   currentUser,
   avatarUrl,
   language,
@@ -828,19 +830,29 @@ export default function SettingsPage({
               {t.nationwideDelivery} & {t.advanceDiscountTitle}
             </h3>
             <p className="text-xs text-zinc-600 leading-relaxed">
-              {t.insideDhakaFee} · {t.outsideDhakaFee}. {t.advanceDiscountDesc}
+              {language === "bn"
+                ? `ঢাকার ভেতরে ${formatTaka(store.deliveryFees.insideDhaka)} · ঢাকার বাইরে ${formatTaka(store.deliveryFees.outsideDhaka)}`
+                : `Inside Dhaka ${formatTaka(store.deliveryFees.insideDhaka)} · Outside Dhaka ${formatTaka(store.deliveryFees.outsideDhaka)}`}
+              . {t.advanceDiscountDesc}
             </p>
           </div>
           <div className="p-4 space-y-1">
             <h3 className="text-sm font-bold text-zinc-950">
               {t.customerCare}
             </h3>
-            <p className="text-xs text-zinc-600 font-mono">
-              Hotline: {STORE_CONFIG.supportPhone} (9 AM – 10 PM)
-            </p>
-            <p className="text-xs text-zinc-600">
-              Email: {STORE_CONFIG.supportEmail}
-            </p>
+            {store.supportPhone && (
+              <p className="text-xs text-zinc-600 font-mono">
+                Hotline: {store.supportPhone}
+              </p>
+            )}
+            {store.supportEmail && (
+              <p className="text-xs text-zinc-600">
+                Email: {store.supportEmail}
+              </p>
+            )}
+            {!store.supportPhone && !store.supportEmail && (
+              <p className="text-xs text-zinc-500">{store.name}</p>
+            )}
           </div>
         </section>
       );

@@ -5,7 +5,7 @@
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { CheckCircle2, Bell, X, Clock, Truck, Sparkles, Package } from "lucide-react";
-import { CATEGORIES, STORE_CONFIG } from "./config/storeConfig";
+import { CATEGORIES, DEFAULT_STORE_SETTINGS } from "./config/storeConfig";
 import {
   CartItem,
   CategoryId,
@@ -16,15 +16,18 @@ import {
   ProductVariant,
   SortOption,
   StoreBanner,
+  StoreInfo,
 } from "./types/store";
 import {
   createOrderInSupabase,
   deleteOrdersInSupabase,
+  fetchActiveStoreFromSupabase,
   fetchBannersFromSupabase,
   fetchOrdersFromSupabase,
   fetchProductsFromSupabase,
   updateOrderStatusInSupabase,
 } from "./lib/supabase";
+import { formatTaka } from "./utils/formatters";
 import { searchProducts } from "./utils/searchEngine";
 import {
   AppLanguage,
@@ -66,18 +69,18 @@ interface RecentlyViewedEntry {
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 
 const STORAGE_KEYS = {
-  cart: `${STORE_CONFIG.store_id}_cart`,
-  users: `${STORE_CONFIG.store_id}_users`,
-  activeUser: `${STORE_CONFIG.store_id}_active_user_id`,
-  orders: `${STORE_CONFIG.store_id}_orders`,
-  recentlyViewed: `${STORE_CONFIG.store_id}_recently_viewed`,
-  notifications: `${STORE_CONFIG.store_id}_notifications`,
-  language: `${STORE_CONFIG.store_id}_language`,
-  notifPrefs: `${STORE_CONFIG.store_id}_notif_prefs`,
-  searchHistory: `${STORE_CONFIG.store_id}_search_history`,
-  categoryAffinity: `${STORE_CONFIG.store_id}_category_affinity`,
-  guestAvatar: `${STORE_CONFIG.store_id}_guest_avatar`,
-  wishlist: `${STORE_CONFIG.store_id}_wishlist`,
+  cart: "storefront_cart",
+  users: "storefront_users",
+  activeUser: "storefront_active_user_id",
+  orders: "storefront_orders",
+  recentlyViewed: "storefront_recently_viewed",
+  notifications: "storefront_notifications",
+  language: "storefront_language",
+  notifPrefs: "storefront_notif_prefs",
+  searchHistory: "storefront_search_history",
+  categoryAffinity: "storefront_category_affinity",
+  guestAvatar: "storefront_guest_avatar",
+  wishlist: "storefront_wishlist",
 };
 
 const LEGACY_DEMO_ORDER_IDS = new Set([
@@ -207,7 +210,10 @@ export default function App() {
   const [guestAvatar, setGuestAvatar] = useState<string | null>(() =>
     readStorage<string | null>(STORAGE_KEYS.guestAvatar, null)
   );
-  // Live Supabase Catalog & Banners (Strictly ZERO mock or fallback arrays)
+  // Live Supabase Active Store, Catalog & Banners (Never cached in localStorage; ZERO mock/fallback arrays)
+  const [activeStore, setActiveStore] = useState<StoreInfo>(
+    DEFAULT_STORE_SETTINGS
+  );
   const [products, setProducts] = useState<Product[]>([]);
   const [banners, setBanners] = useState<StoreBanner[]>([]);
   const [isLoadingProducts, setIsLoadingProducts] = useState(true);
@@ -246,9 +252,31 @@ export default function App() {
   const loadLiveCatalog = useCallback(async () => {
     setIsLoadingProducts(true);
     try {
+      const params = new URLSearchParams(window.location.search);
+      const storeSlug = params.get("store");
+      const storeId = params.get("store_id");
+      const domain = window.location.hostname;
+
+      const resolvedStore = await fetchActiveStoreFromSupabase({
+        storeSlug,
+        storeId,
+        domain,
+      });
+
+      if (!resolvedStore || !resolvedStore.id) {
+        setActiveStore(DEFAULT_STORE_SETTINGS);
+        document.title = DEFAULT_STORE_SETTINGS.name;
+        setProducts([]);
+        setBanners([]);
+        return;
+      }
+
+      setActiveStore(resolvedStore);
+      document.title = resolvedStore.name;
+
       const [liveProducts, liveBanners] = await Promise.all([
-        fetchProductsFromSupabase(),
-        fetchBannersFromSupabase(),
+        fetchProductsFromSupabase(resolvedStore.id),
+        fetchBannersFromSupabase(resolvedStore.id),
       ]);
       setProducts(liveProducts);
       setBanners(liveBanners);
@@ -1194,6 +1222,7 @@ export default function App() {
       }`}
     >
       <Header
+        store={activeStore}
         products={products}
         searchQuery={searchQuery}
         searchHistory={searchHistory}
@@ -1276,6 +1305,7 @@ export default function App() {
 
         {view === "checkout" && currentUser && (
           <CheckoutPage
+            store={activeStore}
             currentUser={currentUser}
             items={cart}
             initialAdvancePayment={advancePaymentEnabled}
@@ -1318,6 +1348,7 @@ export default function App() {
 
         {view === "account" && (
           <AccountPage
+            storeName={activeStore.name}
             currentUser={currentUser}
             avatarUrl={activeAvatarUrl}
             language={language}
@@ -1370,6 +1401,7 @@ export default function App() {
 
         {view === "settings" && (
           <SettingsPage
+            store={activeStore}
             currentUser={currentUser}
             avatarUrl={activeAvatarUrl}
             language={language}
@@ -1410,14 +1442,23 @@ export default function App() {
       <footer className="mt-10 bg-white border-t border-zinc-200/80">
         <div className="max-w-7xl mx-auto px-4 sm:px-5 py-8 grid sm:grid-cols-2 lg:grid-cols-4 gap-6 text-sm">
           <div className="space-y-2">
-            <p className="font-display text-lg font-extrabold text-[#F85606]">
-              {STORE_CONFIG.storeName}
-            </p>
-            <p className="text-zinc-500 text-xs leading-relaxed max-w-xs">
-              {language === "bn"
-                ? "বাংলাদেশের ৮ বিভাগ ও ৬৪ জেলায় নির্ভরযোগ্য হোম ডেলিভারি ও সেরা মানের দৈনন্দিন পণ্য।"
-                : `${STORE_CONFIG.tagline}. Authentic everyday products delivered across all 8 divisions & 64 districts of Bangladesh.`}
-            </p>
+            <div className="flex items-center gap-2">
+              {activeStore.logoUrl && (
+                <img
+                  src={activeStore.logoUrl}
+                  alt={activeStore.name}
+                  className="h-7 w-auto max-w-[36px] object-contain rounded shrink-0"
+                />
+              )}
+              <p className="font-display text-lg font-extrabold text-[#F85606]">
+                {activeStore.name}
+              </p>
+            </div>
+            {activeStore.tagline && (
+              <p className="text-zinc-500 text-xs leading-relaxed max-w-xs">
+                {activeStore.tagline}
+              </p>
+            )}
           </div>
 
           <div className="space-y-2">
@@ -1462,17 +1503,24 @@ export default function App() {
             <p className="font-semibold text-zinc-900 text-xs">
               {t.customerCare}
             </p>
-            <p className="text-xs text-zinc-600 font-mono">
-              Hotline: {STORE_CONFIG.supportPhone}
-            </p>
-            <p className="text-xs text-zinc-600">{STORE_CONFIG.supportEmail}</p>
+            {activeStore.supportPhone && (
+              <p className="text-xs text-zinc-600 font-mono">
+                Hotline: {activeStore.supportPhone}
+              </p>
+            )}
+            {activeStore.supportEmail && (
+              <p className="text-xs text-zinc-600">{activeStore.supportEmail}</p>
+            )}
             <p className="text-xs text-zinc-500">
-              {t.insideDhakaFee} · {t.outsideDhakaFee} · {t.advanceDiscountTitle}
+              {language === "bn"
+                ? `ঢাকার ভেতরে ${formatTaka(activeStore.deliveryFees.insideDhaka)} · ঢাকার বাইরে ${formatTaka(activeStore.deliveryFees.outsideDhaka)}`
+                : `Inside Dhaka ${formatTaka(activeStore.deliveryFees.insideDhaka)} · Outside Dhaka ${formatTaka(activeStore.deliveryFees.outsideDhaka)}`}{" "}
+              · {t.advanceDiscountTitle}
             </p>
           </div>
         </div>
         <div className="border-t border-zinc-100 py-3.5 px-4 sm:px-5 text-center text-xs text-zinc-500">
-          © {new Date().getFullYear()} {STORE_CONFIG.storeName}.{" "}
+          © {new Date().getFullYear()} {activeStore.name}.{" "}
           {t.allRightsReserved}
         </div>
       </footer>
@@ -1525,6 +1573,7 @@ export default function App() {
 
       {/* Slide-Over Cart Drawer */}
       <CartDrawer
+        store={activeStore}
         isOpen={cartOpen}
         items={cart}
         selectedDistrict={cartDistrict}
@@ -1541,6 +1590,7 @@ export default function App() {
 
       {/* Mandatory Login / Registration Modal */}
       <AuthModal
+        store={activeStore}
         isOpen={authModalOpen}
         initialTab={authInitialTab}
         checkoutRequiredNotice={checkoutAuthNotice}
