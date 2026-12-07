@@ -636,12 +636,8 @@ export default function AccountPage({
   const userOrders = useMemo(
     () =>
       currentUser
-        ? orders.filter(
-            (o) =>
-              o.customer_id === currentUser.id ||
-              o.customer_id === "store_customer_demo"
-          )
-        : orders.filter((o) => o.customer_id === "store_customer_demo"),
+        ? orders.filter((o) => o.customer_id === currentUser.id)
+        : [],
     [orders, currentUser]
   );
 

@@ -336,7 +336,20 @@ export default function SearchResultsPage({
         </div>
       )}
 
-      {allBaseMatches.length === 0 ? (
+      {products.length === 0 ? (
+        <div className="bg-white rounded-xl border border-zinc-200/80 p-12 text-center space-y-3">
+          <p className="text-base font-bold text-zinc-900">
+            No products available yet
+          </p>
+          <button
+            type="button"
+            onClick={onBackHome}
+            className="mt-2 inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#F85606] text-white text-sm font-semibold hover:bg-[#e04a02] transition-colors"
+          >
+            {t.home}
+          </button>
+        </div>
+      ) : allBaseMatches.length === 0 ? (
         <div className="bg-white rounded-xl border border-zinc-200/80 p-10 text-center space-y-3">
           <p className="text-base font-bold text-zinc-900">
             {language === "bn"
@@ -345,8 +358,8 @@ export default function SearchResultsPage({
           </p>
           <p className="text-sm text-zinc-500 max-w-md mx-auto">
             {language === "bn"
-              ? "“রিচার্জেবল ফ্যান”, “শার্ট”, “কেটলি” অথবা “ট্রিমার” লিখে খুঁজে দেখুন।"
-              : "Try searching for “Rechargeable Fan”, “Shirt”, “Kettle”, or “Trimmer”."}
+              ? "অন্য কোনো কীওয়ার্ড দিয়ে খুঁজুন অথবা সব ক্যাটাগরি ঘুরে দেখুন।"
+              : "Try a different keyword or browse another category."}
           </p>
           <button
             type="button"

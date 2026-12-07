@@ -152,3 +152,20 @@ export interface Order {
 }
 
 export type SortOption = "recommended" | "top_selling" | "price_asc" | "price_desc";
+
+export interface StoreBanner {
+  id: string;
+  kicker?: string;
+  kickerBn?: string;
+  title: string;
+  titleBn?: string;
+  subtitle?: string;
+  subtitleBn?: string;
+  cta?: string;
+  ctaBn?: string;
+  searchQuery?: string;
+  category?: CategoryId;
+  image: string;
+  gradient?: string;
+}
+

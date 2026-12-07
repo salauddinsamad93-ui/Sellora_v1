@@ -6,7 +6,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { CheckCircle2, Bell, X, Clock, Truck, Sparkles, Package } from "lucide-react";
 import { CATEGORIES, STORE_CONFIG } from "./config/storeConfig";
-import { MOCK_PRODUCTS } from "./data/mockProducts";
 import {
   CartItem,
   CategoryId,
@@ -16,7 +15,16 @@ import {
   Product,
   ProductVariant,
   SortOption,
+  StoreBanner,
 } from "./types/store";
+import {
+  createOrderInSupabase,
+  deleteOrdersInSupabase,
+  fetchBannersFromSupabase,
+  fetchOrdersFromSupabase,
+  fetchProductsFromSupabase,
+  updateOrderStatusInSupabase,
+} from "./lib/supabase";
 import { searchProducts } from "./utils/searchEngine";
 import {
   AppLanguage,
@@ -70,45 +78,32 @@ const STORAGE_KEYS = {
   categoryAffinity: `${STORE_CONFIG.store_id}_category_affinity`,
   guestAvatar: `${STORE_CONFIG.store_id}_guest_avatar`,
   wishlist: `${STORE_CONFIG.store_id}_wishlist`,
-  demoOrdersSeeded: `${STORE_CONFIG.store_id}_demo_orders_seeded_v2`,
 };
 
-const DEFAULT_WISHLIST_IDS = ["prod-fan-01", "prod-kit-01"];
+const LEGACY_DEMO_ORDER_IDS = new Set([
+  "DB-852301",
+  "DB-849210",
+  "DB-831045",
+  "DB-824903",
+  "DB-819450",
+]);
 
-function buildDefaultRecentlyViewed(): RecentlyViewedEntry[] {
-  const now = Date.now();
-  const day = 24 * 60 * 60 * 1000;
-  return [
-    { productId: "prod-fan-01", viewedAt: new Date(now - 15 * 60 * 1000).toISOString() },
-    { productId: "prod-shirt-01", viewedAt: new Date(now - 90 * 60 * 1000).toISOString() },
-    { productId: "prod-kit-01", viewedAt: new Date(now - day - 2 * 60 * 60 * 1000).toISOString() },
-    { productId: "prod-kid-01", viewedAt: new Date(now - day - 5 * 60 * 60 * 1000).toISOString() },
-    { productId: "prod-std-01", viewedAt: new Date(now - 3 * day).toISOString() },
-    { productId: "prod-hlt-01", viewedAt: new Date(now - 5 * day).toISOString() },
-  ];
-}
+const LEGACY_SEEDED_NOTIF_IDS = new Set([
+  "notif-flash-1",
+  "notif-adv-2",
+  "notif-policy-3",
+]);
 
 function loadAndPurgeRecentlyViewed(): RecentlyViewedEntry[] {
   const cutoff = Date.now() - THIRTY_DAYS_MS;
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.recentlyViewed);
-    if (!raw) return buildDefaultRecentlyViewed();
+    if (!raw) return [];
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return buildDefaultRecentlyViewed();
+    if (!Array.isArray(parsed)) return [];
 
-    const now = Date.now();
-    const normalized: RecentlyViewedEntry[] = parsed
-      .map((item, idx): RecentlyViewedEntry | null => {
-        if (typeof item === "string") {
-          // Seamless migration from legacy string[] format
-          const offsetDays = idx < 2 ? 0 : idx < 4 ? 1 : 3;
-          return {
-            productId: item,
-            viewedAt: new Date(
-              now - offsetDays * 24 * 60 * 60 * 1000 - idx * 10 * 60 * 1000
-            ).toISOString(),
-          };
-        }
+    return parsed
+      .map((item): RecentlyViewedEntry | null => {
         if (
           item &&
           typeof item === "object" &&
@@ -124,59 +119,22 @@ function loadAndPurgeRecentlyViewed(): RecentlyViewedEntry[] {
         const ts = new Date(entry.viewedAt).getTime();
         return !Number.isNaN(ts) && ts >= cutoff;
       });
-
-    return normalized;
   } catch {
-    return buildDefaultRecentlyViewed();
+    return [];
   }
-}
-
-function buildDefaultNotifications(): StoreNotification[] {
-  const now = Date.now();
-  return [
-    {
-      id: "notif-flash-1",
-      category: "promo",
-      prefKey: "flashSaleAlerts",
-      title: "Flash Sale Live · Up to 34% Off Today",
-      body: "Limited-stock discounts on Rechargeable Charger Fans, Combed Cotton Shirts & Kitchen Grinders. Grab before stock runs out!",
-      timeLabel: "Just now",
-      createdAt: new Date(now - 5 * 60 * 1000).toISOString(),
-      read: false,
-    },
-    {
-      id: "notif-adv-2",
-      category: "promo",
-      prefKey: "flashSaleAlerts",
-      title: "Save ৳30 Instantly on bKash / Nagad Advance",
-      body: "Select Advance Payment in Cart or Checkout to unlock an automatic ৳30 discount on your grand total across all 64 districts.",
-      timeLabel: "2h ago",
-      createdAt: new Date(now - 2 * 60 * 60 * 1000).toISOString(),
-      read: false,
-    },
-    {
-      id: "notif-policy-3",
-      category: "order",
-      prefKey: "pendingReminders",
-      title: "12-Hour Free Self-Cancellation Window Active",
-      body: "All new orders start in Pending (12h Window) so you can review or cancel anytime within 12 hours before auto-confirmation.",
-      timeLabel: "Yesterday",
-      createdAt: new Date(now - 26 * 60 * 60 * 1000).toISOString(),
-      read: true,
-    },
-  ];
 }
 
 function loadAndPurgeNotifications(): StoreNotification[] {
   const cutoff = Date.now() - THIRTY_DAYS_MS;
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.notifications);
-    if (!raw) return buildDefaultNotifications();
+    if (!raw) return [];
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return buildDefaultNotifications();
+    if (!Array.isArray(parsed)) return [];
 
     const fallbackIso = new Date().toISOString();
     return (parsed as StoreNotification[])
+      .filter((n) => n && !LEGACY_SEEDED_NOTIF_IDS.has(n.id))
       .map((n) => ({
         ...n,
         createdAt: n.createdAt || fallbackIso,
@@ -186,240 +144,18 @@ function loadAndPurgeNotifications(): StoreNotification[] {
         return !Number.isNaN(ts) && ts >= cutoff;
       });
   } catch {
-    return buildDefaultNotifications();
+    return [];
   }
 }
 
-function buildSampleDemoOrders(): Order[] {
-  const now = Date.now();
-  const hour = 60 * 60 * 1000;
-  const day = 24 * hour;
-  const fan = MOCK_PRODUCTS.find((p) => p.id === "prod-fan-01") || MOCK_PRODUCTS[0];
-  const shirt = MOCK_PRODUCTS.find((p) => p.id === "prod-shirt-01") || MOCK_PRODUCTS[1];
-  const mixer = MOCK_PRODUCTS.find((p) => p.id === "prod-kit-01") || MOCK_PRODUCTS[2];
-  const lamp = MOCK_PRODUCTS.find((p) => p.id === "prod-std-01") || MOCK_PRODUCTS[3] || MOCK_PRODUCTS[0];
-  const trimmer = MOCK_PRODUCTS.find((p) => p.id === "prod-hlt-01") || MOCK_PRODUCTS[4] || MOCK_PRODUCTS[1];
-  const lcdPad = MOCK_PRODUCTS.find((p) => p.id === "prod-kid-01") || MOCK_PRODUCTS[5] || MOCK_PRODUCTS[2];
-
-  const order1Subtotal = fan.selling_price + shirt.selling_price;
-  const order2Subtotal = mixer.selling_price;
-  const order3Subtotal = lamp.selling_price;
-  const order4Subtotal = trimmer.selling_price;
-  const order5Subtotal = lcdPad.selling_price;
-
-  return [
-    {
-      order_id: "DB-852301",
-      store_id: STORE_CONFIG.store_id,
-      customer_id: "store_customer_demo",
-      customer_name: "Demo Customer",
-      customer_mobile: "01712345678",
-      customer_email: "customer@example.com",
-      delivery_address: {
-        division: "Dhaka",
-        district: "Dhaka",
-        upazila: "Mirpur",
-        exactAddress: "House 22, Section 10, Mirpur",
-      },
-      items: [
-        {
-          product_id: lcdPad.id,
-          name: lcdPad.name,
-          variant_id: lcdPad.variants[0]?.id || null,
-          variant_label: lcdPad.variants[0]?.label || "",
-          quantity: 1,
-          unit_price: lcdPad.selling_price,
-          final_agreed_price: lcdPad.selling_price,
-          specs: lcdPad.specs,
-          image: lcdPad.images[0] || "",
-          visualKey: lcdPad.visualKey,
-        },
-      ],
-      subtotal: order5Subtotal,
-      delivery_charge: 60,
-      advance_discount: 0,
-      grand_total: order5Subtotal + 60,
-      payment_method: "COD",
-      status: "Pending (12h Window)",
-      created_at: new Date(now - 1 * hour).toISOString(),
-      pending_until: new Date(now + 11 * hour).toISOString(),
-    },
-    {
-      order_id: "DB-849210",
-      store_id: STORE_CONFIG.store_id,
-      customer_id: "store_customer_demo",
-      customer_name: "Demo Customer",
-      customer_mobile: "01712345678",
-      customer_email: "customer@example.com",
-      delivery_address: {
-        division: "Dhaka",
-        district: "Dhaka",
-        upazila: "Dhanmondi",
-        exactAddress: "House 14, Road 7, Dhanmondi",
-      },
-      items: [
-        {
-          product_id: fan.id,
-          name: fan.name,
-          variant_id: fan.variants[0]?.id || null,
-          variant_label: fan.variants[0]?.label || "",
-          quantity: 1,
-          unit_price: fan.selling_price,
-          final_agreed_price: fan.selling_price,
-          specs: fan.specs,
-          image: fan.images[0] || "",
-          visualKey: fan.visualKey,
-        },
-        {
-          product_id: shirt.id,
-          name: shirt.name,
-          variant_id: shirt.variants[0]?.id || null,
-          variant_label: shirt.variants[0]?.label || "",
-          quantity: 1,
-          unit_price: shirt.selling_price,
-          final_agreed_price: shirt.selling_price,
-          specs: shirt.specs,
-          image: shirt.images[0] || "",
-          visualKey: shirt.visualKey,
-        },
-      ],
-      subtotal: order1Subtotal,
-      delivery_charge: 60,
-      advance_discount: 30,
-      grand_total: order1Subtotal + 60 - 30,
-      payment_method: "ADVANCE_BKASH",
-      advance_sender_phone: "01712345678",
-      advance_trx_id: "BKS9421K8M",
-      status: "Delivered",
-      created_at: new Date(now - 4 * day).toISOString(),
-    },
-    {
-      order_id: "DB-831045",
-      store_id: STORE_CONFIG.store_id,
-      customer_id: "store_customer_demo",
-      customer_name: "Demo Customer",
-      customer_mobile: "01712345678",
-      customer_email: "customer@example.com",
-      delivery_address: {
-        division: "Chattogram",
-        district: "Feni",
-        upazila: "Parshuram",
-        exactAddress: "College Road, Parshuram Bazar",
-      },
-      items: [
-        {
-          product_id: mixer.id,
-          name: mixer.name,
-          variant_id: mixer.variants[0]?.id || null,
-          variant_label: mixer.variants[0]?.label || "",
-          quantity: 1,
-          unit_price: mixer.selling_price,
-          final_agreed_price: mixer.selling_price,
-          specs: mixer.specs,
-          image: mixer.images[0] || "",
-          visualKey: mixer.visualKey,
-        },
-      ],
-      subtotal: order2Subtotal,
-      delivery_charge: 120,
-      advance_discount: 0,
-      grand_total: order2Subtotal + 120,
-      payment_method: "COD",
-      status: "Delivered",
-      created_at: new Date(now - 9 * day).toISOString(),
-    },
-    {
-      order_id: "DB-824903",
-      store_id: STORE_CONFIG.store_id,
-      customer_id: "store_customer_demo",
-      customer_name: "Demo Customer",
-      customer_mobile: "01712345678",
-      customer_email: "customer@example.com",
-      delivery_address: {
-        division: "Dhaka",
-        district: "Dhaka",
-        upazila: "Uttara",
-        exactAddress: "Sector 7, Road 12, Uttara",
-      },
-      items: [
-        {
-          product_id: lamp.id,
-          name: lamp.name,
-          variant_id: lamp.variants[0]?.id || null,
-          variant_label: lamp.variants[0]?.label || "",
-          quantity: 1,
-          unit_price: lamp.selling_price,
-          final_agreed_price: lamp.selling_price,
-          specs: lamp.specs,
-          image: lamp.images[0] || "",
-          visualKey: lamp.visualKey,
-        },
-      ],
-      subtotal: order3Subtotal,
-      delivery_charge: 60,
-      advance_discount: 0,
-      grand_total: order3Subtotal + 60,
-      payment_method: "COD",
-      status: "Cancelled",
-      created_at: new Date(now - 2 * day).toISOString(),
-      cancelled_at: new Date(now - 2 * day + 2 * hour).toISOString(),
-    },
-    {
-      order_id: "DB-819450",
-      store_id: STORE_CONFIG.store_id,
-      customer_id: "store_customer_demo",
-      customer_name: "Demo Customer",
-      customer_mobile: "01712345678",
-      customer_email: "customer@example.com",
-      delivery_address: {
-        division: "Sylhet",
-        district: "Sylhet",
-        upazila: "Sylhet Sadar",
-        exactAddress: "Zindabazar Main Road, Sylhet",
-      },
-      items: [
-        {
-          product_id: trimmer.id,
-          name: trimmer.name,
-          variant_id: trimmer.variants[0]?.id || null,
-          variant_label: trimmer.variants[0]?.label || "",
-          quantity: 1,
-          unit_price: trimmer.selling_price,
-          final_agreed_price: trimmer.selling_price,
-          specs: trimmer.specs,
-          image: trimmer.images[0] || "",
-          visualKey: trimmer.visualKey,
-        },
-      ],
-      subtotal: order4Subtotal,
-      delivery_charge: 120,
-      advance_discount: 30,
-      grand_total: order4Subtotal + 120 - 30,
-      payment_method: "ADVANCE_NAGAD",
-      advance_sender_phone: "01712345678",
-      advance_trx_id: "NGD7182M4P",
-      status: "Returned",
-      created_at: new Date(now - 6 * day).toISOString(),
-    },
-  ];
-}
-
-function loadAndSeedOrders(): Order[] {
+function loadRealOrders(): Order[] {
   const existing = readStorage<Order[]>(STORAGE_KEYS.orders, []);
-  try {
-    const alreadySeeded = localStorage.getItem(STORAGE_KEYS.demoOrdersSeeded);
-    if (!alreadySeeded) {
-      localStorage.setItem(STORAGE_KEYS.demoOrdersSeeded, "1");
-      const existingIds = new Set(existing.map((o) => o.order_id));
-      const demos = buildSampleDemoOrders().filter(
-        (d) => !existingIds.has(d.order_id)
-      );
-      return [...existing, ...demos];
-    }
-  } catch {
-    // ignore storage errors
-  }
-  return existing;
+  return existing.filter(
+    (o) =>
+      o &&
+      o.customer_id !== "store_customer_demo" &&
+      !LEGACY_DEMO_ORDER_IDS.has(o.order_id)
+  );
 }
 
 const DEFAULT_NOTIF_PREFS: NotificationPrefs = {
@@ -471,7 +207,12 @@ export default function App() {
   const [guestAvatar, setGuestAvatar] = useState<string | null>(() =>
     readStorage<string | null>(STORAGE_KEYS.guestAvatar, null)
   );
-  const [orders, setOrders] = useState<Order[]>(() => loadAndSeedOrders());
+  // Live Supabase Catalog & Banners (Strictly ZERO mock or fallback arrays)
+  const [products, setProducts] = useState<Product[]>([]);
+  const [banners, setBanners] = useState<StoreBanner[]>([]);
+  const [isLoadingProducts, setIsLoadingProducts] = useState(true);
+
+  const [orders, setOrders] = useState<Order[]>(() => loadRealOrders());
   const [recentlyViewedEntries, setRecentlyViewedEntries] = useState<
     RecentlyViewedEntry[]
   >(() => loadAndPurgeRecentlyViewed());
@@ -499,8 +240,49 @@ export default function App() {
 
   // Real Persisted Wishlist State
   const [wishlistIds, setWishlistIds] = useState<string[]>(() =>
-    readStorage<string[]>(STORAGE_KEYS.wishlist, DEFAULT_WISHLIST_IDS)
+    readStorage<string[]>(STORAGE_KEYS.wishlist, [])
   );
+
+  const loadLiveCatalog = useCallback(async () => {
+    setIsLoadingProducts(true);
+    try {
+      const [liveProducts, liveBanners] = await Promise.all([
+        fetchProductsFromSupabase(),
+        fetchBannersFromSupabase(),
+      ]);
+      setProducts(liveProducts);
+      setBanners(liveBanners);
+    } catch {
+      setProducts([]);
+      setBanners([]);
+    } finally {
+      setIsLoadingProducts(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadLiveCatalog();
+  }, [loadLiveCatalog]);
+
+  // Sync real user orders from Supabase if available
+  useEffect(() => {
+    if (!activeUserId) return;
+    let cancelled = false;
+    void fetchOrdersFromSupabase(activeUserId).then((remoteOrders) => {
+      if (cancelled || remoteOrders === null) return;
+      setOrders((prev) => {
+        const remoteIds = new Set(remoteOrders.map((o) => o.order_id));
+        const localOnly = prev.filter(
+          (o) => o.customer_id === activeUserId && !remoteIds.has(o.order_id)
+        );
+        const otherUsers = prev.filter((o) => o.customer_id !== activeUserId);
+        return [...remoteOrders, ...localOnly, ...otherUsers];
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeUserId]);
 
   // Global "Find Similar" Sheet Source Product (triggered from PDP pill OR long-press anywhere)
   const [similarSourceProduct, setSimilarSourceProduct] =
@@ -846,7 +628,7 @@ export default function App() {
       ].slice(0, 15);
     });
 
-    const { exactMatches } = searchProducts(MOCK_PRODUCTS, clean, null);
+    const { exactMatches } = searchProducts(products, clean, null);
     if (exactMatches.length > 0) {
       const topCategory = exactMatches[0].category;
       recordCategoryInterest(topCategory, 2);
@@ -914,7 +696,7 @@ export default function App() {
   };
 
   const handleOpenProductById = (productId: string) => {
-    const found = MOCK_PRODUCTS.find((p) => p.id === productId);
+    const found = products.find((p) => p.id === productId);
     if (found) {
       handleOpenProduct(found);
     }
@@ -1083,6 +865,7 @@ export default function App() {
   const handlePlaceOrder = (order: Order) => {
     setOrders((prev) => [order, ...prev]);
     setCart([]);
+    void createOrderInSupabase(order);
 
     dispatchNotification("orderUpdates", {
       category: "order",
@@ -1115,17 +898,22 @@ export default function App() {
   };
 
   const handleCancelOrder = (orderId: string) => {
+    const cancelledAt = new Date().toISOString();
     setOrders((prev) =>
       prev.map((o) =>
         o.order_id === orderId && o.status === "Pending (12h Window)"
           ? {
               ...o,
               status: "Cancelled",
-              cancelled_at: new Date().toISOString(),
+              cancelled_at: cancelledAt,
             }
           : o
       )
     );
+    void updateOrderStatusInSupabase(orderId, {
+      status: "Cancelled",
+      cancelled_at: cancelledAt,
+    });
     dispatchNotification("orderUpdates", {
       category: "order",
       title:
@@ -1156,6 +944,7 @@ export default function App() {
           : o
       )
     );
+    void updateOrderStatusInSupabase(orderId, { status: "Confirmed" });
     dispatchNotification("orderUpdates", {
       category: "order",
       title:
@@ -1196,6 +985,7 @@ export default function App() {
           o.order_id === orderId ? { ...o, status: "Delivered" } : o
         )
       );
+      void updateOrderStatusInSupabase(orderId, { status: "Delivered" });
       showToast(
         language === "bn"
           ? `অর্ডার #${orderId} ডেলিভারড হিসেবে চিহ্নিত হয়েছে`
@@ -1208,7 +998,7 @@ export default function App() {
   const handleDeleteEligibleOrders = useCallback(
     (orderIds: string[]) => {
       const idSet = new Set(orderIds);
-      let deletedCount = 0;
+      const actuallyDeletedIds: string[] = [];
       setOrders((prev) =>
         prev.filter((o) => {
           const deletable =
@@ -1216,13 +1006,16 @@ export default function App() {
             o.status === "Cancelled" ||
             o.status === "Returned";
           if (idSet.has(o.order_id) && deletable) {
-            deletedCount++;
+            actuallyDeletedIds.push(o.order_id);
             return false;
           }
           return true;
         })
       );
-      const count = deletedCount || orderIds.length;
+      void deleteOrdersInSupabase(
+        actuallyDeletedIds.length > 0 ? actuallyDeletedIds : orderIds
+      );
+      const count = actuallyDeletedIds.length || orderIds.length;
       showToast(
         language === "bn"
           ? `${count}টি অর্ডার ডিলিট করা হয়েছে`
@@ -1350,14 +1143,14 @@ export default function App() {
   };
 
   const resolvedRecentlyViewed = useMemo<ResolvedRecentlyViewedItem[]>(() => {
-    const productMap = new Map(MOCK_PRODUCTS.map((p) => [p.id, p]));
+    const productMap = new Map(products.map((p) => [p.id, p]));
     return recentlyViewedEntries
       .map((entry) => {
         const product = productMap.get(entry.productId);
         return product ? { product, viewedAt: entry.viewedAt } : null;
       })
       .filter((item): item is ResolvedRecentlyViewedItem => item !== null);
-  }, [recentlyViewedEntries]);
+  }, [recentlyViewedEntries, products]);
 
   const recentlyViewedProducts = useMemo(
     () => resolvedRecentlyViewed.map((item) => item.product),
@@ -1365,11 +1158,11 @@ export default function App() {
   );
 
   const wishlistProducts = useMemo(() => {
-    const productMap = new Map(MOCK_PRODUCTS.map((p) => [p.id, p]));
+    const productMap = new Map(products.map((p) => [p.id, p]));
     return wishlistIds
       .map((id) => productMap.get(id))
       .filter((p): p is Product => Boolean(p));
-  }, [wishlistIds]);
+  }, [wishlistIds, products]);
 
   const collectionTitle =
     collectionMode === "flash"
@@ -1401,7 +1194,7 @@ export default function App() {
       }`}
     >
       <Header
-        products={MOCK_PRODUCTS}
+        products={products}
         searchQuery={searchQuery}
         searchHistory={searchHistory}
         language={language}
@@ -1413,7 +1206,9 @@ export default function App() {
       <div className="flex-1 min-w-0">
         {view === "home" && (
           <Homepage
-            products={MOCK_PRODUCTS}
+            products={products}
+            banners={banners}
+            isLoadingProducts={isLoadingProducts}
             wishlistIds={wishlistIds}
             language={language}
             searchHistory={searchHistory}
@@ -1426,12 +1221,13 @@ export default function App() {
             onQuickAdd={(product) => addItemToCart(product, null, 1, false)}
             onToggleWishlist={handleToggleWishlist}
             onFindSimilar={setSimilarSourceProduct}
+            onRefreshProducts={loadLiveCatalog}
           />
         )}
 
         {view === "search" && (
           <SearchResultsPage
-            products={MOCK_PRODUCTS}
+            products={products}
             wishlistIds={wishlistIds}
             searchQuery={searchQuery}
             selectedCategory={selectedCategory}
@@ -1449,7 +1245,7 @@ export default function App() {
         {view === "product" && activeProduct && (
           <ProductDetailPage
             product={activeProduct}
-            allProducts={MOCK_PRODUCTS}
+            allProducts={products}
             wishlistIds={wishlistIds}
             language={language}
             onBack={() => {
@@ -1526,7 +1322,7 @@ export default function App() {
             avatarUrl={activeAvatarUrl}
             language={language}
             orders={orders}
-            allProducts={MOCK_PRODUCTS}
+            allProducts={products}
             recentlyViewedProducts={recentlyViewedProducts}
             wishlistProducts={wishlistProducts}
             initialOrderFilter={accountInitialOrderFilter}
@@ -1705,7 +1501,7 @@ export default function App() {
       {/* Forgiving AI-Style Image Search Modal (Opened via Header Camera Icon) */}
       <ImageSearchModal
         isOpen={imageSearchOpen}
-        products={MOCK_PRODUCTS}
+        products={products}
         wishlistIds={wishlistIds}
         language={language}
         onClose={() => setImageSearchOpen(false)}
@@ -1718,7 +1514,7 @@ export default function App() {
       {/* Global "Similar Products" Sheet (Triggered via PDP Find Similar Pill OR Long-Press Anywhere) */}
       <SimilarProductsSheet
         sourceProduct={similarSourceProduct}
-        allProducts={MOCK_PRODUCTS}
+        allProducts={products}
         wishlistIds={wishlistIds}
         language={language}
         onClose={() => setSimilarSourceProduct(null)}

@@ -3,7 +3,6 @@ import {
   X,
   Camera,
   Upload,
-  Sparkles,
   ShoppingCart,
   Star,
   RotateCcw,
@@ -12,14 +11,13 @@ import {
   SearchX,
   Heart,
   Check,
+  PackageOpen,
 } from "lucide-react";
 import { Product } from "../types/store";
-import { GENERATED_IMAGES } from "../data/mockProducts";
 import { formatTaka } from "../utils/formatters";
 import { processImageFile } from "../utils/imageUpload";
 import {
   analyzeImageClientSide,
-  extractImageVisualFeatures,
   rankCatalogByVisualPercentage,
   RankedVisualProduct,
 } from "../utils/visualSearchEngine";
@@ -37,59 +35,6 @@ interface ImageSearchModalProps {
   onToggleWishlist: (product: Product) => void;
   onBrowseAll: () => void;
 }
-
-interface SampleQuery {
-  id: string;
-  label: string;
-  image: string;
-  exactMatchIds: string[];
-  relatedIds: string[];
-}
-
-const SAMPLE_IMAGES: SampleQuery[] = [
-  {
-    id: "sample-shirt",
-    label: "Cotton Shirt",
-    image: GENERATED_IMAGES.cottonShirt,
-    exactMatchIds: ["prod-shirt-01", "prod-shirt-02", "prod-shirt-03"],
-    relatedIds: ["prod-shirt-04", "prod-shirt-05"],
-  },
-  {
-    id: "sample-fan",
-    label: "Charger Fan",
-    image: GENERATED_IMAGES.chargerFan,
-    exactMatchIds: ["prod-fan-01", "prod-fan-02", "prod-fan-03"],
-    relatedIds: ["prod-app-03", "prod-std-01"],
-  },
-  {
-    id: "sample-mixer",
-    label: "Mixer Grinder",
-    image: GENERATED_IMAGES.kitchenMixer,
-    exactMatchIds: ["prod-kit-01"],
-    relatedIds: ["prod-kit-02", "prod-kit-03", "prod-kit-04"],
-  },
-  {
-    id: "sample-lamp",
-    label: "LED Study Lamp",
-    image: GENERATED_IMAGES.studyLamp,
-    exactMatchIds: ["prod-std-01"],
-    relatedIds: ["prod-std-02", "prod-std-03", "prod-std-04"],
-  },
-  {
-    id: "sample-trimmer",
-    label: "Beard Trimmer",
-    image: GENERATED_IMAGES.beardTrimmer,
-    exactMatchIds: ["prod-hlt-01"],
-    relatedIds: ["prod-hlt-02", "prod-hlt-03", "prod-hlt-04"],
-  },
-  {
-    id: "sample-tablet",
-    label: "Kids LCD Pad",
-    image: GENERATED_IMAGES.kidsTablet,
-    exactMatchIds: ["prod-kid-01"],
-    relatedIds: ["prod-kid-02", "prod-kid-03", "prod-kid-04"],
-  },
-];
 
 interface AnalysisResult {
   detectedItem: string;
@@ -141,7 +86,18 @@ export default function ImageSearchModal({
       setPreviewSrc(processedDataUrl);
     }
 
-    // Compute real HTML5 Canvas visual similarity percentages across the catalog
+    if (products.length === 0) {
+      setResult({
+        detectedItem: file.name,
+        hasExactMatch: false,
+        exactMatches: [],
+        relatedProducts: [],
+      });
+      setAnalyzing(false);
+      return;
+    }
+
+    // Compute real HTML5 Canvas visual similarity percentages across live catalog
     const clientAnalysis = await analyzeImageClientSide(
       processedDataUrl,
       file.name,
@@ -216,30 +172,6 @@ export default function ImageSearchModal({
     setAnalyzing(false);
   };
 
-  const handleSelectSample = async (sample: SampleQuery) => {
-    setAnalyzing(true);
-    setPreviewSrc(sample.image);
-    setQueryLabel(sample.label);
-
-    const features = await extractImageVisualFeatures(sample.image);
-    const ranked = rankCatalogByVisualPercentage({
-      products,
-      features,
-      detectedLabel: sample.label,
-      exactMatchIds: sample.exactMatchIds,
-      relatedMatchIds: sample.relatedIds,
-      isNonCatalog: false,
-    });
-
-    setResult({
-      detectedItem: sample.label,
-      hasExactMatch: ranked.exactMatches.length > 0,
-      exactMatches: ranked.exactMatches,
-      relatedProducts: ranked.similarProducts,
-    });
-    setAnalyzing(false);
-  };
-
   const handleReset = () => {
     setPreviewSrc(null);
     setQueryLabel("");
@@ -251,7 +183,6 @@ export default function ImageSearchModal({
   };
 
   const renderProductGrid = (items: RankedVisualProduct[]) => {
-    // Enforce strict highest-to-lowest percentage sort before rendering
     const strictlySorted = [...items].sort((a, b) => b.score - a.score);
 
     return (
@@ -304,7 +235,6 @@ export default function ImageSearchModal({
                     </span>
                   ) : null}
 
-                  {/* Clean Percentage Match Badge on Every Ranked Card */}
                   <span
                     className={`absolute bottom-1.5 right-1.5 ${badgeTone} text-[10px] font-bold px-1.5 py-0.5 rounded shadow-xs tabular-nums`}
                   >
@@ -414,64 +344,41 @@ export default function ImageSearchModal({
 
         {/* Scrollable Body */}
         <div className="flex-1 overflow-y-auto overflow-x-hidden p-4 sm:p-5 space-y-5">
-          {!previewSrc ? (
-            <>
-              <div
-                onClick={() => fileInputRef.current?.click()}
-                className="border-2 border-dashed border-zinc-300 hover:border-[#F85606] bg-[#fafafa] hover:bg-orange-50/30 rounded-xl p-6 text-center cursor-pointer transition-colors space-y-2.5"
-              >
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/*"
-                  onChange={handleFileChange}
-                  className="hidden"
-                />
-                <div className="w-12 h-12 rounded-full bg-orange-100 text-[#F85606] flex items-center justify-center mx-auto">
-                  <Upload className="w-5 h-5" />
-                </div>
-                <div className="space-y-1">
-                  <p className="text-sm font-bold text-zinc-900">
-                    {t.uploadPhotoTitle}
-                  </p>
-                  <p className="text-xs text-zinc-500">{t.uploadPhotoDesc}</p>
-                </div>
-                <span className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#F85606] text-white text-xs font-semibold">
-                  <Camera className="w-3.5 h-3.5" />
-                  {t.choosePhoto}
-                </span>
+          {products.length === 0 ? (
+            <div className="py-10 text-center flex flex-col items-center justify-center gap-2.5">
+              <div className="w-12 h-12 rounded-2xl bg-[#f5f5f5] text-zinc-400 flex items-center justify-center">
+                <PackageOpen className="w-6 h-6" />
               </div>
-
-              {/* Quick Sample Photos */}
-              <div className="space-y-2.5">
-                <div className="flex items-center gap-1.5 text-xs font-bold text-zinc-800">
-                  <Sparkles className="w-3.5 h-3.5 text-[#F85606]" />
-                  <span>{t.trySamplePhoto}</span>
-                </div>
-
-                <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5">
-                  {SAMPLE_IMAGES.map((sample) => (
-                    <button
-                      key={sample.id}
-                      type="button"
-                      onClick={() => handleSelectSample(sample)}
-                      className="group flex flex-col items-center gap-1.5 p-1.5 rounded-xl border border-zinc-200 hover:border-[#F85606] bg-white hover:bg-orange-50/40 transition-colors"
-                    >
-                      <div className="w-full aspect-square rounded-lg overflow-hidden bg-zinc-100">
-                        <ProductVisual
-                          src={sample.image}
-                          alt={sample.label}
-                          className="group-hover:scale-105 transition-transform duration-150"
-                        />
-                      </div>
-                      <span className="text-[11px] font-semibold text-zinc-700 group-hover:text-[#F85606] text-center leading-tight line-clamp-1">
-                        {sample.label}
-                      </span>
-                    </button>
-                  ))}
-                </div>
+              <p className="text-sm font-bold text-zinc-900">
+                No products available yet
+              </p>
+            </div>
+          ) : !previewSrc ? (
+            <div
+              onClick={() => fileInputRef.current?.click()}
+              className="border-2 border-dashed border-zinc-300 hover:border-[#F85606] bg-[#fafafa] hover:bg-orange-50/30 rounded-xl p-8 text-center cursor-pointer transition-colors space-y-2.5"
+            >
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handleFileChange}
+                className="hidden"
+              />
+              <div className="w-12 h-12 rounded-full bg-orange-100 text-[#F85606] flex items-center justify-center mx-auto">
+                <Upload className="w-5 h-5" />
               </div>
-            </>
+              <div className="space-y-1">
+                <p className="text-sm font-bold text-zinc-900">
+                  {t.uploadPhotoTitle}
+                </p>
+                <p className="text-xs text-zinc-500">{t.uploadPhotoDesc}</p>
+              </div>
+              <span className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#F85606] text-white text-xs font-semibold">
+                <Camera className="w-3.5 h-3.5" />
+                {t.choosePhoto}
+              </span>
+            </div>
           ) : (
             <div className="space-y-4">
               {/* Uploaded Image Thumbnail Header */}
@@ -530,7 +437,6 @@ export default function ImageSearchModal({
                 </button>
               </div>
 
-              {/* Loading Indicator */}
               {analyzing && (
                 <div className="py-8 flex flex-col items-center justify-center gap-2 text-zinc-500">
                   <Loader2 className="w-6 h-6 animate-spin text-[#F85606]" />
@@ -538,7 +444,6 @@ export default function ImageSearchModal({
                 </div>
               )}
 
-              {/* Percentage-Ranked Visual Search Results (Strictly Highest % to Lowest %) */}
               {!analyzing && result && (
                 <div className="space-y-5">
                   {result.hasExactMatch ? (
@@ -565,13 +470,12 @@ export default function ImageSearchModal({
                         <p className="text-xs text-amber-800/90">
                           {language === "bn"
                             ? "রঙ, উজ্জ্বলতা, টেক্সচার ও ক্যাটাগরির মিল অনুযায়ী সর্বোচ্চ থেকে সর্বনিম্ন শতকরা হারে পণ্য সাজানো হয়েছে।"
-                            : "Showing all catalog items ranked from highest to lowest visual & feature match percentage."}
+                            : "Showing available catalog items ranked from highest to lowest visual & feature match percentage."}
                         </p>
                       </div>
                     </div>
                   )}
 
-                  {/* Visually Similar & Related Products Sorted Strictly Highest -> Lowest */}
                   {result.relatedProducts.length > 0 ? (
                     <div className="space-y-2.5 pt-1 border-t border-zinc-100">
                       <div className="flex items-center justify-between gap-2">

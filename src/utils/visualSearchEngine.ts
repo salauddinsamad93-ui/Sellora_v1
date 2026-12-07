@@ -147,7 +147,7 @@ const CATALOG_KEYWORD_GROUPS: {
     label: "Mixer Grinder / Blender",
     category: "Kitchen Appliances",
     keywords: ["mixer", "grinder", "blender", "spice", "jar"],
-    matcher: (p) => p.id === "prod-kit-01" || p.name.toLowerCase().includes("mixer"),
+    matcher: (p) => p.name.toLowerCase().includes("mixer"),
   },
   {
     label: "Electric Kettle",

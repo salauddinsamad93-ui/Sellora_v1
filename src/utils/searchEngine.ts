@@ -47,41 +47,6 @@ const SYNONYM_GROUPS: string[][] = [
   ["tent", "castle", "playhouse", "kids", "indoor", "toy"],
 ];
 
-const CURATED_POPULAR_PHRASES: string[] = [
-  "rechargeable fan",
-  "rechargeable charger fan",
-  "rechargeable table fan",
-  "rechargeable hair trimmer",
-  "rechargeable led study lamp",
-  "rechargeable rc stunt car",
-  "16 inch charger fan",
-  "mini desk charger fan",
-  "cotton formal shirt",
-  "oxford check shirt",
-  "linen mandarin collar shirt",
-  "cotton polo shirt",
-  "handloom cotton panjabi",
-  "mixer grinder 750w",
-  "copper motor mixer grinder",
-  "electric kettle 1.8l",
-  "automatic rice cooker",
-  "induction cooker",
-  "steam iron",
-  "voltage stabilizer",
-  "beard trimmer",
-  "blood pressure monitor",
-  "digital weight scale",
-  "mini massage gun",
-  "led study lamp",
-  "laptop backpack",
-  "scientific calculator",
-  "hardcover notebook set",
-  "kids lcd writing tablet",
-  "rc stunt car",
-  "kids building blocks",
-  "kids play castle tent",
-];
-
 function normalizeText(text: string): string {
   return text
     .toLowerCase()
@@ -306,12 +271,7 @@ export function getSearchSuggestions(
     addCandidate(term, 30 - Math.min(15, idx * 2));
   });
 
-  // 2. Curated natural search phrases
-  CURATED_POPULAR_PHRASES.forEach((phrase) => {
-    addCandidate(phrase, 24);
-  });
-
-  // 3. Dynamic keyword phrases synthesized from actual catalog products
+  // 2. Dynamic keyword phrases synthesized strictly from live catalog products
   products.forEach((p) => {
     // Simplified natural phrase from product name
     const cleanName = p.name

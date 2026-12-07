@@ -283,23 +283,13 @@ export default function ProductImageViewer({
             transform: `translate3d(${offset.x}px, ${offset.y}px, 0) scale(${scale})`,
           }}
         >
-          {activeImage.startsWith("svg:") ? (
-            <div className="w-full max-w-2xl aspect-[4/3] max-h-[78vh] flex items-center justify-center">
-              <ProductVisual
-                src={activeImage}
-                alt={`${productName} photo ${currentIndex + 1}`}
-                className="w-full h-full"
-              />
-            </div>
-          ) : (
-            <img
-              src={activeImage}
-              alt={`${productName} photo ${currentIndex + 1}`}
-              referrerPolicy="no-referrer"
-              draggable={false}
-              className="max-w-full max-h-full w-auto h-auto object-contain"
-            />
-          )}
+          <img
+            src={activeImage}
+            alt={`${productName} photo ${currentIndex + 1}`}
+            referrerPolicy="no-referrer"
+            draggable={false}
+            className="max-w-full max-h-full w-auto h-auto object-contain"
+          />
         </div>
 
         {/* Desktop & Tablet Prev/Next Arrows */}

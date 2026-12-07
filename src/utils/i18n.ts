@@ -212,10 +212,10 @@ export const CATEGORY_LABELS: Record<AppLanguage, Record<CategoryId, string>> = 
 
 export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
   en: {
-    searchPlaceholder: "Search rechargeable fan, shirt, mixer...",
+    searchPlaceholder: "Search products...",
     searchBtn: "Search",
     imageSearchTitle: "Image Search",
-    imageSearchSubtitle: "Upload a photo or pick a sample to find exact matches",
+    imageSearchSubtitle: "Upload a photo to find matching products",
     uploadPhotoTitle: "Upload or Take a Product Photo",
     uploadPhotoDesc: "Select any JPG, PNG, or WebP photo from your phone or computer",
     choosePhoto: "Choose Photo",
@@ -396,10 +396,10 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
   },
 
   bn: {
-    searchPlaceholder: "রিচার্জেবল ফ্যান, শার্ট, মিক্সার খুঁজুন...",
+    searchPlaceholder: "পণ্য খুঁজুন...",
     searchBtn: "খুঁজুন",
     imageSearchTitle: "ছবি দিয়ে খুঁজুন",
-    imageSearchSubtitle: "সঠিক পণ্য খুঁজে পেতে ছবি আপলোড করুন বা নমুনা বাছুন",
+    imageSearchSubtitle: "সঠিক পণ্য খুঁজে পেতে ছবি আপলোড করুন",
     uploadPhotoTitle: "পণ্যের ছবি আপলোড বা তুলুন",
     uploadPhotoDesc: "আপনার ফোন বা কম্পিউটার থেকে JPG, PNG বা WebP ছবি বাছুন",
     choosePhoto: "ছবি বাছুন",
