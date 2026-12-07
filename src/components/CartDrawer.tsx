@@ -118,7 +118,7 @@ export default function CartDrawer({
             <button
               type="button"
               onClick={onClose}
-              className="mt-2 px-5 py-2.5 rounded-lg bg-brand hover:bg-brand-hover text-white text-sm font-semibold transition-colors"
+              className="mt-2 px-5 py-2.5 rounded-lg bg-brand hover:bg-brand-hover text-brand-fg text-sm font-semibold transition-colors"
             >
               {t.continueShopping}
             </button>
@@ -283,7 +283,7 @@ export default function CartDrawer({
               <button
                 type="button"
                 onClick={onProceedCheckout}
-                className="w-full h-11 rounded-lg bg-brand hover:bg-brand-hover text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
+                className="w-full h-11 rounded-lg bg-brand hover:bg-brand-hover text-brand-fg font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
               >
                 <span>{t.proceedCheckout}</span>
                 <ArrowRight className="w-4 h-4" />

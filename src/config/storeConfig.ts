@@ -3,7 +3,7 @@ import { CategoryId, StoreInfo } from "../types/store";
 export const DEFAULT_STORE_SETTINGS: StoreInfo = {
   id: "",
   slug: "",
-  name: "",
+  name: "Deshbajar",
   logoUrl: undefined,
   bannerUrl: undefined,
   bannerTitle: undefined,
@@ -21,7 +21,7 @@ export const DEFAULT_STORE_SETTINGS: StoreInfo = {
     outsideDhaka: 120,
   },
   advancePaymentDiscount: 30,
-  primaryColor: undefined,
+  primaryColor: "#00E5FF",
 };
 
 export interface CategoryMeta {

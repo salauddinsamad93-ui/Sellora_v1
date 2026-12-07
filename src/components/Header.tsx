@@ -79,7 +79,7 @@ export default function Header({
     executeSearch(inputVal);
   };
 
-  const displayName = store.name.trim() || store.slug.trim();
+  const displayName = store.name.trim() || store.slug.trim() || "Deshbajar";
 
   return (
     <header className="sticky top-0 z-40 w-full max-w-full bg-white border-b border-zinc-200 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
@@ -168,7 +168,7 @@ export default function Header({
               <button
                 type="submit"
                 aria-label={t.searchBtn}
-                className="h-7 sm:h-8 px-2.5 sm:px-3.5 bg-brand hover:bg-brand-hover text-white text-[11px] sm:text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0"
+                className="h-7 sm:h-8 px-2.5 sm:px-3.5 bg-brand hover:bg-brand-hover text-brand-fg text-[11px] sm:text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0"
               >
                 {t.searchBtn}
               </button>

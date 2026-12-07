@@ -344,7 +344,7 @@ export default function SearchResultsPage({
           <button
             type="button"
             onClick={onBackHome}
-            className="mt-2 inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-brand text-white text-sm font-semibold hover:bg-brand-hover transition-colors"
+            className="mt-2 inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-brand text-brand-fg text-sm font-semibold hover:bg-brand-hover transition-colors"
           >
             {t.home}
           </button>
@@ -364,7 +364,7 @@ export default function SearchResultsPage({
           <button
             type="button"
             onClick={onBackHome}
-            className="mt-2 inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-brand text-white text-sm font-semibold hover:bg-brand-hover transition-colors"
+            className="mt-2 inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-brand text-brand-fg text-sm font-semibold hover:bg-brand-hover transition-colors"
           >
             {t.home}
           </button>
@@ -388,7 +388,7 @@ export default function SearchResultsPage({
                 <button
                   type="button"
                   onClick={resetAllFilters}
-                  className="px-4 py-2 rounded-lg bg-brand text-white text-sm font-semibold hover:bg-brand-hover transition-colors"
+                  className="px-4 py-2 rounded-lg bg-brand text-brand-fg text-sm font-semibold hover:bg-brand-hover transition-colors"
                 >
                   {t.clearAll}
                 </button>
@@ -481,7 +481,7 @@ export default function SearchResultsPage({
             <button
               type="button"
               onClick={() => setMobileFilterOpen(false)}
-              className="mt-6 w-full py-3 rounded-lg bg-brand hover:bg-brand-hover text-white font-semibold text-sm tabular-nums"
+              className="mt-6 w-full py-3 rounded-lg bg-brand hover:bg-brand-hover text-brand-fg font-semibold text-sm tabular-nums"
             >
               {language === "bn"
                 ? `${totalFilteredCount}টি পণ্য দেখুন`

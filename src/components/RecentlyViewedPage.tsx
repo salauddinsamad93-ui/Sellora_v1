@@ -160,7 +160,7 @@ function RecentlyViewedGridCard({
             aria-hidden="true"
             className={`absolute top-2 right-2 z-10 w-6 h-6 rounded-full flex items-center justify-center transition-colors shadow-sm ${
               selected
-                ? "bg-brand border-2 border-brand text-white"
+                ? "bg-brand border-2 border-brand text-brand-fg"
                 : "bg-white/95 border-2 border-zinc-400/90 text-transparent"
             }`}
           >
@@ -591,7 +591,7 @@ export default function RecentlyViewedPage({
             <button
               type="button"
               onClick={onStartShopping}
-              className="px-5 py-2 rounded-lg bg-brand hover:bg-brand-hover text-white text-xs sm:text-sm font-semibold transition-colors"
+              className="px-5 py-2 rounded-lg bg-brand hover:bg-brand-hover text-brand-fg text-xs sm:text-sm font-semibold transition-colors"
             >
               {t.startShopping}
             </button>
@@ -684,7 +684,7 @@ export default function RecentlyViewedPage({
               <button
                 type="button"
                 onClick={handleConfirmDelete}
-                className="h-11 rounded-xl bg-brand hover:bg-brand-hover text-white text-sm font-semibold transition-colors shadow-xs"
+                className="h-11 rounded-xl bg-brand hover:bg-brand-hover text-brand-fg text-sm font-semibold transition-colors shadow-xs"
               >
                 {t.confirm}
               </button>

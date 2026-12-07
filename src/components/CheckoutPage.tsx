@@ -291,7 +291,7 @@ export default function CheckoutPage({
             <button
               type="button"
               onClick={onBackHome}
-              className="h-11 rounded-lg bg-brand hover:bg-brand-hover text-white font-semibold text-sm transition-colors"
+              className="h-11 rounded-lg bg-brand hover:bg-brand-hover text-brand-fg font-semibold text-sm transition-colors"
             >
               {t.continueShopping}
             </button>
@@ -659,7 +659,7 @@ export default function CheckoutPage({
           <button
             type="submit"
             disabled={items.length === 0}
-            className="w-full h-12 rounded-lg bg-brand hover:bg-brand-hover text-white font-semibold text-sm transition-colors disabled:opacity-40"
+            className="w-full h-12 rounded-lg bg-brand hover:bg-brand-hover text-brand-fg font-semibold text-sm transition-colors disabled:opacity-40"
           >
             {t.placeOrder} · {formatTaka(grandTotal)}
           </button>

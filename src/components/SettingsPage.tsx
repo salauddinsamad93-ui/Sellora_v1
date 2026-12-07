@@ -315,7 +315,7 @@ export default function SettingsPage({
                   <User className="w-6 h-6" />
                 )}
               </div>
-              <span className="absolute -bottom-0.5 -right-0.5 w-6 h-6 rounded-full bg-brand text-white border-2 border-white flex items-center justify-center shadow-xs group-hover:scale-105 transition-transform">
+              <span className="absolute -bottom-0.5 -right-0.5 w-6 h-6 rounded-full bg-brand text-brand-fg border-2 border-white flex items-center justify-center shadow-xs group-hover:scale-105 transition-transform">
                 <Camera className="w-3.5 h-3.5" />
               </span>
             </button>
@@ -328,7 +328,7 @@ export default function SettingsPage({
                 <button
                   type="button"
                   onClick={() => avatarInputRef.current?.click()}
-                  className="px-3 py-1.5 rounded-lg border border-brand text-brand hover:bg-brand hover:text-white text-xs font-semibold transition-colors"
+                  className="px-3 py-1.5 rounded-lg border border-brand text-brand hover:bg-brand hover:text-brand-fg text-xs font-semibold transition-colors"
                 >
                   {t.changePhoto}
                 </button>
@@ -352,7 +352,7 @@ export default function SettingsPage({
               <button
                 type="button"
                 onClick={() => onOpenAuth("login")}
-                className="px-5 py-2.5 rounded-lg bg-brand text-white text-sm font-semibold"
+                className="px-5 py-2.5 rounded-lg bg-brand text-brand-fg text-sm font-semibold"
               >
                 {t.signInRegister}
               </button>
@@ -413,7 +413,7 @@ export default function SettingsPage({
 
               <button
                 type="submit"
-                className="w-full sm:w-auto sm:px-6 h-10 rounded-lg bg-brand hover:bg-brand-hover text-white text-sm font-semibold transition-colors"
+                className="w-full sm:w-auto sm:px-6 h-10 rounded-lg bg-brand hover:bg-brand-hover text-brand-fg text-sm font-semibold transition-colors"
               >
                 {t.saveChanges}
               </button>
@@ -451,7 +451,7 @@ export default function SettingsPage({
               <button
                 type="button"
                 onClick={() => onOpenAuth("login")}
-                className="px-5 py-2.5 rounded-lg bg-brand text-white text-sm font-semibold"
+                className="px-5 py-2.5 rounded-lg bg-brand text-brand-fg text-sm font-semibold"
               >
                 {t.signInRegister}
               </button>
@@ -511,7 +511,7 @@ export default function SettingsPage({
 
               <button
                 type="submit"
-                className="w-full sm:w-auto sm:px-6 h-10 rounded-lg bg-brand hover:bg-brand-hover text-white text-sm font-semibold transition-colors"
+                className="w-full sm:w-auto sm:px-6 h-10 rounded-lg bg-brand hover:bg-brand-hover text-brand-fg text-sm font-semibold transition-colors"
               >
                 {t.saveAddress}
               </button>
@@ -736,7 +736,7 @@ export default function SettingsPage({
               <button
                 type="button"
                 onClick={() => onOpenAuth("login")}
-                className="px-5 py-2.5 rounded-lg bg-brand text-white text-sm font-semibold"
+                className="px-5 py-2.5 rounded-lg bg-brand text-brand-fg text-sm font-semibold"
               >
                 {t.signInRegister}
               </button>
@@ -795,7 +795,7 @@ export default function SettingsPage({
 
               <button
                 type="submit"
-                className="w-full sm:w-auto sm:px-6 h-10 rounded-lg bg-brand hover:bg-brand-hover text-white text-sm font-semibold transition-colors"
+                className="w-full sm:w-auto sm:px-6 h-10 rounded-lg bg-brand hover:bg-brand-hover text-brand-fg text-sm font-semibold transition-colors"
               >
                 {t.updatePassword}
               </button>
@@ -982,7 +982,7 @@ export default function SettingsPage({
             <button
               type="button"
               onClick={() => onOpenAuth("login")}
-              className="w-full h-12 rounded-xl bg-brand hover:bg-brand-hover text-white font-bold text-sm inline-flex items-center justify-center gap-2 shadow-xs transition-colors"
+              className="w-full h-12 rounded-xl bg-brand hover:bg-brand-hover text-brand-fg font-bold text-sm inline-flex items-center justify-center gap-2 shadow-xs transition-colors"
             >
               <LogIn className="w-4 h-4" />
               <span>{t.signInRegister}</span>

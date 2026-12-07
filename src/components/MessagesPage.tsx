@@ -89,7 +89,7 @@ function NotificationItemCard({
           aria-hidden="true"
           className={`absolute top-3 right-3 w-5 h-5 rounded-full flex items-center justify-center transition-colors ${
             selected
-              ? "bg-brand border-2 border-brand text-white"
+              ? "bg-brand border-2 border-brand text-brand-fg"
               : "bg-white border-2 border-zinc-300 text-transparent"
           }`}
         >
@@ -322,7 +322,7 @@ export default function MessagesPage({
             onClick={() => setFilter(tab.id)}
             className={`px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold border whitespace-nowrap shrink-0 transition-colors ${
               filter === tab.id
-                ? "border-brand bg-brand text-white"
+                ? "border-brand bg-brand text-brand-fg"
                 : "border-zinc-200 bg-white text-zinc-700 hover:border-zinc-400"
             }`}
           >

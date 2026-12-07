@@ -286,7 +286,7 @@ export default function AuthModal({
 
               <button
                 type="submit"
-                className="w-full h-11 rounded-lg bg-brand hover:bg-brand-hover text-white font-semibold text-sm transition-colors"
+                className="w-full h-11 rounded-lg bg-brand hover:bg-brand-hover text-brand-fg font-semibold text-sm transition-colors"
               >
                 Sign In & Continue
               </button>
@@ -426,7 +426,7 @@ export default function AuthModal({
 
               <button
                 type="submit"
-                className="w-full h-11 rounded-lg bg-brand hover:bg-brand-hover text-white font-semibold text-sm transition-colors"
+                className="w-full h-11 rounded-lg bg-brand hover:bg-brand-hover text-brand-fg font-semibold text-sm transition-colors"
               >
                 Create Account & Save Address
               </button>

@@ -269,7 +269,7 @@ function OrderHistoryCard({
           aria-hidden="true"
           className={`absolute top-3 right-3 z-20 w-6 h-6 rounded-full flex items-center justify-center transition-colors shadow-sm ${
             selected
-              ? "bg-brand border-2 border-brand text-white"
+              ? "bg-brand border-2 border-brand text-brand-fg"
               : "bg-white border-2 border-zinc-300 text-transparent"
           }`}
         >
@@ -400,7 +400,7 @@ function OrderHistoryCard({
                     <div
                       className={`relative z-10 w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold transition-colors ${
                         completed
-                          ? "bg-brand text-white"
+                          ? "bg-brand text-brand-fg"
                           : "bg-zinc-200 text-zinc-500"
                       } ${isCurrent ? "ring-2 ring-brand/25" : ""}`}
                     >
@@ -875,7 +875,7 @@ export default function AccountPage({
                 }}
                 className={`px-3 py-1.5 rounded-lg text-xs font-semibold border whitespace-nowrap shrink-0 transition-colors tabular-nums ${
                   active
-                    ? "border-brand bg-brand text-white"
+                    ? "border-brand bg-brand text-brand-fg"
                     : "border-zinc-200 bg-white text-zinc-700 hover:border-zinc-400"
                 }`}
               >
@@ -911,7 +911,7 @@ export default function AccountPage({
               <button
                 type="button"
                 onClick={onBackHome}
-                className="px-5 py-2 rounded-lg bg-brand hover:bg-brand-hover text-white text-xs sm:text-sm font-semibold transition-colors"
+                className="px-5 py-2 rounded-lg bg-brand hover:bg-brand-hover text-brand-fg text-xs sm:text-sm font-semibold transition-colors"
               >
                 {t.startShopping}
               </button>
@@ -1031,7 +1031,7 @@ export default function AccountPage({
                 <button
                   type="button"
                   onClick={handleConfirmDeleteOrders}
-                  className="h-11 rounded-xl bg-brand hover:bg-brand-hover text-white text-sm font-semibold transition-colors shadow-xs"
+                  className="h-11 rounded-xl bg-brand hover:bg-brand-hover text-brand-fg text-sm font-semibold transition-colors shadow-xs"
                 >
                   {t.confirm}
                 </button>
@@ -1056,7 +1056,7 @@ export default function AccountPage({
       />
 
       {/* 1. Top Profile Header Card with Clickable Avatar Upload, Name, Wishlist & Settings Gear */}
-      <section className="bg-gradient-to-br from-brand via-[#eb4f03] to-[#d94400] text-white rounded-2xl p-4 sm:p-5 shadow-sm space-y-4">
+      <section className="bg-gradient-to-br from-brand to-brand-hover text-brand-fg rounded-2xl p-4 sm:p-5 shadow-sm space-y-4">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3.5 min-w-0">
             {/* Clickable Profile Avatar with Camera Edit Badge */}
@@ -1065,9 +1065,9 @@ export default function AccountPage({
               onClick={() => avatarInputRef.current?.click()}
               aria-label={t.changePhoto}
               title={t.changePhoto}
-              className="relative group shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white rounded-full"
+              className="relative group shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-fg rounded-full"
             >
-              <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-white/20 border-2 border-white/60 text-white font-extrabold text-base sm:text-lg flex items-center justify-center overflow-hidden shadow-xs">
+              <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-brand-fg/10 border-2 border-brand-fg/35 text-brand-fg font-extrabold text-base sm:text-lg flex items-center justify-center overflow-hidden shadow-xs">
                 {avatarUrl ? (
                   <img
                     src={avatarUrl}
@@ -1080,7 +1080,7 @@ export default function AccountPage({
                   <User className="w-6 h-6" />
                 )}
               </div>
-              <span className="absolute -bottom-0.5 -right-0.5 w-6 h-6 rounded-full bg-white text-brand border border-brand/25 shadow-sm flex items-center justify-center group-hover:scale-105 transition-transform">
+              <span className="absolute -bottom-0.5 -right-0.5 w-6 h-6 rounded-full bg-white text-zinc-900 border border-zinc-200 shadow-sm flex items-center justify-center group-hover:scale-105 transition-transform">
                 <Camera className="w-3.5 h-3.5" />
               </span>
             </button>
@@ -1088,22 +1088,22 @@ export default function AccountPage({
             <div className="min-w-0">
               {currentUser ? (
                 <>
-                  <h1 className="text-base sm:text-xl font-extrabold text-white truncate">
+                  <h1 className="text-base sm:text-xl font-extrabold text-brand-fg truncate">
                     {currentUser.fullName}
                   </h1>
-                  <p className="text-xs text-white/85 mt-0.5">
+                  <p className="text-xs text-brand-fg/80 mt-0.5">
                     {t.verifiedCustomer}
                   </p>
                 </>
               ) : (
                 <div className="space-y-1.5">
-                  <h1 className="text-base sm:text-lg font-extrabold text-white">
+                  <h1 className="text-base sm:text-lg font-extrabold text-brand-fg">
                     {t.welcomeGuest(storeName)}
                   </h1>
                   <button
                     type="button"
                     onClick={() => onOpenAuth("login")}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white text-brand hover:bg-brand/10 text-xs font-bold transition-colors"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white text-zinc-950 hover:bg-white/90 text-xs font-bold transition-colors shadow-xs"
                   >
                     <LogIn className="w-3.5 h-3.5" />
                     <span>{t.signInRegister}</span>
@@ -1119,7 +1119,7 @@ export default function AccountPage({
             onClick={onOpenSettings}
             aria-label={t.settings}
             title={t.settings}
-            className="w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center shrink-0 transition-colors"
+            className="w-10 h-10 rounded-full bg-brand-fg/10 hover:bg-brand-fg/20 text-brand-fg flex items-center justify-center shrink-0 transition-colors"
           >
             <Settings className="w-5 h-5" />
           </button>
@@ -1130,15 +1130,15 @@ export default function AccountPage({
           <button
             type="button"
             onClick={() => setWishlistOpen(true)}
-            className="w-full sm:w-auto sm:min-w-[220px] bg-white/15 hover:bg-white/25 rounded-xl px-4 py-2.5 flex items-center justify-between gap-4 transition-colors text-left"
+            className="w-full sm:w-auto sm:min-w-[220px] bg-brand-fg/10 hover:bg-brand-fg/15 rounded-xl px-4 py-2.5 flex items-center justify-between gap-4 transition-colors text-left"
           >
             <div className="flex items-center gap-2 min-w-0">
-              <Heart className="w-4 h-4 text-white shrink-0" />
-              <span className="text-xs sm:text-sm font-semibold text-white truncate">
+              <Heart className="w-4 h-4 text-brand-fg shrink-0" />
+              <span className="text-xs sm:text-sm font-semibold text-brand-fg truncate">
                 {t.wishlist}
               </span>
             </div>
-            <span className="text-sm font-extrabold text-white tabular-nums">
+            <span className="text-sm font-extrabold text-brand-fg tabular-nums">
               {wishlistProducts.length}
             </span>
           </button>
@@ -1174,7 +1174,7 @@ export default function AccountPage({
                 <span className="relative w-10 h-10 rounded-full bg-[#f5f5f5] group-hover:bg-brand/10 text-zinc-800 group-hover:text-brand flex items-center justify-center transition-colors">
                   <Icon className="w-4 h-4 sm:w-5 sm:h-5" />
                   {shortcut.count > 0 && (
-                    <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-brand text-white text-[10px] font-bold flex items-center justify-center tabular-nums ring-2 ring-white">
+                    <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-brand text-brand-fg text-[10px] font-bold flex items-center justify-center tabular-nums ring-2 ring-white">
                       {shortcut.count}
                     </span>
                   )}
@@ -1316,7 +1316,7 @@ export default function AccountPage({
                       setWishlistOpen(false);
                       onBackHome();
                     }}
-                    className="px-4 py-2 rounded-lg bg-brand hover:bg-brand-hover text-white text-xs font-semibold transition-colors"
+                    className="px-4 py-2 rounded-lg bg-brand hover:bg-brand-hover text-brand-fg text-xs font-semibold transition-colors"
                   >
                     {t.startShopping}
                   </button>

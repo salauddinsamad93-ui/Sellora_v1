@@ -253,9 +253,7 @@ export default function Homepage({
       searchHistory.length > 0 || Object.keys(categoryAffinity).length > 0;
 
     if (!hasPersonalization) {
-      return [...products].sort(
-        (a, b) => b.rating - a.rating || b.sold_count - a.sold_count
-      );
+      return [...products];
     }
 
     const boostByProductId = new Map<string, number>();
@@ -429,7 +427,7 @@ export default function Homepage({
                               ? onSelectCategory(currentSlide.category)
                               : onSearchQuery(currentSlide.searchQuery || "")
                           }
-                          className="inline-flex items-center gap-1.5 bg-brand hover:bg-brand-hover text-white font-semibold text-xs sm:text-sm px-3.5 sm:px-5 py-1.5 sm:py-2 rounded-md transition-colors whitespace-nowrap shrink-0"
+                          className="inline-flex items-center gap-1.5 bg-brand hover:bg-brand-hover text-brand-fg font-semibold text-xs sm:text-sm px-3.5 sm:px-5 py-1.5 sm:py-2 rounded-md transition-colors whitespace-nowrap shrink-0"
                         >
                           <span>
                             {language === "bn"
@@ -631,7 +629,7 @@ export default function Homepage({
                       rank === 1
                         ? "bg-gradient-to-br from-amber-400 to-amber-600 text-white shadow"
                         : rank === 2
-                        ? "bg-gradient-to-br from-brand to-brand-hover text-white shadow"
+                        ? "bg-gradient-to-br from-brand to-brand-hover text-brand-fg shadow"
                         : rank === 3
                         ? "bg-gradient-to-br from-brand to-rose-600 text-white shadow"
                         : "bg-zinc-900/85 text-amber-300";
@@ -700,7 +698,7 @@ export default function Homepage({
                         Math.min(justForYouFeed.length, prev + FEED_BATCH_SIZE)
                       )
                     }
-                    className="px-6 py-2 rounded-md border border-brand text-brand hover:bg-brand hover:text-white text-xs sm:text-sm font-semibold transition-colors"
+                    className="px-6 py-2 rounded-md border border-brand text-brand hover:bg-brand hover:text-brand-fg text-xs sm:text-sm font-semibold transition-colors"
                   >
                     {t.loadMoreProducts}
                   </button>

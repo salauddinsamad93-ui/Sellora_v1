@@ -21,10 +21,9 @@ import {
 import {
   createOrderInSupabase,
   deleteOrdersInSupabase,
-  fetchActiveStoreFromSupabase,
-  fetchBannersFromSupabase,
   fetchOrdersFromSupabase,
-  fetchProductsFromSupabase,
+  fetchStorefrontDataFromSupabase,
+  getContrastTextColor,
   updateOrderStatusInSupabase,
 } from "./lib/supabase";
 import { formatTaka } from "./utils/formatters";
@@ -250,27 +249,28 @@ export default function App() {
     readStorage<string[]>(STORAGE_KEYS.wishlist, [])
   );
 
-  // Dynamically apply the loaded store's theme_color / primary_color across the entire storefront
+  // Dynamically apply the loaded store's theme_color / primary_color and contrast text color across the storefront
   useEffect(() => {
     const root = document.documentElement;
-    const themeColor = activeStore.primaryColor || "#F85606";
+    const themeColor = activeStore.primaryColor || "#00E5FF";
+    const fgColor = getContrastTextColor(themeColor);
     root.style.setProperty("--store-primary", themeColor);
     root.style.setProperty(
       "--store-primary-hover",
       `color-mix(in srgb, ${themeColor} 86%, black)`
     );
+    root.style.setProperty("--store-primary-fg", fgColor);
 
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
       metaTheme.setAttribute("content", themeColor);
     }
 
-    if (activeStore.name) {
-      document.title = activeStore.name;
-      const ogTitle = document.querySelector('meta[property="og:title"]');
-      if (ogTitle) {
-        ogTitle.setAttribute("content", activeStore.name);
-      }
+    const displayTitle = activeStore.name || "Deshbajar";
+    document.title = displayTitle;
+    const ogTitle = document.querySelector('meta[property="og:title"]');
+    if (ogTitle) {
+      ogTitle.setAttribute("content", displayTitle);
     }
   }, [activeStore.primaryColor, activeStore.name]);
 
@@ -281,27 +281,17 @@ export default function App() {
       const params = new URLSearchParams(window.location.search);
       const storeSlug = params.get("store");
       const storeId = params.get("store_id");
-      const domain = window.location.hostname;
 
-      const resolvedStore = await fetchActiveStoreFromSupabase({
+      const {
+        store: resolvedStore,
+        products: liveProducts,
+        banners: tableBanners,
+      } = await fetchStorefrontDataFromSupabase({
         storeSlug,
         storeId,
-        domain,
       });
 
-      if (!resolvedStore || !resolvedStore.id) {
-        setActiveStore(DEFAULT_STORE_SETTINGS);
-        setProducts([]);
-        setBanners([]);
-        return;
-      }
-
       setActiveStore(resolvedStore);
-
-      const [liveProducts, tableBanners] = await Promise.all([
-        fetchProductsFromSupabase(resolvedStore.id),
-        fetchBannersFromSupabase(resolvedStore.id),
-      ]);
 
       // Merge banners from `banners` table with store-level `banner_url` / `banners` field
       const mergedBanners: StoreBanner[] = [...tableBanners];
@@ -310,7 +300,11 @@ export default function App() {
         resolvedStore.storeBanners.length > 0
       ) {
         for (const sb of resolvedStore.storeBanners) {
-          if (!mergedBanners.some((b) => b.image === sb.image && b.title === sb.title)) {
+          if (
+            !mergedBanners.some(
+              (b) => b.image === sb.image && b.title === sb.title
+            )
+          ) {
             mergedBanners.push(sb);
           }
         }
@@ -320,9 +314,10 @@ export default function App() {
         !mergedBanners.some((b) => b.image === resolvedStore.bannerUrl)
       ) {
         mergedBanners.unshift({
-          id: `store-hero-${resolvedStore.id}`,
+          id: `store-hero-${resolvedStore.id || "main"}`,
           title: resolvedStore.bannerTitle || resolvedStore.name,
-          subtitle: resolvedStore.bannerSubtitle || resolvedStore.tagline || undefined,
+          subtitle:
+            resolvedStore.bannerSubtitle || resolvedStore.tagline || undefined,
           image: resolvedStore.bannerUrl,
         });
       }
@@ -330,6 +325,7 @@ export default function App() {
       setProducts(liveProducts);
       setBanners(mergedBanners);
     } catch {
+      setActiveStore(DEFAULT_STORE_SETTINGS);
       setProducts([]);
       setBanners([]);
     } finally {
@@ -1497,15 +1493,13 @@ export default function App() {
               {activeStore.logoUrl && (
                 <img
                   src={activeStore.logoUrl}
-                  alt={activeStore.name || "Store logo"}
+                  alt={activeStore.name || "Deshbajar"}
                   className="h-7 w-auto max-w-[38px] object-contain rounded shrink-0"
                 />
               )}
-              {activeStore.name && (
-                <p className="font-display text-lg font-extrabold text-brand">
-                  {activeStore.name}
-                </p>
-              )}
+              <p className="font-display text-lg font-extrabold text-brand">
+                {activeStore.name || "Deshbajar"}
+              </p>
             </div>
             {activeStore.tagline && (
               <p className="text-zinc-500 text-xs leading-relaxed max-w-xs">
@@ -1578,7 +1572,7 @@ export default function App() {
           </div>
         </div>
         <div className="border-t border-zinc-100 py-3.5 px-4 sm:px-5 text-center text-xs text-zinc-500">
-          © {new Date().getFullYear()} {activeStore.name || activeStore.slug}.{" "}
+          © {new Date().getFullYear()} {activeStore.name || "Deshbajar"}.{" "}
           {t.allRightsReserved}
         </div>
       </footer>

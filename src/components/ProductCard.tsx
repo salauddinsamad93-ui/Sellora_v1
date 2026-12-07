@@ -68,7 +68,7 @@ export default function ProductCard({
             {t.outOfStock}
           </span>
         ) : discountPct > 0 ? (
-          <span className="absolute top-2 left-2 bg-brand text-white text-[11px] font-bold px-1.5 py-0.5 rounded-sm tabular-nums leading-tight shadow-xs">
+          <span className="absolute top-2 left-2 bg-brand text-brand-fg text-[11px] font-bold px-1.5 py-0.5 rounded-sm tabular-nums leading-tight shadow-xs">
             -{discountPct}%
           </span>
         ) : null}
@@ -136,7 +136,7 @@ export default function ProductCard({
                 onQuickAdd(product);
               }}
               aria-label={`${t.addToCart}: ${product.name}`}
-              className="w-8 h-8 rounded-md bg-brand/10 text-brand hover:bg-brand hover:text-white flex items-center justify-center transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+              className="w-8 h-8 rounded-md bg-brand/10 text-brand hover:bg-brand hover:text-brand-fg flex items-center justify-center transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
             >
               <ShoppingCart className="w-3.5 h-3.5" />
             </button>

@@ -310,7 +310,7 @@ export default function AllReviewsView({
                   onClick={() => setSelectedStar(star)}
                   className={`px-2.5 py-1 rounded-md text-xs font-semibold border inline-flex items-center gap-1 transition-colors tabular-nums ${
                     selectedStar === star
-                      ? "border-brand bg-brand text-white"
+                      ? "border-brand bg-brand text-brand-fg"
                       : "border-zinc-200 bg-white text-zinc-700 hover:border-zinc-400"
                   }`}
                 >
@@ -342,7 +342,7 @@ export default function AllReviewsView({
               <button
                 type="button"
                 onClick={() => setActiveTab("all")}
-                className="px-4 py-2 rounded-lg bg-brand hover:bg-brand-hover text-white text-xs font-semibold transition-colors"
+                className="px-4 py-2 rounded-lg bg-brand hover:bg-brand-hover text-brand-fg text-xs font-semibold transition-colors"
               >
                 Show All Reviews ({reviews.length})
               </button>
@@ -429,7 +429,7 @@ export default function AllReviewsView({
                             className="group-hover:scale-105 transition-transform duration-150"
                           />
                           <div className="absolute inset-0 bg-black/40 flex flex-col items-center justify-center">
-                            <span className="w-8 h-8 rounded-full bg-brand text-white flex items-center justify-center shadow-md">
+                            <span className="w-8 h-8 rounded-full bg-brand text-brand-fg flex items-center justify-center shadow-md">
                               <Play className="w-3.5 h-3.5 fill-white ml-0.5" />
                             </span>
                             <span className="text-[10px] font-bold text-white mt-1 bg-black/55 px-1.5 py-0.5 rounded tabular-nums">

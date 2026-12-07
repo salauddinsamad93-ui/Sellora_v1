@@ -174,7 +174,7 @@ export default function ProductVideoPlayer({
             {/* Center Play Button Overlay when paused */}
             {!playing && (
               <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                <div className="w-14 h-14 rounded-full bg-brand text-white flex items-center justify-center shadow-xl">
+                <div className="w-14 h-14 rounded-full bg-brand text-brand-fg flex items-center justify-center shadow-xl">
                   <Play className="w-6 h-6 fill-white ml-0.5" />
                 </div>
               </div>

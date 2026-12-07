@@ -305,7 +305,7 @@ export default function ProductDetailPage({
                     alt={`${product.name} video thumbnail`}
                   />
                   <div className="absolute inset-0 bg-black/45 flex flex-col items-center justify-center">
-                    <span className="w-6 h-6 rounded-full bg-brand text-white flex items-center justify-center shadow">
+                    <span className="w-6 h-6 rounded-full bg-brand text-brand-fg flex items-center justify-center shadow">
                       <Play className="w-3 h-3 fill-white ml-0.5" />
                     </span>
                     <span className="text-[9px] font-bold text-white mt-0.5">
@@ -473,7 +473,7 @@ export default function ProductDetailPage({
                   className={`w-full h-11 px-4 rounded-lg font-semibold text-sm flex items-center justify-center gap-2 transition-colors whitespace-nowrap ${
                     isWishlisted
                       ? "bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-300"
-                      : "bg-brand hover:bg-brand-hover text-white shadow-xs"
+                      : "bg-brand hover:bg-brand-hover text-brand-fg shadow-xs"
                   }`}
                 >
                   {isWishlisted ? (
@@ -494,7 +494,7 @@ export default function ProductDetailPage({
                 <button
                   type="button"
                   onClick={() => onBuyNow(product, selectedVariant, quantity)}
-                  className="h-11 px-4 rounded-lg bg-brand hover:bg-brand-hover text-white font-semibold text-sm flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+                  className="h-11 px-4 rounded-lg bg-brand hover:bg-brand-hover text-brand-fg font-semibold text-sm flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
                 >
                   <Zap className="w-4 h-4" />
                   <span>{t.buyNow}</span>
@@ -712,7 +712,7 @@ export default function ProductDetailPage({
                             alt={`Review video by ${review.author}`}
                           />
                           <div className="absolute inset-0 bg-black/40 flex flex-col items-center justify-center">
-                            <span className="w-6 h-6 rounded-full bg-brand text-white flex items-center justify-center shadow">
+                            <span className="w-6 h-6 rounded-full bg-brand text-brand-fg flex items-center justify-center shadow">
                               <Play className="w-3 h-3 fill-white ml-0.5" />
                             </span>
                             <span className="text-[9px] font-bold text-white mt-0.5 tabular-nums">
@@ -820,7 +820,7 @@ export default function ProductDetailPage({
             className={`w-full h-11 rounded-lg font-bold text-sm flex items-center justify-center gap-2 transition-colors whitespace-nowrap ${
               isWishlisted
                 ? "bg-rose-50 text-rose-700 border border-rose-300"
-                : "bg-brand hover:bg-brand-hover text-white"
+                : "bg-brand hover:bg-brand-hover text-brand-fg"
             }`}
           >
             {isWishlisted ? (
@@ -848,7 +848,7 @@ export default function ProductDetailPage({
             <button
               type="button"
               onClick={() => onBuyNow(product, selectedVariant, quantity)}
-              className="h-11 rounded-lg bg-brand text-white font-semibold text-sm flex items-center justify-center gap-1.5 whitespace-nowrap"
+              className="h-11 rounded-lg bg-brand text-brand-fg font-semibold text-sm flex items-center justify-center gap-1.5 whitespace-nowrap"
             >
               <Zap className="w-4 h-4" />
               <span>{t.buyNow}</span>

@@ -157,7 +157,7 @@ export default function SimilarProductsSheet({
                           {t.outOfStock}
                         </span>
                       ) : discountPct > 0 ? (
-                        <span className="absolute top-1.5 left-1.5 bg-brand text-white text-[10px] font-bold px-1.5 py-0.5 rounded tabular-nums">
+                        <span className="absolute top-1.5 left-1.5 bg-brand text-brand-fg text-[10px] font-bold px-1.5 py-0.5 rounded tabular-nums">
                           -{discountPct}%
                         </span>
                       ) : null}
@@ -218,7 +218,7 @@ export default function SimilarProductsSheet({
                       <button
                         type="button"
                         onClick={() => onQuickAdd(product)}
-                        className="w-full h-8 rounded-md bg-[#f5f5f5] hover:bg-brand hover:text-white text-zinc-800 text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition-colors"
+                        className="w-full h-8 rounded-md bg-[#f5f5f5] hover:bg-brand hover:text-brand-fg text-zinc-800 text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition-colors"
                       >
                         <ShoppingCart className="w-3 h-3" />
                         <span>{t.addToCart}</span>

@@ -203,7 +203,7 @@ export default function ImageSearchModal({
             score >= 85
               ? "bg-emerald-600 text-white"
               : score >= 65
-              ? "bg-brand text-white"
+              ? "bg-brand text-brand-fg"
               : "bg-zinc-900/80 text-white";
 
           return (
@@ -289,7 +289,7 @@ export default function ImageSearchModal({
                   <button
                     type="button"
                     onClick={() => onQuickAdd(product)}
-                    className="w-full h-7 rounded-md bg-[#f5f5f5] hover:bg-brand hover:text-white text-zinc-800 text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition-colors"
+                    className="w-full h-7 rounded-md bg-[#f5f5f5] hover:bg-brand hover:text-brand-fg text-zinc-800 text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition-colors"
                   >
                     <ShoppingCart className="w-3 h-3" />
                     <span>{t.addToCart}</span>
@@ -374,7 +374,7 @@ export default function ImageSearchModal({
                 </p>
                 <p className="text-xs text-zinc-500">{t.uploadPhotoDesc}</p>
               </div>
-              <span className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-brand text-white text-xs font-semibold">
+              <span className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-brand text-brand-fg text-xs font-semibold">
                 <Camera className="w-3.5 h-3.5" />
                 {t.choosePhoto}
               </span>
@@ -498,7 +498,7 @@ export default function ImageSearchModal({
                           onClose();
                           onBrowseAll();
                         }}
-                        className="px-4 py-2 rounded-lg bg-brand hover:bg-brand-hover text-white text-xs font-semibold transition-colors"
+                        className="px-4 py-2 rounded-lg bg-brand hover:bg-brand-hover text-brand-fg text-xs font-semibold transition-colors"
                       >
                         {t.browseAllProducts}
                       </button>
