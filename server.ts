@@ -232,26 +232,28 @@ function stripMerchantPricing(row: Record<string, unknown>): Record<string, unkn
 async function fetchStoreProductsOnServer(
   supabase: SupabaseClient,
   storeId: string
-): Promise<Record<string, unknown>[]> {
-  if (!storeId) return [];
+): Promise<{
+  products: Record<string, unknown>[];
+  errorMessage: string | null;
+}> {
+  if (!storeId) return { products: [], errorMessage: null };
 
-  let res = await supabase
-    .from("products")
-    .select("*")
-    .eq("store_id", storeId)
-    .order("created_at", { ascending: false });
-
-  if (res.error) {
-    res = await supabase
-      .from("products")
-      .select("*")
-      .eq("store_id", storeId);
+  const res = await supabase.from("products").select("*");
+  if (res.error || !Array.isArray(res.data)) {
+    return {
+      products: [],
+      errorMessage: res.error ? res.error.message : "Failed to fetch products.",
+    };
   }
 
-  if (res.error || !Array.isArray(res.data)) return [];
-  return sortServerRowsNewestFirst(res.data as Record<string, unknown>[])
+  const products = sortServerRowsNewestFirst(
+    res.data as Record<string, unknown>[]
+  )
+    .filter((p) => String(p.store_id ?? "").trim() === String(storeId))
     .filter(isServerProductActive)
     .map(stripMerchantPricing);
+
+  return { products, errorMessage: null };
 }
 
 function getRequestHostname(req: express.Request): string {
@@ -272,9 +274,24 @@ async function startServer() {
   // Unified Live Multi-Tenant Supabase Storefront Endpoint (ZERO mock data)
   app.get("/api/storefront", async (req, res) => {
     setNoCacheHeaders(res);
+    const configuredUrl = (
+      process.env.SUPABASE_URL ||
+      process.env.VITE_SUPABASE_URL ||
+      ""
+    ).trim();
+    const urlPreview = configuredUrl ? configuredUrl.slice(0, 25) : "(missing)";
     const supabase = getServerSupabase();
     if (!supabase) {
-      res.json({ store: null, storeId: "", products: [], banners: [], connected: false });
+      res.json({
+        store: null,
+        storeId: "",
+        storeCount: 0,
+        urlPreview,
+        errorMessage: "SUPABASE_URL / VITE_SUPABASE_URL is missing or placeholder.",
+        products: [],
+        banners: [],
+        connected: false,
+      });
       return;
     }
 
@@ -297,7 +314,10 @@ async function startServer() {
         hostname,
       });
 
-      const products = await fetchStoreProductsOnServer(supabase, resolved.storeId);
+      const productResult = await fetchStoreProductsOnServer(
+        supabase,
+        resolved.storeId
+      );
 
       let banners: Record<string, unknown>[] = [];
       if (resolved.storeId) {
@@ -316,15 +336,38 @@ async function startServer() {
         }
       }
 
+      let errorMessage: string | null = null;
+      if (storesRes.error) {
+        errorMessage = `stores query error: ${storesRes.error.message}`;
+      } else if (storeRows.length === 0) {
+        errorMessage =
+          "Supabase query succeeded, but 0 rows were returned from 'stores' (check RLS SELECT policy or table rows).";
+      } else if (productResult.errorMessage) {
+        errorMessage = `products query error: ${productResult.errorMessage}`;
+      }
+
       res.json({
         store: resolved.store,
         storeId: resolved.storeId,
-        products,
+        storeCount: storeRows.length,
+        urlPreview,
+        errorMessage,
+        products: productResult.products,
         banners,
         connected: true,
       });
-    } catch {
-      res.json({ store: null, storeId: "", products: [], banners: [], connected: true });
+    } catch (err) {
+      res.json({
+        store: null,
+        storeId: "",
+        storeCount: 0,
+        urlPreview,
+        errorMessage:
+          err instanceof Error ? err.message : "Unexpected Supabase error.",
+        products: [],
+        banners: [],
+        connected: true,
+      });
     }
   });
 
@@ -390,7 +433,7 @@ async function startServer() {
         hostname,
       });
 
-      const products = await fetchStoreProductsOnServer(supabase, resolved.storeId);
+      const { products } = await fetchStoreProductsOnServer(supabase, resolved.storeId);
       res.json({ products, connected: true });
     } catch {
       res.json({ products: [], connected: true });

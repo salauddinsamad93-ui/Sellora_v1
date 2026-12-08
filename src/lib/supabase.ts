@@ -14,26 +14,20 @@ const DEFAULT_SUBDOMAIN = "deshbajar.vexiso.com";
 const VEXISO_ROOT_SUFFIX = ".vexiso.com";
 const DEFAULT_FALLBACK_THEME_COLOR = "#00E5FF";
 
-function isConfiguredValue(val: string | undefined): val is string {
+const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL || "").trim();
+const supabaseAnonKey = (import.meta.env.VITE_SUPABASE_ANON_KEY || "").trim();
+
+function isConfiguredValue(val: string): boolean {
   if (!val) return false;
-  const trimmed = val.trim();
-  if (!trimmed) return false;
   if (
-    trimmed.includes("your-project-id") ||
-    trimmed.includes("your-supabase") ||
-    trimmed.startsWith("MY_")
+    val.includes("your-project-id") ||
+    val.includes("your-supabase") ||
+    val.startsWith("MY_")
   ) {
     return false;
   }
   return true;
 }
-
-const clientSupabaseUrl = import.meta.env.VITE_SUPABASE_URL as
-  | string
-  | undefined;
-const clientSupabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as
-  | string
-  | undefined;
 
 const noCacheFetch: typeof fetch = (input, init) =>
   fetch(input, {
@@ -42,9 +36,8 @@ const noCacheFetch: typeof fetch = (input, init) =>
   });
 
 export const supabase: SupabaseClient | null =
-  isConfiguredValue(clientSupabaseUrl) &&
-  isConfiguredValue(clientSupabaseAnonKey)
-    ? createClient(clientSupabaseUrl.trim(), clientSupabaseAnonKey.trim(), {
+  isConfiguredValue(supabaseUrl) && isConfiguredValue(supabaseAnonKey)
+    ? createClient(supabaseUrl, supabaseAnonKey, {
         global: { fetch: noCacheFetch },
       })
     : null;
@@ -783,10 +776,21 @@ export interface ActiveStoreQuery {
   hostname?: string | null;
 }
 
+export interface SupabaseDiagnostics {
+  hasUrl: boolean;
+  hasAnonKey: boolean;
+  urlPreview: string;
+  storeCount: number;
+  productCount: number;
+  matchedStoreId: string;
+  errorMessage: string | null;
+}
+
 export interface StorefrontBundle {
   store: StoreInfo;
   products: Product[];
   banners: StoreBanner[];
+  diagnostics: SupabaseDiagnostics;
 }
 
 /**
@@ -854,8 +858,21 @@ function resolveStoreRowFromList(
   return { resolvedStoreRow, resolvedStoreId };
 }
 
+function formatSupabaseError(err: {
+  message?: string;
+  code?: string;
+  details?: string;
+  hint?: string;
+} | null | undefined): string {
+  if (!err) return "Unknown Supabase error";
+  const parts = [err.message || "Supabase request failed"];
+  if (err.code) parts.push(`code: ${err.code}`);
+  if (err.hint) parts.push(`hint: ${err.hint}`);
+  return parts.join(" | ");
+}
+
 /**
- * Fetches live multi-tenant store, products (isolated to `store_id = store.id`, newest-first),
+ * Fetches live multi-tenant store, products (isolated to `store_id === store.id`, newest-first),
  * and banners STRICTLY from Supabase. NEVER returns mock or fallback products.
  */
 export async function fetchStorefrontDataFromSupabase(
@@ -865,13 +882,25 @@ export async function fetchStorefrontDataFromSupabase(
     query.hostname ??
     (typeof window !== "undefined" ? window.location.hostname : "");
 
-  // 1. Direct browser Supabase client when VITE_SUPABASE_* env vars are configured
+  const hasValidUrl = isConfiguredValue(supabaseUrl);
+  const hasValidKey = isConfiguredValue(supabaseAnonKey);
+  const urlPreview = supabaseUrl ? supabaseUrl.slice(0, 25) : "(missing)";
+
+  // 1. Direct browser Supabase client when VITE_SUPABASE_URL & VITE_SUPABASE_ANON_KEY are configured
   if (supabase) {
     try {
-      const storesRes = await supabase.from("stores").select("*");
+      const [storesRes, productsRes] = await Promise.all([
+        supabase.from("stores").select("*"),
+        supabase.from("products").select("*"),
+      ]);
+
       const storeRows =
         !storesRes.error && Array.isArray(storesRes.data)
           ? (storesRes.data as Record<string, unknown>[])
+          : [];
+      const rawProductRows =
+        !productsRes.error && Array.isArray(productsRes.data)
+          ? (productsRes.data as Record<string, unknown>[])
           : [];
 
       const { resolvedStoreRow, resolvedStoreId } = resolveStoreRowFromList(
@@ -881,33 +910,16 @@ export async function fetchStorefrontDataFromSupabase(
 
       const store = normalizeSupabaseStore(resolvedStoreRow, resolvedStoreId);
 
-      // Fetch products strictly isolated to WHERE store_id = store.id ordered by created_at DESC
-      let matchingProducts: Product[] = [];
-      if (resolvedStoreId) {
-        let productsRes = await supabase
-          .from("products")
-          .select("*")
-          .eq("store_id", resolvedStoreId)
-          .order("created_at", { ascending: false });
-
-        if (productsRes.error) {
-          // Fallback if created_at column does not exist
-          productsRes = await supabase
-            .from("products")
-            .select("*")
-            .eq("store_id", resolvedStoreId);
-        }
-
-        const rawProductRows =
-          !productsRes.error && Array.isArray(productsRes.data)
-            ? (productsRes.data as Record<string, unknown>[])
-            : [];
-
-        matchingProducts = sortRowsNewestFirst(rawProductRows)
-          .filter(isRowProductActive)
-          .map(normalizeSupabaseProduct)
-          .filter((p) => p.id.length > 0 && p.name.length > 0);
-      }
+      // Filter products strictly where store_id === store.id, ordered newest-first in JS
+      const matchingProducts = resolvedStoreId
+        ? sortRowsNewestFirst(rawProductRows)
+            .filter(
+              (p) => String(p.store_id ?? "").trim() === String(resolvedStoreId)
+            )
+            .filter(isRowProductActive)
+            .map(normalizeSupabaseProduct)
+            .filter((p) => p.id.length > 0 && p.name.length > 0)
+        : [];
 
       // Optional live banners table scoped to resolvedStoreId
       let tableBanners: StoreBanner[] = [];
@@ -932,21 +944,59 @@ export async function fetchStorefrontDataFromSupabase(
         }
       }
 
+      let errorMessage: string | null = null;
+      if (storesRes.error) {
+        errorMessage = `stores query error: ${formatSupabaseError(storesRes.error)}`;
+      } else if (storeRows.length === 0) {
+        errorMessage =
+          "Supabase query succeeded, but 0 rows were returned from 'stores' (check RLS SELECT policy or table rows).";
+      } else if (productsRes.error) {
+        errorMessage = `products query error: ${formatSupabaseError(productsRes.error)}`;
+      }
+
       return {
         store,
         products: matchingProducts,
         banners: tableBanners,
+        diagnostics: {
+          hasUrl: hasValidUrl,
+          hasAnonKey: hasValidKey,
+          urlPreview,
+          storeCount: storeRows.length,
+          productCount: matchingProducts.length,
+          matchedStoreId: resolvedStoreId,
+          errorMessage,
+        },
       };
-    } catch {
+    } catch (err) {
       return {
         store: normalizeSupabaseStore(null),
         products: [],
         banners: [],
+        diagnostics: {
+          hasUrl: hasValidUrl,
+          hasAnonKey: hasValidKey,
+          urlPreview,
+          storeCount: 0,
+          productCount: 0,
+          matchedStoreId: "",
+          errorMessage:
+            err instanceof Error ? err.message : "Failed to connect to Supabase.",
+        },
       };
     }
   }
 
-  // 2. Server-side Supabase proxy (/api/storefront) with strict no-cache
+  // Missing or placeholder VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY diagnostic message
+  const missingEnvMessage = !supabaseUrl
+    ? "VITE_SUPABASE_URL is missing in browser environment."
+    : !hasValidUrl
+    ? "VITE_SUPABASE_URL is still a placeholder value."
+    : !supabaseAnonKey
+    ? "VITE_SUPABASE_ANON_KEY is missing in browser environment."
+    : "VITE_SUPABASE_ANON_KEY is still a placeholder value.";
+
+  // 2. Fallback check against server-side Supabase proxy (/api/storefront) if available
   try {
     const params = new URLSearchParams();
     if (query.storeId?.trim()) params.set("store_id", query.storeId.trim());
@@ -966,14 +1016,27 @@ export async function fetchStorefrontDataFromSupabase(
         store: normalizeSupabaseStore(null),
         products: [],
         banners: [],
+        diagnostics: {
+          hasUrl: hasValidUrl,
+          hasAnonKey: hasValidKey,
+          urlPreview,
+          storeCount: 0,
+          productCount: 0,
+          matchedStoreId: "",
+          errorMessage: `${missingEnvMessage} (/api/storefront returned HTTP ${response.status})`,
+        },
       };
     }
 
     const payload = (await response.json()) as {
       store?: Record<string, unknown> | null;
       storeId?: string;
+      storeCount?: number;
+      errorMessage?: string | null;
+      urlPreview?: string;
       products?: unknown[];
       banners?: unknown[];
+      connected?: boolean;
     };
 
     const store = normalizeSupabaseStore(
@@ -1003,12 +1066,45 @@ export async function fetchStorefrontDataFromSupabase(
           )
       : [];
 
-    return { store, products, banners };
+    const storeCount =
+      typeof payload.storeCount === "number"
+        ? payload.storeCount
+        : payload.store
+        ? 1
+        : 0;
+
+    return {
+      store,
+      products,
+      banners,
+      diagnostics: {
+        hasUrl: hasValidUrl,
+        hasAnonKey: hasValidKey,
+        urlPreview: hasValidUrl
+          ? urlPreview
+          : payload.urlPreview && payload.urlPreview !== "(missing)"
+          ? payload.urlPreview
+          : urlPreview,
+        storeCount,
+        productCount: products.length,
+        matchedStoreId: store.id,
+        errorMessage: payload.errorMessage || missingEnvMessage,
+      },
+    };
   } catch {
     return {
       store: normalizeSupabaseStore(null),
       products: [],
       banners: [],
+      diagnostics: {
+        hasUrl: hasValidUrl,
+        hasAnonKey: hasValidKey,
+        urlPreview,
+        storeCount: 0,
+        productCount: 0,
+        matchedStoreId: "",
+        errorMessage: missingEnvMessage,
+      },
     };
   }
 }

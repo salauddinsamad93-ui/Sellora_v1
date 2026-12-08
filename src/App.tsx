@@ -4,7 +4,7 @@
  */
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
-import { CheckCircle2, Bell, X, Clock, Truck, Sparkles, Package } from "lucide-react";
+import { CheckCircle2, Bell, X, Clock, Truck, Sparkles, Package, AlertTriangle, RefreshCw } from "lucide-react";
 import { DEFAULT_STORE_SETTINGS } from "./config/storeConfig";
 import {
   CartItem,
@@ -24,6 +24,7 @@ import {
   fetchOrdersFromSupabase,
   fetchStorefrontDataFromSupabase,
   getContrastTextColor,
+  SupabaseDiagnostics,
   updateOrderStatusInSupabase,
 } from "./lib/supabase";
 import { formatTaka } from "./utils/formatters";
@@ -217,6 +218,9 @@ export default function App() {
   const [products, setProducts] = useState<Product[]>([]);
   const [banners, setBanners] = useState<StoreBanner[]>([]);
   const [isLoadingProducts, setIsLoadingProducts] = useState(true);
+  const [supabaseDiagnostics, setSupabaseDiagnostics] =
+    useState<SupabaseDiagnostics | null>(null);
+  const [diagnosticDismissed, setDiagnosticDismissed] = useState(false);
 
   const [orders, setOrders] = useState<Order[]>(() => loadRealOrders());
   const [recentlyViewedEntries, setRecentlyViewedEntries] = useState<
@@ -289,6 +293,7 @@ export default function App() {
         store: resolvedStore,
         products: liveProducts,
         banners: tableBanners,
+        diagnostics,
       } = await fetchStorefrontDataFromSupabase({
         storeSlug,
         storeId,
@@ -296,6 +301,8 @@ export default function App() {
       });
 
       setActiveStore(resolvedStore);
+      setSupabaseDiagnostics(diagnostics);
+      setDiagnosticDismissed(false);
 
       // Merge banners from `banners` table with store-level `banner_url` / `banners` field
       const mergedBanners: StoreBanner[] = [...tableBanners];
@@ -328,10 +335,20 @@ export default function App() {
 
       setProducts(liveProducts);
       setBanners(mergedBanners);
-    } catch {
+    } catch (err) {
       setActiveStore(DEFAULT_STORE_SETTINGS);
       setProducts([]);
       setBanners([]);
+      setSupabaseDiagnostics({
+        hasUrl: false,
+        hasAnonKey: false,
+        urlPreview: ((import.meta.env.VITE_SUPABASE_URL || "").trim() || "(missing)").slice(0, 25),
+        storeCount: 0,
+        productCount: 0,
+        matchedStoreId: "",
+        errorMessage:
+          err instanceof Error ? err.message : "Failed to load storefront data.",
+      });
     } finally {
       setIsLoadingStore(false);
       setIsLoadingProducts(false);
@@ -1351,6 +1368,64 @@ export default function App() {
       />
 
       <div className="flex-1 min-w-0">
+        {/* Small Supabase Connection Diagnostic Box (Visible ONLY when URL is missing, query errors, or 0 stores returned) */}
+        {!isLoadingStore &&
+          !diagnosticDismissed &&
+          supabaseDiagnostics &&
+          (!supabaseDiagnostics.hasUrl ||
+            !supabaseDiagnostics.hasAnonKey ||
+            Boolean(supabaseDiagnostics.errorMessage) ||
+            supabaseDiagnostics.storeCount === 0) && (
+            <div className="max-w-7xl mx-auto px-3 sm:px-5 pt-3">
+              <div
+                role="alert"
+                className="rounded-lg border border-amber-300 bg-amber-50/95 px-3.5 py-2.5 text-xs text-amber-950 shadow-xs flex items-start justify-between gap-3"
+              >
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                  <div className="space-y-0.5 min-w-0">
+                    <p className="font-bold text-amber-950">
+                      Supabase Connection Diagnostic
+                    </p>
+                    <p className="font-mono text-[11px] text-amber-900 break-all">
+                      VITE_SUPABASE_URL (25 chars):{" "}
+                      <span className="font-semibold">
+                        {supabaseDiagnostics.urlPreview}
+                      </span>{" "}
+                      | Stores: {supabaseDiagnostics.storeCount} | Products:{" "}
+                      {supabaseDiagnostics.productCount}
+                    </p>
+                    <p className="font-mono text-[11px] text-rose-800 break-words">
+                      Error:{" "}
+                      {supabaseDiagnostics.errorMessage ||
+                        (supabaseDiagnostics.storeCount === 0
+                          ? "0 stores returned from stores table."
+                          : "Connection issue.")}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => void loadLiveCatalog()}
+                    aria-label="Retry Supabase connection"
+                    className="p-1 rounded hover:bg-amber-200/70 text-amber-900 transition-colors"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDiagnosticDismissed(true)}
+                    aria-label="Dismiss diagnostic"
+                    className="p-1 rounded hover:bg-amber-200/70 text-amber-900 transition-colors"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
         {view === "home" && (
           <Homepage
             products={products}
