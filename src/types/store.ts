@@ -1,10 +1,4 @@
-export type CategoryId =
-  | "Home Appliances"
-  | "Kitchen Appliances"
-  | "Fashion"
-  | "Health & Body Care"
-  | "Study & Stationery"
-  | "Kids Toys & Appliances";
+export type CategoryId = string;
 
 export type ProductSpecs = Record<string, string | string[]>;
 
@@ -172,19 +166,26 @@ export interface StoreBanner {
 export interface StoreInfo {
   id: string;
   slug: string;
+  subdomain?: string;
   name: string;
   logoUrl?: string;
   bannerUrl?: string;
   bannerTitle?: string;
   bannerSubtitle?: string;
+  announcementText?: string;
   storeBanners?: StoreBanner[];
+  customCategories: string[];
+  storeCategories: string[];
   tagline: string;
   domain?: string;
+  whatsappNumber: string;
   supportPhone: string;
   supportEmail: string;
   address?: string;
   bkashMerchant: string;
   nagadMerchant: string;
+  deliveryInsideDhaka: number | null;
+  deliveryOutsideDhaka: number | null;
   deliveryFees: {
     insideDhaka: number;
     outsideDhaka: number;

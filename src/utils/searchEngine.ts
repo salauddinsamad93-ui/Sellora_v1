@@ -137,7 +137,11 @@ export function searchProducts(
   selectedCategory: CategoryId | null
 ): TokenSearchResult {
   const scoped = selectedCategory
-    ? products.filter((p) => p.category === selectedCategory)
+    ? products.filter(
+        (p) =>
+          p.category.trim().toLowerCase() ===
+          selectedCategory.trim().toLowerCase()
+      )
     : products;
 
   const cleanQuery = normalizeText(query);

@@ -5,7 +5,7 @@
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { CheckCircle2, Bell, X, Clock, Truck, Sparkles, Package } from "lucide-react";
-import { CATEGORIES, DEFAULT_STORE_SETTINGS } from "./config/storeConfig";
+import { DEFAULT_STORE_SETTINGS } from "./config/storeConfig";
 import {
   CartItem,
   CategoryId,
@@ -266,11 +266,13 @@ export default function App() {
       metaTheme.setAttribute("content", themeColor);
     }
 
-    const displayTitle = activeStore.name || "Deshbajar";
-    document.title = displayTitle;
-    const ogTitle = document.querySelector('meta[property="og:title"]');
-    if (ogTitle) {
-      ogTitle.setAttribute("content", displayTitle);
+    const displayTitle = activeStore.name.trim();
+    if (displayTitle) {
+      document.title = displayTitle;
+      const ogTitle = document.querySelector('meta[property="og:title"]');
+      if (ogTitle) {
+        ogTitle.setAttribute("content", displayTitle);
+      }
     }
   }, [activeStore.primaryColor, activeStore.name]);
 
@@ -281,6 +283,7 @@ export default function App() {
       const params = new URLSearchParams(window.location.search);
       const storeSlug = params.get("store");
       const storeId = params.get("store_id");
+      const hostname = window.location.hostname;
 
       const {
         store: resolvedStore,
@@ -289,6 +292,7 @@ export default function App() {
       } = await fetchStorefrontDataFromSupabase({
         storeSlug,
         storeId,
+        hostname,
       });
 
       setActiveStore(resolvedStore);
@@ -338,25 +342,34 @@ export default function App() {
     void loadLiveCatalog();
   }, [loadLiveCatalog]);
 
-  // Sync real user orders from Supabase if available
+  // Sync real user orders from Supabase scoped to the active store
   useEffect(() => {
     if (!activeUserId) return;
     let cancelled = false;
-    void fetchOrdersFromSupabase(activeUserId).then((remoteOrders) => {
-      if (cancelled || remoteOrders === null) return;
-      setOrders((prev) => {
-        const remoteIds = new Set(remoteOrders.map((o) => o.order_id));
-        const localOnly = prev.filter(
-          (o) => o.customer_id === activeUserId && !remoteIds.has(o.order_id)
-        );
-        const otherUsers = prev.filter((o) => o.customer_id !== activeUserId);
-        return [...remoteOrders, ...localOnly, ...otherUsers];
-      });
-    });
+    void fetchOrdersFromSupabase(activeUserId, activeStore.id || undefined).then(
+      (remoteOrders) => {
+        if (cancelled || remoteOrders === null) return;
+        setOrders((prev) => {
+          const remoteIds = new Set(remoteOrders.map((o) => o.order_id));
+          const localOnly = prev.filter(
+            (o) =>
+              o.customer_id === activeUserId &&
+              (!activeStore.id || !o.store_id || o.store_id === activeStore.id) &&
+              !remoteIds.has(o.order_id)
+          );
+          const otherRecords = prev.filter(
+            (o) =>
+              o.customer_id !== activeUserId ||
+              (activeStore.id && o.store_id && o.store_id !== activeStore.id)
+          );
+          return [...remoteOrders, ...localOnly, ...otherRecords];
+        });
+      }
+    );
     return () => {
       cancelled = true;
     };
-  }, [activeUserId]);
+  }, [activeUserId, activeStore.id]);
 
   // Global "Find Similar" Sheet Source Product (triggered from PDP pill OR long-press anywhere)
   const [similarSourceProduct, setSimilarSourceProduct] =
@@ -937,9 +950,13 @@ export default function App() {
   };
 
   const handlePlaceOrder = (order: Order) => {
-    setOrders((prev) => [order, ...prev]);
+    const isolatedOrder: Order = {
+      ...order,
+      store_id: activeStore.id || order.store_id,
+    };
+    setOrders((prev) => [isolatedOrder, ...prev]);
     setCart([]);
-    void createOrderInSupabase(order);
+    void createOrderInSupabase(isolatedOrder);
 
     dispatchNotification("orderUpdates", {
       category: "order",
@@ -1247,6 +1264,60 @@ export default function App() {
       ? t.browseAllProducts
       : null;
 
+  // Dynamic Categories: store.custom_categories (if non-empty) OR split store.category by comma,
+  // plus unique category values from this store's products (ZERO hardcoded categories)
+  const dynamicCategories = useMemo(() => {
+    const base =
+      activeStore.customCategories.length > 0
+        ? activeStore.customCategories
+        : activeStore.storeCategories;
+    const seen = new Set<string>();
+    const result: string[] = [];
+
+    const addCat = (raw: string) => {
+      const clean = raw.trim();
+      if (!clean) return;
+      const key = clean.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        result.push(clean);
+      }
+    };
+
+    base.forEach(addCat);
+    products.forEach((p) => {
+      if (p.category) addCat(p.category);
+    });
+
+    return result;
+  }, [activeStore.customCategories, activeStore.storeCategories, products]);
+
+  // Isolate visible orders to the active store tenant
+  const storeScopedOrders = useMemo(() => {
+    if (!activeStore.id) return orders;
+    return orders.filter(
+      (o) => !o.store_id || o.store_id === activeStore.id
+    );
+  }, [orders, activeStore.id]);
+
+  const hasFooterContactOrDelivery =
+    Boolean(activeStore.whatsappNumber) ||
+    Boolean(activeStore.supportEmail) ||
+    activeStore.deliveryInsideDhaka !== null ||
+    activeStore.deliveryOutsideDhaka !== null;
+
+  const footerColCount =
+    1 +
+    (dynamicCategories.length > 0 ? 1 : 0) +
+    (hasFooterContactOrDelivery ? 1 : 0);
+
+  const footerGridClass =
+    footerColCount >= 3
+      ? "sm:grid-cols-2 lg:grid-cols-3"
+      : footerColCount === 2
+      ? "sm:grid-cols-2"
+      : "grid-cols-1";
+
   const cartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
   const unreadMessagesCount = notifications.filter((n) => !n.read).length;
 
@@ -1283,6 +1354,7 @@ export default function App() {
         {view === "home" && (
           <Homepage
             products={products}
+            categories={dynamicCategories}
             banners={banners}
             isLoadingProducts={isLoadingProducts}
             wishlistIds={wishlistIds}
@@ -1399,7 +1471,7 @@ export default function App() {
             currentUser={currentUser}
             avatarUrl={activeAvatarUrl}
             language={language}
-            orders={orders}
+            orders={storeScopedOrders}
             allProducts={products}
             recentlyViewedProducts={recentlyViewedProducts}
             wishlistProducts={wishlistProducts}
@@ -1485,22 +1557,28 @@ export default function App() {
         )}
       </div>
 
-      {/* Strictly White-Label Customer Footer */}
+      {/* Strictly Multi-Tenant Live Seller Footer (ZERO hardcoded categories, hotlines, or emails) */}
       <footer className="mt-10 bg-white border-t border-zinc-200/80">
-        <div className="max-w-7xl mx-auto px-4 sm:px-5 py-8 grid sm:grid-cols-2 lg:grid-cols-4 gap-6 text-sm">
+        <div
+          className={`max-w-7xl mx-auto px-4 sm:px-5 py-8 grid ${footerGridClass} gap-6 text-sm`}
+        >
           <div className="space-y-2">
-            <div className="flex items-center gap-2">
-              {activeStore.logoUrl && (
-                <img
-                  src={activeStore.logoUrl}
-                  alt={activeStore.name || "Deshbajar"}
-                  className="h-7 w-auto max-w-[38px] object-contain rounded shrink-0"
-                />
-              )}
-              <p className="font-display text-lg font-extrabold text-brand">
-                {activeStore.name || "Deshbajar"}
-              </p>
-            </div>
+            {(activeStore.logoUrl || activeStore.name) && (
+              <div className="flex items-center gap-2">
+                {activeStore.logoUrl && (
+                  <img
+                    src={activeStore.logoUrl}
+                    alt={activeStore.name || "Store logo"}
+                    className="h-7 w-auto max-w-[38px] object-contain rounded shrink-0"
+                  />
+                )}
+                {activeStore.name && (
+                  <p className="font-display text-lg font-extrabold text-zinc-950 border-b-2 border-brand pb-0.5">
+                    {activeStore.name}
+                  </p>
+                )}
+              </div>
+            )}
             {activeStore.tagline && (
               <p className="text-zinc-500 text-xs leading-relaxed max-w-xs">
                 {activeStore.tagline}
@@ -1513,66 +1591,67 @@ export default function App() {
             )}
           </div>
 
-          <div className="space-y-2">
-            <p className="font-semibold text-zinc-900 text-xs">
-              {t.categoriesHeading}
-            </p>
-            <ul className="space-y-1.5 text-xs text-zinc-600">
-              {CATEGORIES.slice(0, 3).map((cat) => (
-                <li key={cat.id}>
-                  <button
-                    type="button"
-                    onClick={() => handleSelectCategory(cat.id)}
-                    className="hover:text-brand transition-colors"
-                  >
-                    {getCategoryLabel(cat.id, language)}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
-
-          <div className="space-y-2">
-            <p className="font-semibold text-zinc-900 text-xs">
-              {t.moreDepartments}
-            </p>
-            <ul className="space-y-1.5 text-xs text-zinc-600">
-              {CATEGORIES.slice(3).map((cat) => (
-                <li key={cat.id}>
-                  <button
-                    type="button"
-                    onClick={() => handleSelectCategory(cat.id)}
-                    className="hover:text-brand transition-colors"
-                  >
-                    {getCategoryLabel(cat.id, language)}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
-
-          <div className="space-y-2">
-            <p className="font-semibold text-zinc-900 text-xs">
-              {t.customerCare}
-            </p>
-            {activeStore.supportPhone && (
-              <p className="text-xs text-zinc-600 font-mono">
-                Hotline: {activeStore.supportPhone}
+          {dynamicCategories.length > 0 && (
+            <div className="space-y-2">
+              <p className="font-semibold text-zinc-900 text-xs">
+                {t.categoriesHeading}
               </p>
-            )}
-            {activeStore.supportEmail && (
-              <p className="text-xs text-zinc-600">{activeStore.supportEmail}</p>
-            )}
-            <p className="text-xs text-zinc-500">
-              {language === "bn"
-                ? `ঢাকার ভেতরে ${formatTaka(activeStore.deliveryFees.insideDhaka)} · ঢাকার বাইরে ${formatTaka(activeStore.deliveryFees.outsideDhaka)}`
-                : `Inside Dhaka ${formatTaka(activeStore.deliveryFees.insideDhaka)} · Outside Dhaka ${formatTaka(activeStore.deliveryFees.outsideDhaka)}`}{" "}
-              · {t.advanceDiscountTitle}
-            </p>
-          </div>
+              <ul className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs text-zinc-600">
+                {dynamicCategories.map((cat) => (
+                  <li key={cat}>
+                    <button
+                      type="button"
+                      onClick={() => handleSelectCategory(cat)}
+                      className="hover:text-brand transition-colors text-left"
+                    >
+                      {getCategoryLabel(cat, language)}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {hasFooterContactOrDelivery && (
+            <div className="space-y-2">
+              <p className="font-semibold text-zinc-900 text-xs">
+                {t.customerCare}
+              </p>
+              {activeStore.whatsappNumber && (
+                <p className="text-xs text-zinc-600 font-mono">
+                  WhatsApp: {activeStore.whatsappNumber}
+                </p>
+              )}
+              {activeStore.supportEmail && (
+                <p className="text-xs text-zinc-600">
+                  {activeStore.supportEmail}
+                </p>
+              )}
+              {(activeStore.deliveryInsideDhaka !== null ||
+                activeStore.deliveryOutsideDhaka !== null) && (
+                <p className="text-xs text-zinc-500">
+                  {[
+                    activeStore.deliveryInsideDhaka !== null
+                      ? language === "bn"
+                        ? `ঢাকার ভেতরে ${formatTaka(activeStore.deliveryInsideDhaka)}`
+                        : `Inside Dhaka ${formatTaka(activeStore.deliveryInsideDhaka)}`
+                      : null,
+                    activeStore.deliveryOutsideDhaka !== null
+                      ? language === "bn"
+                        ? `ঢাকার বাইরে ${formatTaka(activeStore.deliveryOutsideDhaka)}`
+                        : `Outside Dhaka ${formatTaka(activeStore.deliveryOutsideDhaka)}`
+                      : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </p>
+              )}
+            </div>
+          )}
         </div>
         <div className="border-t border-zinc-100 py-3.5 px-4 sm:px-5 text-center text-xs text-zinc-500">
-          © {new Date().getFullYear()} {activeStore.name || "Deshbajar"}.{" "}
+          © {new Date().getFullYear()}
+          {activeStore.name ? ` ${activeStore.name}.` : ""}{" "}
           {t.allRightsReserved}
         </div>
       </footer>

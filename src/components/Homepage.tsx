@@ -2,12 +2,7 @@ import React, { useState, useEffect, useRef, useMemo } from "react";
 import {
   ChevronLeft,
   ChevronRight,
-  Fan,
-  Utensils,
-  Shirt,
-  HeartPulse,
-  BookOpen,
-  Gamepad2,
+  Tag,
   ArrowRight,
   Loader2,
   Zap,
@@ -15,7 +10,6 @@ import {
   PackageOpen,
   RefreshCw,
 } from "lucide-react";
-import { CATEGORIES, CategoryMeta } from "../config/storeConfig";
 import { CategoryId, Product, StoreBanner } from "../types/store";
 import { formatTaka } from "../utils/formatters";
 import { searchProducts } from "../utils/searchEngine";
@@ -28,20 +22,9 @@ import { useLongPress } from "../hooks/useLongPress";
 import ProductCard from "./ProductCard";
 import ProductVisual from "./ProductVisual";
 
-const CATEGORY_ICONS: Record<
-  CategoryMeta["iconName"],
-  React.FC<{ className?: string }>
-> = {
-  Fan,
-  Utensils,
-  Shirt,
-  HeartPulse,
-  BookOpen,
-  Gamepad2,
-};
-
 interface HomepageProps {
   products: Product[];
+  categories: string[];
   banners: StoreBanner[];
   isLoadingProducts: boolean;
   wishlistIds: string[];
@@ -192,6 +175,7 @@ function TopRankingCard({
 
 export default function Homepage({
   products,
+  categories,
   banners,
   isLoadingProducts,
   wishlistIds,
@@ -330,30 +314,29 @@ export default function Homepage({
 
   return (
     <div className="bg-[#f5f5f5]">
-      {/* 1. Sleek Single-Row Horizontally Scrollable Compact Category Strip */}
-      <nav
-        aria-label={t.categoriesHeading}
-        className="bg-white border-b border-zinc-200/80"
-      >
-        <div className="max-w-7xl mx-auto px-3 sm:px-5">
-          <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar py-2">
-            {CATEGORIES.map((cat) => {
-              const Icon = CATEGORY_ICONS[cat.iconName];
-              return (
+      {/* 1. Dynamic Single-Row Horizontally Scrollable Category Strip (Hidden cleanly if none exist) */}
+      {categories.length > 0 && (
+        <nav
+          aria-label={t.categoriesHeading}
+          className="bg-white border-b border-zinc-200/80"
+        >
+          <div className="max-w-7xl mx-auto px-3 sm:px-5">
+            <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar py-2">
+              {categories.map((cat) => (
                 <button
-                  key={cat.id}
+                  key={cat}
                   type="button"
-                  onClick={() => onSelectCategory(cat.id)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#f5f5f5] hover:bg-brand/10 text-zinc-800 hover:text-brand text-xs sm:text-[13px] font-medium whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                  onClick={() => onSelectCategory(cat)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#f5f5f5] hover:bg-brand hover:text-brand-fg text-zinc-800 text-xs sm:text-[13px] font-medium whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand group"
                 >
-                  <Icon className="w-3.5 h-3.5 text-brand shrink-0" />
-                  <span>{getCategoryLabel(cat.id, language)}</span>
+                  <Tag className="w-3.5 h-3.5 text-brand group-hover:text-brand-fg shrink-0 transition-colors" />
+                  <span>{getCategoryLabel(cat, language)}</span>
                 </button>
-              );
-            })}
+              ))}
+            </div>
           </div>
-        </div>
-      </nav>
+        </nav>
+      )}
 
       <main className="max-w-7xl mx-auto px-3 sm:px-5 pt-3 pb-8 space-y-4 sm:space-y-5">
         {/* Live Supabase Store Banner (Rendered from stores.banner_url / banners table) */}

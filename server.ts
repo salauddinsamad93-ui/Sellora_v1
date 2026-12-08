@@ -62,39 +62,67 @@ function getServerSupabase(): SupabaseClient | null {
   });
 }
 
+const DEFAULT_SUBDOMAIN = "deshbajar.vexiso.com";
+const VEXISO_ROOT_SUFFIX = ".vexiso.com";
+
 function getServerStoreId(row: Record<string, unknown>): string {
   const raw = row.id ?? row.store_id;
   return raw !== null && raw !== undefined ? String(raw).trim() : "";
 }
 
-function getAllServerStoreNames(row: Record<string, unknown>): string[] {
-  let settingsObj: Record<string, unknown> = {};
-  if (typeof row.settings === "string") {
-    try {
-      settingsObj = JSON.parse(row.settings) as Record<string, unknown>;
-    } catch {
-      settingsObj = {};
+function extractServerVexisoSlug(hostname: string): string | null {
+  const cleanHost = hostname.trim().toLowerCase().replace(/:\d+$/, "");
+  if (!cleanHost.endsWith(VEXISO_ROOT_SUFFIX)) return null;
+  const prefix = cleanHost.slice(0, -VEXISO_ROOT_SUFFIX.length).trim();
+  if (!prefix || prefix === "www") return null;
+  return prefix;
+}
+
+function isServerStoreActive(row: Record<string, unknown>): boolean {
+  if (!row) return false;
+  if (row.is_active === false || row.active === false) return false;
+  if (typeof row.status === "string") {
+    const st = row.status.trim().toLowerCase();
+    if (st === "inactive" || st === "suspended" || st === "archived" || st === "deleted") {
+      return false;
     }
-  } else if (row.settings && typeof row.settings === "object") {
-    settingsObj = row.settings as Record<string, unknown>;
   }
-  const candidates = [
-    row.name,
-    row.store_name,
-    row.shop_name,
-    row.business_name,
-    row.title,
-    row.slug,
-    row.store_slug,
-    settingsObj?.name,
-    settingsObj?.store_name,
-    settingsObj?.storeName,
-    settingsObj?.shop_name,
-    settingsObj?.title,
-  ];
-  return candidates
-    .filter((v): v is string => typeof v === "string" && v.trim().length > 0)
-    .map((v) => v.trim());
+  return true;
+}
+
+function serverRowMatchesSlug(row: Record<string, unknown>, rawSlug: string): boolean {
+  const cleanInput = rawSlug.trim().toLowerCase();
+  if (!cleanInput) return false;
+
+  const baseSlug = cleanInput.endsWith(VEXISO_ROOT_SUFFIX)
+    ? cleanInput.slice(0, -VEXISO_ROOT_SUFFIX.length)
+    : cleanInput.split(".")[0];
+  const fullSubdomain = `${baseSlug}${VEXISO_ROOT_SUFFIX}`;
+
+  const subdomain =
+    typeof row.subdomain === "string" ? row.subdomain.trim().toLowerCase() : "";
+  if (subdomain) {
+    if (
+      subdomain === fullSubdomain ||
+      subdomain === cleanInput ||
+      subdomain === baseSlug ||
+      subdomain.startsWith(`${baseSlug}.`)
+    ) {
+      return true;
+    }
+  }
+
+  const slug =
+    typeof row.slug === "string"
+      ? row.slug.trim().toLowerCase()
+      : typeof row.store_slug === "string"
+      ? row.store_slug.trim().toLowerCase()
+      : "";
+  if (slug && (slug === baseSlug || slug === cleanInput)) {
+    return true;
+  }
+
+  return false;
 }
 
 function getServerRowTimestamp(row: Record<string, unknown>): number {
@@ -136,91 +164,62 @@ function isServerProductActive(row: Record<string, unknown>): boolean {
   return true;
 }
 
-function resolveStoreAndProductsOnServer(
+function resolveStoreRowOnServer(
   storeRows: Record<string, unknown>[],
-  productRows: Record<string, unknown>[],
-  opts: { storeId?: string; storeSlug?: string }
+  opts: { storeId?: string; storeSlug?: string; hostname?: string }
 ): {
   store: Record<string, unknown> | null;
   storeId: string;
-  products: Record<string, unknown>[];
 } {
   const urlStoreId = (opts.storeId || "").trim();
-  const urlStoreSlug = (opts.storeSlug || "").trim().toLowerCase();
+  const hostSlug = opts.hostname ? extractServerVexisoSlug(opts.hostname) : null;
+  const effectiveSlug = ((opts.storeSlug || "").trim() || hostSlug || "").toLowerCase();
 
-  let resolvedStoreRow: Record<string, unknown> | null = null;
-  let resolvedStoreId = "";
-
-  // 1. Check ?store_id= or ?store=
+  // 1. Explicit store_id
   if (urlStoreId) {
-    resolvedStoreRow =
+    const match =
       storeRows.find((row) => getServerStoreId(row) === urlStoreId) || null;
-    resolvedStoreId = resolvedStoreRow
-      ? getServerStoreId(resolvedStoreRow)
-      : urlStoreId;
-  } else if (urlStoreSlug) {
-    resolvedStoreRow =
-      storeRows.find((row) =>
-        getAllServerStoreNames(row).some(
-          (candidate) => candidate.toLowerCase() === urlStoreSlug
-        )
-      ) ||
-      storeRows.find((row) =>
-        getAllServerStoreNames(row).some((candidate) =>
-          candidate.toLowerCase().includes(urlStoreSlug)
-        )
-      ) ||
-      null;
-    if (resolvedStoreRow) {
-      resolvedStoreId = getServerStoreId(resolvedStoreRow);
+    return {
+      store: match,
+      storeId: match ? getServerStoreId(match) : urlStoreId,
+    };
+  }
+
+  // 2. Explicit ?store= or *.vexiso.com subdomain
+  if (effectiveSlug) {
+    const match =
+      storeRows.find((row) => serverRowMatchesSlug(row, effectiveSlug)) || null;
+    if (match) {
+      return {
+        store: match,
+        storeId: getServerStoreId(match),
+      };
     }
   }
 
-  // 2. Match "Deshbajar" (case-insensitive) in stores, or pick the last row in stores
-  if (!resolvedStoreRow && !resolvedStoreId && storeRows.length > 0) {
-    const deshbajarMatch =
-      storeRows.find((row) =>
-        getAllServerStoreNames(row).some(
-          (candidate) => candidate.toLowerCase() === "deshbajar"
-        )
-      ) ||
-      storeRows.find((row) =>
-        getAllServerStoreNames(row).some((candidate) =>
-          candidate.toLowerCase().includes("deshbajar")
-        )
-      );
-
-    resolvedStoreRow = deshbajarMatch || storeRows[storeRows.length - 1];
-    resolvedStoreId = getServerStoreId(resolvedStoreRow);
-  }
-
-  const newestFirstProducts = sortServerRowsNewestFirst(productRows);
-
-  // 3. Fallback: if stores is empty or fails, take store_id from most recent row in products
-  if (!resolvedStoreId && newestFirstProducts.length > 0) {
-    const rowWithStoreId = newestFirstProducts.find(
-      (p) =>
-        p?.store_id !== null &&
-        p?.store_id !== undefined &&
-        String(p.store_id).trim().length > 0
+  // 3. Direct visit fallback: subdomain = 'deshbajar.vexiso.com', else latest active store
+  if (storeRows.length > 0) {
+    const defaultMatch = storeRows.find((row) =>
+      serverRowMatchesSlug(row, DEFAULT_SUBDOMAIN)
     );
-    if (rowWithStoreId) {
-      resolvedStoreId = String(rowWithStoreId.store_id).trim();
+    if (defaultMatch) {
+      return {
+        store: defaultMatch,
+        storeId: getServerStoreId(defaultMatch),
+      };
     }
+
+    const activeStores = storeRows.filter(isServerStoreActive);
+    const pool = activeStores.length > 0 ? activeStores : storeRows;
+    const newestFirst = sortServerRowsNewestFirst(pool);
+    const picked = newestFirst[0] || null;
+    return {
+      store: picked,
+      storeId: picked ? getServerStoreId(picked) : "",
+    };
   }
 
-  const matchingProducts = resolvedStoreId
-    ? newestFirstProducts
-        .filter((p) => String(p.store_id ?? "").trim() === resolvedStoreId)
-        .filter(isServerProductActive)
-        .map(stripMerchantPricing)
-    : [];
-
-  return {
-    store: resolvedStoreRow,
-    storeId: resolvedStoreId,
-    products: matchingProducts,
-  };
+  return { store: null, storeId: "" };
 }
 
 function stripMerchantPricing(row: Record<string, unknown>): Record<string, unknown> {
@@ -230,11 +229,47 @@ function stripMerchantPricing(row: Record<string, unknown>): Record<string, unkn
   return sanitized;
 }
 
+async function fetchStoreProductsOnServer(
+  supabase: SupabaseClient,
+  storeId: string
+): Promise<Record<string, unknown>[]> {
+  if (!storeId) return [];
+
+  let res = await supabase
+    .from("products")
+    .select("*")
+    .eq("store_id", storeId)
+    .order("created_at", { ascending: false });
+
+  if (res.error) {
+    res = await supabase
+      .from("products")
+      .select("*")
+      .eq("store_id", storeId);
+  }
+
+  if (res.error || !Array.isArray(res.data)) return [];
+  return sortServerRowsNewestFirst(res.data as Record<string, unknown>[])
+    .filter(isServerProductActive)
+    .map(stripMerchantPricing);
+}
+
+function getRequestHostname(req: express.Request): string {
+  if (typeof req.query.host === "string" && req.query.host.trim()) {
+    return req.query.host.trim();
+  }
+  const forwarded = req.headers["x-forwarded-host"];
+  if (typeof forwarded === "string" && forwarded.trim()) {
+    return forwarded.split(",")[0].trim();
+  }
+  return typeof req.headers.host === "string" ? req.headers.host : "";
+}
+
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: "12mb" }));
 
-  // Unified Live Supabase Storefront Endpoint (plain .select('*'), NO .order(), ZERO mock data)
+  // Unified Live Multi-Tenant Supabase Storefront Endpoint (ZERO mock data)
   app.get("/api/storefront", async (req, res) => {
     setNoCacheHeaders(res);
     const supabase = getServerSupabase();
@@ -248,25 +283,21 @@ async function startServer() {
         typeof req.query.store_id === "string" ? req.query.store_id.trim() : "";
       const storeSlug =
         typeof req.query.store === "string" ? req.query.store.trim() : "";
+      const hostname = getRequestHostname(req);
 
-      const [storesRes, productsRes] = await Promise.all([
-        supabase.from("stores").select("*"),
-        supabase.from("products").select("*"),
-      ]);
-
+      const storesRes = await supabase.from("stores").select("*");
       const storeRows =
         !storesRes.error && Array.isArray(storesRes.data)
           ? (storesRes.data as Record<string, unknown>[])
           : [];
-      const productRows =
-        !productsRes.error && Array.isArray(productsRes.data)
-          ? (productsRes.data as Record<string, unknown>[])
-          : [];
 
-      const resolved = resolveStoreAndProductsOnServer(storeRows, productRows, {
+      const resolved = resolveStoreRowOnServer(storeRows, {
         storeId,
         storeSlug,
+        hostname,
       });
+
+      const products = await fetchStoreProductsOnServer(supabase, resolved.storeId);
 
       let banners: Record<string, unknown>[] = [];
       if (resolved.storeId) {
@@ -288,7 +319,7 @@ async function startServer() {
       res.json({
         store: resolved.store,
         storeId: resolved.storeId,
-        products: resolved.products,
+        products,
         banners,
         connected: true,
       });
@@ -311,24 +342,18 @@ async function startServer() {
         typeof req.query.store_id === "string" ? req.query.store_id.trim() : "";
       const storeSlug =
         typeof req.query.store === "string" ? req.query.store.trim() : "";
+      const hostname = getRequestHostname(req);
 
-      const [storesRes, productsRes] = await Promise.all([
-        supabase.from("stores").select("*"),
-        supabase.from("products").select("*"),
-      ]);
-
+      const storesRes = await supabase.from("stores").select("*");
       const storeRows =
         !storesRes.error && Array.isArray(storesRes.data)
           ? (storesRes.data as Record<string, unknown>[])
           : [];
-      const productRows =
-        !productsRes.error && Array.isArray(productsRes.data)
-          ? (productsRes.data as Record<string, unknown>[])
-          : [];
 
-      const resolved = resolveStoreAndProductsOnServer(storeRows, productRows, {
+      const resolved = resolveStoreRowOnServer(storeRows, {
         storeId,
         storeSlug,
+        hostname,
       });
 
       res.json({ store: resolved.store, storeId: resolved.storeId, connected: true });
@@ -337,7 +362,7 @@ async function startServer() {
     }
   });
 
-  // Live Supabase Products Endpoint (plain .select('*'), NO .order(), ZERO mock/fallback)
+  // Live Supabase Products Endpoint (Strictly isolated to resolved store_id, ordered by created_at DESC)
   app.get("/api/products", async (req, res) => {
     setNoCacheHeaders(res);
     const supabase = getServerSupabase();
@@ -351,33 +376,28 @@ async function startServer() {
         typeof req.query.store_id === "string" ? req.query.store_id.trim() : "";
       const storeSlug =
         typeof req.query.store === "string" ? req.query.store.trim() : "";
+      const hostname = getRequestHostname(req);
 
-      const [storesRes, productsRes] = await Promise.all([
-        supabase.from("stores").select("*"),
-        supabase.from("products").select("*"),
-      ]);
-
+      const storesRes = await supabase.from("stores").select("*");
       const storeRows =
         !storesRes.error && Array.isArray(storesRes.data)
           ? (storesRes.data as Record<string, unknown>[])
           : [];
-      const productRows =
-        !productsRes.error && Array.isArray(productsRes.data)
-          ? (productsRes.data as Record<string, unknown>[])
-          : [];
 
-      const resolved = resolveStoreAndProductsOnServer(storeRows, productRows, {
+      const resolved = resolveStoreRowOnServer(storeRows, {
         storeId,
         storeSlug,
+        hostname,
       });
 
-      res.json({ products: resolved.products, connected: true });
+      const products = await fetchStoreProductsOnServer(supabase, resolved.storeId);
+      res.json({ products, connected: true });
     } catch {
       res.json({ products: [], connected: true });
     }
   });
 
-  // Live Supabase Banners Endpoint (plain .select('*'), NO .order())
+  // Live Supabase Banners Endpoint
   app.get("/api/banners", async (req, res) => {
     setNoCacheHeaders(res);
     const supabase = getServerSupabase();
@@ -413,7 +433,7 @@ async function startServer() {
     }
   });
 
-  // Live Supabase Orders Endpoints (Strictly ZERO demo/mock orders)
+  // Live Supabase Orders Endpoints (Strictly isolated by store_id, ZERO demo/mock orders)
   app.get("/api/orders", async (req, res) => {
     setNoCacheHeaders(res);
     const supabase = getServerSupabase();
@@ -421,16 +441,22 @@ async function startServer() {
       typeof req.query.customer_id === "string"
         ? req.query.customer_id.trim()
         : "";
+    const storeId =
+      typeof req.query.store_id === "string" ? req.query.store_id.trim() : "";
     if (!supabase || !customerId) {
       res.json({ orders: [], connected: Boolean(supabase) });
       return;
     }
 
     try {
-      const { data, error } = await supabase
+      let queryBuilder = supabase
         .from("orders")
         .select("*")
         .eq("customer_id", customerId);
+      if (storeId) {
+        queryBuilder = queryBuilder.eq("store_id", storeId);
+      }
+      const { data, error } = await queryBuilder;
       if (error || !Array.isArray(data)) {
         res.json({ orders: [], connected: false });
         return;
@@ -451,8 +477,14 @@ async function startServer() {
       return;
     }
     const order = req.body;
-    if (!order || typeof order !== "object" || typeof order.order_id !== "string") {
-      res.status(400).json({ error: "Invalid order payload." });
+    if (
+      !order ||
+      typeof order !== "object" ||
+      typeof order.order_id !== "string" ||
+      typeof order.store_id !== "string" ||
+      !order.store_id.trim()
+    ) {
+      res.status(400).json({ error: "Invalid order payload (missing store_id)." });
       return;
     }
     try {

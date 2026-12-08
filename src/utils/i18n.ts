@@ -191,25 +191,6 @@ export interface TranslationDictionary {
   allRightsReserved: string;
 }
 
-export const CATEGORY_LABELS: Record<AppLanguage, Record<CategoryId, string>> = {
-  en: {
-    "Home Appliances": "Home Appliances",
-    "Kitchen Appliances": "Kitchen Appliances",
-    Fashion: "Fashion",
-    "Health & Body Care": "Health & Body Care",
-    "Study & Stationery": "Study & Stationery",
-    "Kids Toys & Appliances": "Kids Toys & Appliances",
-  },
-  bn: {
-    "Home Appliances": "হোম অ্যাপ্লায়েন্স",
-    "Kitchen Appliances": "কিচেন অ্যাপ্লায়েন্স",
-    Fashion: "ফ্যাশন",
-    "Health & Body Care": "স্বাস্থ্য ও বডি কেয়ার",
-    "Study & Stationery": "পড়াশোনা ও স্টেশনারি",
-    "Kids Toys & Appliances": "কিডস টয় ও অ্যাপ্লায়েন্স",
-  },
-};
-
 export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
   en: {
     searchPlaceholder: "Search products...",
@@ -584,6 +565,6 @@ export function getTranslations(lang: AppLanguage): TranslationDictionary {
   return TRANSLATIONS[lang] || TRANSLATIONS.en;
 }
 
-export function getCategoryLabel(cat: CategoryId, lang: AppLanguage): string {
-  return CATEGORY_LABELS[lang]?.[cat] || cat;
+export function getCategoryLabel(cat: CategoryId, _lang: AppLanguage): string {
+  return cat;
 }

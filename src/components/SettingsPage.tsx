@@ -825,40 +825,51 @@ export default function SettingsPage({
               {t.freeCancelDesc}
             </p>
           </div>
-          <div className="p-4 space-y-1">
-            <h3 className="text-sm font-bold text-zinc-950">
-              {t.nationwideDelivery} & {t.advanceDiscountTitle}
-            </h3>
-            <p className="text-xs text-zinc-600 leading-relaxed">
-              {language === "bn"
-                ? `ঢাকার ভেতরে ${formatTaka(store.deliveryFees.insideDhaka)} · ঢাকার বাইরে ${formatTaka(store.deliveryFees.outsideDhaka)}`
-                : `Inside Dhaka ${formatTaka(store.deliveryFees.insideDhaka)} · Outside Dhaka ${formatTaka(store.deliveryFees.outsideDhaka)}`}
-              . {t.advanceDiscountDesc}
-            </p>
-          </div>
-          <div className="p-4 space-y-1">
-            <h3 className="text-sm font-bold text-zinc-950">
-              {t.customerCare}
-            </h3>
-            {store.supportPhone && (
-              <p className="text-xs text-zinc-600 font-mono">
-                Hotline: {store.supportPhone}
+          {(store.deliveryInsideDhaka !== null ||
+            store.deliveryOutsideDhaka !== null) && (
+            <div className="p-4 space-y-1">
+              <h3 className="text-sm font-bold text-zinc-950">
+                {t.nationwideDelivery} & {t.advanceDiscountTitle}
+              </h3>
+              <p className="text-xs text-zinc-600 leading-relaxed">
+                {[
+                  store.deliveryInsideDhaka !== null
+                    ? language === "bn"
+                      ? `ঢাকার ভেতরে ${formatTaka(store.deliveryInsideDhaka)}`
+                      : `Inside Dhaka ${formatTaka(store.deliveryInsideDhaka)}`
+                    : null,
+                  store.deliveryOutsideDhaka !== null
+                    ? language === "bn"
+                      ? `ঢাকার বাইরে ${formatTaka(store.deliveryOutsideDhaka)}`
+                      : `Outside Dhaka ${formatTaka(store.deliveryOutsideDhaka)}`
+                    : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+                . {t.advanceDiscountDesc}
               </p>
-            )}
-            {store.supportEmail && (
-              <p className="text-xs text-zinc-600">
-                Email: {store.supportEmail}
-              </p>
-            )}
-            {store.address && (
-              <p className="text-xs text-zinc-600">
-                {store.address}
-              </p>
-            )}
-            {!store.supportPhone && !store.supportEmail && !store.address && store.name && (
-              <p className="text-xs text-zinc-500">{store.name}</p>
-            )}
-          </div>
+            </div>
+          )}
+          {(store.whatsappNumber || store.supportEmail || store.address) && (
+            <div className="p-4 space-y-1">
+              <h3 className="text-sm font-bold text-zinc-950">
+                {t.customerCare}
+              </h3>
+              {store.whatsappNumber && (
+                <p className="text-xs text-zinc-600 font-mono">
+                  WhatsApp: {store.whatsappNumber}
+                </p>
+              )}
+              {store.supportEmail && (
+                <p className="text-xs text-zinc-600">
+                  Email: {store.supportEmail}
+                </p>
+              )}
+              {store.address && (
+                <p className="text-xs text-zinc-600">{store.address}</p>
+              )}
+            </div>
+          )}
         </section>
       );
     }

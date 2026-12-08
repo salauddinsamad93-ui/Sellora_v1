@@ -190,8 +190,15 @@ export default function ProductDetailPage({
   );
 
   const relatedProducts = useMemo(() => {
+    if (!product.category) {
+      return allProducts.filter((p) => p.id !== product.id).slice(0, 5);
+    }
     return allProducts
-      .filter((p) => p.category === product.category && p.id !== product.id)
+      .filter(
+        (p) =>
+          p.category.toLowerCase() === product.category.toLowerCase() &&
+          p.id !== product.id
+      )
       .slice(0, 5);
   }, [allProducts, product.category, product.id]);
 
@@ -216,10 +223,14 @@ export default function ProductDetailPage({
           <ArrowLeft className="w-3.5 h-3.5" />
           <span>{t.back}</span>
         </button>
-        <span aria-hidden="true">/</span>
-        <span className="truncate shrink-0">
-          {getCategoryLabel(product.category, language)}
-        </span>
+        {product.category && (
+          <>
+            <span aria-hidden="true">/</span>
+            <span className="truncate shrink-0">
+              {getCategoryLabel(product.category, language)}
+            </span>
+          </>
+        )}
         <span aria-hidden="true">/</span>
         <span className="truncate text-zinc-800 font-medium min-w-0">
           {product.name}
@@ -790,7 +801,9 @@ export default function ProductDetailPage({
               id="related-products-heading"
               className="text-base sm:text-lg font-bold tracking-tight text-zinc-900"
             >
-              {t.relatedInCategory(getCategoryLabel(product.category, language))}
+              {product.category
+                ? t.relatedInCategory(getCategoryLabel(product.category, language))
+                : t.relatedProducts}
             </h2>
           </div>
 

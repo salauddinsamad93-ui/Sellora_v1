@@ -81,17 +81,7 @@ const COLOR_TO_BUCKETS: Record<string, number[]> = {
   black: [9],
 };
 
-// Cross-category affinity for forgiving visual & functional similarity
-const CATEGORY_AFFINITY: Record<CategoryId, CategoryId[]> = {
-  "Home Appliances": ["Kitchen Appliances", "Study & Stationery", "Health & Body Care"],
-  "Kitchen Appliances": ["Home Appliances", "Health & Body Care"],
-  Fashion: ["Study & Stationery", "Health & Body Care"],
-  "Health & Body Care": ["Home Appliances", "Kitchen Appliances", "Fashion"],
-  "Study & Stationery": ["Kids Toys & Appliances", "Home Appliances", "Fashion"],
-  "Kids Toys & Appliances": ["Study & Stationery", "Home Appliances"],
-};
-
-// Known external non-catalog items so filename hints stay honest
+// Known external non-catalog items so filename hints stay honest when catalog does not carry them
 const NON_CATALOG_KEYWORDS = [
   "earbud",
   "airpod",
@@ -122,107 +112,6 @@ const NON_CATALOG_KEYWORDS = [
   "television",
   "fridge",
   "refrigerator",
-];
-
-// Known catalog keyword groups for filename-assisted matching
-const CATALOG_KEYWORD_GROUPS: {
-  label: string;
-  category: CategoryId;
-  keywords: string[];
-  matcher: (p: Product) => boolean;
-}[] = [
-  {
-    label: "Rechargeable Fan",
-    category: "Home Appliances",
-    keywords: ["fan", "charger fan", "table fan", "desk fan", "mini fan", "cooling"],
-    matcher: (p) => p.name.toLowerCase().includes("fan"),
-  },
-  {
-    label: "Cotton Shirt / Apparel",
-    category: "Fashion",
-    keywords: ["shirt", "polo", "panjabi", "cotton", "linen", "oxford", "collar", "kurta"],
-    matcher: (p) => p.category === "Fashion",
-  },
-  {
-    label: "Mixer Grinder / Blender",
-    category: "Kitchen Appliances",
-    keywords: ["mixer", "grinder", "blender", "spice", "jar"],
-    matcher: (p) => p.name.toLowerCase().includes("mixer"),
-  },
-  {
-    label: "Electric Kettle",
-    category: "Kitchen Appliances",
-    keywords: ["kettle", "boiler", "jug"],
-    matcher: (p) => p.name.toLowerCase().includes("kettle"),
-  },
-  {
-    label: "Rice Cooker",
-    category: "Kitchen Appliances",
-    keywords: ["rice", "cooker"],
-    matcher: (p) => p.name.toLowerCase().includes("rice cooker"),
-  },
-  {
-    label: "Induction / Infrared Cooker",
-    category: "Kitchen Appliances",
-    keywords: ["induction", "infrared", "stove", "burner"],
-    matcher: (p) =>
-      p.name.toLowerCase().includes("induction") ||
-      p.name.toLowerCase().includes("infrared"),
-  },
-  {
-    label: "Hair & Beard Trimmer",
-    category: "Health & Body Care",
-    keywords: ["trimmer", "shaver", "clipper", "beard", "grooming"],
-    matcher: (p) => p.name.toLowerCase().includes("trimmer"),
-  },
-  {
-    label: "LED Study Lamp",
-    category: "Study & Stationery",
-    keywords: ["lamp", "light", "study lamp", "desk lamp"],
-    matcher: (p) => p.name.toLowerCase().includes("lamp"),
-  },
-  {
-    label: "Voltage Stabilizer",
-    category: "Home Appliances",
-    keywords: ["stabilizer", "voltage", "ups", "ips"],
-    matcher: (p) => p.name.toLowerCase().includes("stabilizer"),
-  },
-  {
-    label: "Steam / Dry Iron",
-    category: "Home Appliances",
-    keywords: ["iron", "press", "steam"],
-    matcher: (p) => p.name.toLowerCase().includes("iron"),
-  },
-  {
-    label: "Blood Pressure Monitor",
-    category: "Health & Body Care",
-    keywords: ["bp", "blood pressure", "monitor", "sphygmomanometer"],
-    matcher: (p) => p.name.toLowerCase().includes("blood pressure"),
-  },
-  {
-    label: "Digital Weight Scale",
-    category: "Health & Body Care",
-    keywords: ["scale", "weight", "weighing"],
-    matcher: (p) => p.name.toLowerCase().includes("scale"),
-  },
-  {
-    label: "Massage Gun",
-    category: "Health & Body Care",
-    keywords: ["massage", "massager"],
-    matcher: (p) => p.name.toLowerCase().includes("massage"),
-  },
-  {
-    label: "Kids Writing Tablet / Toy",
-    category: "Kids Toys & Appliances",
-    keywords: ["tablet", "lcd", "drawing", "pad", "toy", "blocks", "tent", "rc car"],
-    matcher: (p) => p.category === "Kids Toys & Appliances",
-  },
-  {
-    label: "Backpack / Stationery",
-    category: "Study & Stationery",
-    keywords: ["backpack", "bag", "calculator", "notebook", "diary", "stationery"],
-    matcher: (p) => p.category === "Study & Stationery",
-  },
 ];
 
 function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
@@ -410,32 +299,9 @@ export function getProductColorVector(product: Product): number[] {
   }
 
   if (colorHits === 0) {
-    if (product.category === "Home Appliances") {
-      vec[7] += 0.28;
-      vec[8] += 0.24;
-      vec[9] += 0.18;
-      vec[1] += 0.08;
-    } else if (product.category === "Kitchen Appliances") {
-      vec[9] += 0.3;
-      vec[8] += 0.26;
-      vec[1] += 0.1;
-    } else if (product.category === "Fashion") {
-      vec[7] += 0.22;
-      vec[5] += 0.2;
-      vec[6] += 0.18;
-    } else if (product.category === "Health & Body Care") {
-      vec[7] += 0.26;
-      vec[9] += 0.22;
-      vec[4] += 0.15;
-    } else if (product.category === "Study & Stationery") {
-      vec[9] += 0.25;
-      vec[6] += 0.18;
-      vec[7] += 0.2;
-    } else if (product.category === "Kids Toys & Appliances") {
-      vec[1] += 0.24;
-      vec[5] += 0.24;
-      vec[2] += 0.18;
-    }
+    vec[7] += 0.24;
+    vec[8] += 0.22;
+    vec[9] += 0.2;
   }
 
   const sum = vec.reduce((s, v) => s + v, 0) || 1;
@@ -454,14 +320,7 @@ function getProductVisualPriors(product: Product): {
 
   const brightness = Math.min(0.9, Math.max(0.18, 0.5 + (brightMass - darkMass) * 0.55));
   const saturation = Math.min(0.85, Math.max(0.1, chromaMass * 0.85));
-
-  let edgeDensity = 0.25;
-  if (product.category === "Fashion") edgeDensity = 0.22;
-  else if (product.category === "Kids Toys & Appliances") edgeDensity = 0.38;
-  else if (product.category === "Home Appliances") edgeDensity = 0.3;
-  else if (product.category === "Kitchen Appliances") edgeDensity = 0.28;
-  else if (product.category === "Study & Stationery") edgeDensity = 0.32;
-  else if (product.category === "Health & Body Care") edgeDensity = 0.24;
+  const edgeDensity = 0.28;
 
   return { brightness, saturation, edgeDensity };
 }
@@ -589,14 +448,11 @@ export function rankCatalogByVisualPercentage({
   // Infer primary category from exact or related matches for smooth category falloff
   const primaryCategories = new Set<CategoryId>();
   products.forEach((p) => {
-    if (exactSet.has(p.id) || relatedRankMap.has(p.id)) {
+    if (p.category && (exactSet.has(p.id) || relatedRankMap.has(p.id))) {
       primaryCategories.add(p.category);
     }
   });
   const affinityCategories = new Set<CategoryId>();
-  primaryCategories.forEach((cat) => {
-    (CATEGORY_AFFINITY[cat] || []).forEach((ac) => affinityCategories.add(ac));
-  });
 
   const exactList: RankedVisualProduct[] = [];
   const similarList: RankedVisualProduct[] = [];
@@ -715,26 +571,35 @@ export async function analyzeImageClientSide(
   let relatedMatchIds: string[] = [];
   let detectedItem = "";
 
-  if (matchedNonCatalog) {
+  const fileTokens = cleanName
+    .split(/[^a-z0-9]+/)
+    .filter((tok) => tok.length >= 3 && !/^\d+$/.test(tok) && tok !== "img" && tok !== "photo" && tok !== "image");
+
+  if (fileTokens.length > 0) {
+    const directHits = products.filter((p) => {
+      const pTokens = extractProductTokens(p);
+      return fileTokens.some((ft) =>
+        Array.from(pTokens).some((pt) => pt === ft || pt.includes(ft) || ft.includes(pt))
+      );
+    });
+    if (directHits.length > 0) {
+      detectedItem = directHits[0].name;
+      exactMatchIds = directHits.slice(0, 6).map((p) => p.id);
+      const exactSet = new Set(exactMatchIds);
+      const matchedCats = new Set(directHits.map((p) => p.category).filter(Boolean));
+      relatedMatchIds = products
+        .filter((p) => p.category && matchedCats.has(p.category) && !exactSet.has(p.id))
+        .slice(0, 6)
+        .map((p) => p.id);
+    } else if (matchedNonCatalog) {
+      detectedItem =
+        matchedNonCatalog.charAt(0).toUpperCase() + matchedNonCatalog.slice(1);
+      exactMatchIds = [];
+    }
+  } else if (matchedNonCatalog) {
     detectedItem =
       matchedNonCatalog.charAt(0).toUpperCase() + matchedNonCatalog.slice(1);
     exactMatchIds = [];
-  } else {
-    for (const group of CATALOG_KEYWORD_GROUPS) {
-      if (group.keywords.some((kw) => cleanName.includes(kw))) {
-        const hits = products.filter(group.matcher);
-        if (hits.length > 0) {
-          detectedItem = group.label;
-          exactMatchIds = hits.slice(0, 6).map((p) => p.id);
-          const exactSet = new Set(exactMatchIds);
-          relatedMatchIds = products
-            .filter((p) => p.category === group.category && !exactSet.has(p.id))
-            .slice(0, 6)
-            .map((p) => p.id);
-          break;
-        }
-      }
-    }
   }
 
   if (!detectedItem) {
@@ -771,7 +636,6 @@ export function findSimilarProducts(
 ): SimilarProductMatch[] {
   const sourceVec = getProductColorVector(source);
   const sourceTokens = extractProductTokens(source);
-  const relatedCats = CATEGORY_AFFINITY[source.category] || [];
 
   return allProducts
     .filter((candidate) => candidate.id !== source.id)
@@ -780,16 +644,12 @@ export function findSimilarProducts(
       let reasonEn = "Visually similar";
       let reasonBn = "দৃশ্যত অনুরূপ";
 
-      const sameCategory = candidate.category === source.category;
-      const relatedCategory = relatedCats.includes(candidate.category);
+      const sameCategory =
+        Boolean(source.category) && candidate.category === source.category;
       if (sameCategory) {
         score += 42;
         reasonEn = "Same category & style";
         reasonBn = "একই ক্যাটাগরি ও স্টাইল";
-      } else if (relatedCategory) {
-        score += 18;
-        reasonEn = "Related lifestyle match";
-        reasonBn = "সম্পর্কিত ক্যাটাগরি";
       }
 
       const candVec = getProductColorVector(candidate);

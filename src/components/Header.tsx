@@ -79,10 +79,19 @@ export default function Header({
     executeSearch(inputVal);
   };
 
-  const displayName = store.name.trim() || store.slug.trim() || "Deshbajar";
+  const displayName = store.name.trim() || store.slug.trim();
 
   return (
     <header className="sticky top-0 z-40 w-full max-w-full bg-white border-b border-zinc-200 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+      {/* Live Seller Announcement Bar (Rendered ONLY when store.announcement_text is set) */}
+      {store.announcementText && store.announcementText.trim().length > 0 && (
+        <div className="w-full bg-brand text-brand-fg px-3 py-1.5 text-center text-[11px] sm:text-xs font-semibold leading-snug">
+          <div className="max-w-7xl mx-auto truncate">
+            {store.announcementText.trim()}
+          </div>
+        </div>
+      )}
+
       <div className="w-full max-w-7xl mx-auto px-3 sm:px-5 h-14 sm:h-[60px] flex items-center gap-2.5 sm:gap-5">
         {/* Live Store Branding from Supabase */}
         <button
@@ -92,7 +101,7 @@ export default function Header({
             setShowDropdown(false);
             onGoHome();
           }}
-          className="inline-flex items-center gap-2 font-display text-base sm:text-xl font-extrabold tracking-tight text-brand whitespace-nowrap shrink-0 max-w-[165px] sm:max-w-[240px] hover:opacity-90 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand rounded"
+          className="inline-flex items-center gap-2 font-display text-base sm:text-xl font-extrabold tracking-tight text-zinc-950 whitespace-nowrap shrink-0 max-w-[165px] sm:max-w-[240px] hover:opacity-90 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand rounded"
         >
           {isLoadingStore && !displayName && !store.logoUrl ? (
             <span
@@ -109,7 +118,11 @@ export default function Header({
                   className="h-7 sm:h-8 w-auto max-w-[38px] sm:max-w-[46px] object-contain rounded shrink-0"
                 />
               )}
-              {displayName && <span className="truncate">{displayName}</span>}
+              {displayName && (
+                <span className="truncate border-b-2 border-brand pb-0.5">
+                  {displayName}
+                </span>
+              )}
             </>
           )}
         </button>

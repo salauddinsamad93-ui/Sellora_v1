@@ -1,7 +1,6 @@
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import { DEFAULT_STORE_SETTINGS } from "../config/storeConfig";
 import {
-  CategoryId,
   Order,
   Product,
   ProductReview,
@@ -11,16 +10,8 @@ import {
   StoreInfo,
 } from "../types/store";
 
-const VALID_CATEGORIES = new Set<CategoryId>([
-  "Home Appliances",
-  "Kitchen Appliances",
-  "Fashion",
-  "Health & Body Care",
-  "Study & Stationery",
-  "Kids Toys & Appliances",
-]);
-
-const DEFAULT_FALLBACK_STORE_NAME = "Deshbajar";
+const DEFAULT_SUBDOMAIN = "deshbajar.vexiso.com";
+const VEXISO_ROOT_SUFFIX = ".vexiso.com";
 const DEFAULT_FALLBACK_THEME_COLOR = "#00E5FF";
 
 function isConfiguredValue(val: string | undefined): val is string {
@@ -78,7 +69,7 @@ function pickString(...values: unknown[]): string {
   return "";
 }
 
-function pickNumber(fallback: number, ...values: unknown[]): number {
+function pickOptionalNumber(...values: unknown[]): number | null {
   for (const val of values) {
     if (val === null || val === undefined || val === "") continue;
     const num = Number(val);
@@ -86,7 +77,12 @@ function pickNumber(fallback: number, ...values: unknown[]): number {
       return num;
     }
   }
-  return fallback;
+  return null;
+}
+
+function pickNumber(fallback: number, ...values: unknown[]): number {
+  const found = pickOptionalNumber(...values);
+  return found !== null ? found : fallback;
 }
 
 export function sanitizeThemeColor(raw: unknown): string | undefined {
@@ -140,48 +136,126 @@ export function getContrastTextColor(color: string): "#0f172a" | "#ffffff" {
   return luminance >= 0.58 ? "#0f172a" : "#ffffff";
 }
 
+/**
+ * Formats the prefix of `store.subdomain` (before the first `.`) in Title Case.
+ * Example: "deshbajar.vexiso.com" -> "Deshbajar", "dhaka-mart.vexiso.com" -> "Dhaka Mart".
+ */
+export function formatSubdomainTitleCase(subdomain: string): string {
+  const trimmed = subdomain.trim();
+  if (!trimmed) return "";
+  const prefix = trimmed.split(".")[0]?.trim() || "";
+  if (!prefix) return "";
+  return prefix
+    .split(/[-_\s]+/)
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+    .join(" ");
+}
+
+/**
+ * Extracts the tenant slug prefix if hostname ends with `.vexiso.com`.
+ * Example: "deshbajar.vexiso.com" -> "deshbajar".
+ */
+export function extractVexisoSubdomainSlug(hostname: string): string | null {
+  const cleanHost = hostname.trim().toLowerCase().replace(/:\d+$/, "");
+  if (!cleanHost.endsWith(VEXISO_ROOT_SUFFIX)) return null;
+  const prefix = cleanHost.slice(0, -VEXISO_ROOT_SUFFIX.length).trim();
+  if (!prefix || prefix === "www") return null;
+  return prefix;
+}
+
+function dedupeStringsCaseInsensitive(items: string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of items) {
+    const clean = raw.trim();
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      result.push(clean);
+    }
+  }
+  return result;
+}
+
+function parseCategoryList(raw: unknown): string[] {
+  if (!raw) return [];
+  if (Array.isArray(raw)) {
+    return dedupeStringsCaseInsensitive(
+      raw.filter((item): item is string => typeof item === "string")
+    );
+  }
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (!trimmed) return [];
+    if (trimmed.startsWith("[")) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) {
+          return dedupeStringsCaseInsensitive(
+            parsed.filter((item): item is string => typeof item === "string")
+          );
+        }
+      } catch {
+        // fall through to comma split
+      }
+    }
+    return dedupeStringsCaseInsensitive(trimmed.split(","));
+  }
+  return [];
+}
+
 function getRowStoreId(row: Record<string, unknown>): string {
   const raw = row.id ?? row.store_id;
   return raw !== null && raw !== undefined ? String(raw).trim() : "";
 }
 
-function getAllRowStoreNames(row: Record<string, unknown>): string[] {
-  const settingsObj = parseJsonIfString<Record<string, unknown>>(row.settings, {});
-  const candidates = [
-    row.name,
-    row.store_name,
-    row.shop_name,
-    row.business_name,
-    row.title,
-    row.slug,
-    row.store_slug,
-    settingsObj?.name,
-    settingsObj?.store_name,
-    settingsObj?.storeName,
-    settingsObj?.shop_name,
-    settingsObj?.title,
-  ];
-  return candidates
-    .filter((v): v is string => typeof v === "string" && v.trim().length > 0)
-    .map((v) => v.trim());
+function isRowStoreActive(row: Record<string, unknown>): boolean {
+  if (!row) return false;
+  if (row.is_active === false || row.active === false) return false;
+  if (typeof row.status === "string") {
+    const st = row.status.trim().toLowerCase();
+    if (st === "inactive" || st === "suspended" || st === "archived" || st === "deleted") {
+      return false;
+    }
+  }
+  return true;
 }
 
-function getRowStoreName(row: Record<string, unknown>): string {
-  const settingsObj = parseJsonIfString<Record<string, unknown>>(row.settings, {});
-  return (
-    pickString(
-      row.name,
-      row.store_name,
-      row.shop_name,
-      row.business_name,
-      row.title,
-      settingsObj?.name,
-      settingsObj?.store_name,
-      settingsObj?.storeName,
-      settingsObj?.shop_name,
-      settingsObj?.title
-    ) || DEFAULT_FALLBACK_STORE_NAME
-  );
+function rowMatchesSlug(row: Record<string, unknown>, rawSlug: string): boolean {
+  const cleanInput = rawSlug.trim().toLowerCase();
+  if (!cleanInput) return false;
+
+  const baseSlug = cleanInput.endsWith(VEXISO_ROOT_SUFFIX)
+    ? cleanInput.slice(0, -VEXISO_ROOT_SUFFIX.length)
+    : cleanInput.split(".")[0];
+  const fullSubdomain = `${baseSlug}${VEXISO_ROOT_SUFFIX}`;
+
+  const subdomain =
+    typeof row.subdomain === "string" ? row.subdomain.trim().toLowerCase() : "";
+  if (subdomain) {
+    if (
+      subdomain === fullSubdomain ||
+      subdomain === cleanInput ||
+      subdomain === baseSlug ||
+      subdomain.startsWith(`${baseSlug}.`)
+    ) {
+      return true;
+    }
+  }
+
+  const slug =
+    typeof row.slug === "string"
+      ? row.slug.trim().toLowerCase()
+      : typeof row.store_slug === "string"
+      ? row.store_slug.trim().toLowerCase()
+      : "";
+  if (slug && (slug === baseSlug || slug === cleanInput)) {
+    return true;
+  }
+
+  return false;
 }
 
 function getRowTimestamp(row: Record<string, unknown>): number {
@@ -201,7 +275,6 @@ function sortRowsNewestFirst(
     .map((row, idx) => ({ row, idx, ts: getRowTimestamp(row) }))
     .sort((a, b) => {
       if (b.ts !== a.ts) return b.ts - a.ts;
-      // Fallback: later rows in array are treated as newer
       return b.idx - a.idx;
     })
     .map((item) => item.row);
@@ -232,7 +305,6 @@ export function normalizeSupabaseStore(
     return {
       ...DEFAULT_STORE_SETTINGS,
       id: fallbackStoreId,
-      name: DEFAULT_FALLBACK_STORE_NAME,
       primaryColor: DEFAULT_FALLBACK_THEME_COLOR,
     };
   }
@@ -252,8 +324,25 @@ export function normalizeSupabaseStore(
   );
 
   const id = getRowStoreId(row) || fallbackStoreId;
-  const slug = pickString(row.slug, row.store_slug, settingsObj?.slug);
-  const name = getRowStoreName(row);
+  const subdomain = pickString(row.subdomain, settingsObj?.subdomain);
+  const slug =
+    pickString(row.slug, row.store_slug, settingsObj?.slug) ||
+    (subdomain ? subdomain.split(".")[0] : "");
+
+  // Store Name: format prefix of `store.subdomain` (before `.`) in Title Case
+  const subdomainTitleName = formatSubdomainTitleCase(subdomain);
+  const name =
+    subdomainTitleName ||
+    pickString(
+      row.name,
+      row.store_name,
+      row.shop_name,
+      row.business_name,
+      row.title,
+      settingsObj?.name,
+      settingsObj?.store_name,
+      settingsObj?.storeName
+    );
 
   const logoUrl =
     pickString(
@@ -262,10 +351,8 @@ export function normalizeSupabaseStore(
       row.avatar_url,
       row.brand_logo,
       row.store_logo,
-      row.icon_url,
       settingsObj?.logo_url,
-      settingsObj?.logo,
-      settingsObj?.avatar_url
+      settingsObj?.logo
     ) || undefined;
 
   const bannerUrl =
@@ -273,35 +360,29 @@ export function normalizeSupabaseStore(
       row.banner_url,
       row.banner,
       row.hero_banner_url,
-      row.hero_banner,
-      row.cover_url,
-      row.cover_image,
       row.cover_image_url,
-      row.hero_image,
-      row.hero_image_url,
-      row.banner_image,
-      row.banner_image_url,
-      settingsObj?.banner_url,
-      settingsObj?.banner,
-      settingsObj?.hero_banner_url,
-      settingsObj?.cover_image
+      settingsObj?.banner_url
     ) || undefined;
 
   const bannerTitle =
     pickString(
       row.banner_title,
       row.hero_title,
-      settingsObj?.banner_title,
-      settingsObj?.hero_title
+      settingsObj?.banner_title
     ) || undefined;
 
   const bannerSubtitle =
     pickString(
       row.banner_subtitle,
       row.hero_subtitle,
-      settingsObj?.banner_subtitle,
-      settingsObj?.hero_subtitle
+      settingsObj?.banner_subtitle
     ) || undefined;
+
+  const announcementText = pickString(
+    row.announcement_text,
+    row.announcement,
+    settingsObj?.announcement_text
+  );
 
   const rawInlineBanners = parseJsonIfString<unknown>(
     row.banners ?? settingsObj?.banners,
@@ -330,40 +411,40 @@ export function normalizeSupabaseStore(
         .filter((b): b is StoreBanner => b !== null)
     : [];
 
+  const customCategories = parseCategoryList(
+    row.custom_categories ?? settingsObj?.custom_categories
+  );
+  const storeCategories = parseCategoryList(
+    row.category ?? settingsObj?.category
+  );
+
   const tagline = pickString(
     row.tagline,
-    row.description,
-    row.subtitle,
-    row.about,
-    row.bio,
-    settingsObj?.tagline,
-    settingsObj?.description
+    settingsObj?.tagline
   );
 
   const domain =
     pickString(
       row.custom_domain,
       row.domain,
-      row.store_domain,
       row.subdomain,
-      settingsObj?.custom_domain,
-      settingsObj?.domain
+      settingsObj?.custom_domain
     ) || undefined;
 
+  const whatsappNumber = pickString(
+    row.whatsapp_number,
+    row.whatsapp,
+    settingsObj?.whatsapp_number
+  );
+
   const supportPhone = pickString(
+    row.whatsapp_number,
     row.support_phone,
     row.phone,
     row.phone_number,
     row.contact_phone,
-    row.hotline,
-    row.mobile,
-    row.whatsapp_number,
-    row.whatsapp,
-    settingsObj?.support_phone,
-    settingsObj?.supportPhone,
-    settingsObj?.phone,
-    settingsObj?.contact_phone,
-    settingsObj?.whatsapp
+    settingsObj?.whatsapp_number,
+    settingsObj?.support_phone
   );
 
   const supportEmail = pickString(
@@ -371,124 +452,104 @@ export function normalizeSupabaseStore(
     row.email,
     row.contact_email,
     settingsObj?.support_email,
-    settingsObj?.supportEmail,
-    settingsObj?.email,
-    settingsObj?.contact_email
+    settingsObj?.supportEmail
   );
 
   const address = pickString(
     row.address,
     row.store_address,
     row.business_address,
-    row.location,
-    settingsObj?.address,
-    settingsObj?.store_address
+    settingsObj?.address
   );
 
   const bkashMerchant = pickString(
     row.bkash_number,
     row.bkash_merchant,
     row.bkash,
-    settingsObj?.bkash_number,
-    settingsObj?.bkash_merchant,
-    settingsObj?.bkashMerchant,
-    settingsObj?.bkash
+    settingsObj?.bkash_number
   );
 
   const nagadMerchant = pickString(
     row.nagad_number,
     row.nagad_merchant,
     row.nagad,
-    settingsObj?.nagad_number,
-    settingsObj?.nagad_merchant,
-    settingsObj?.nagadMerchant,
-    settingsObj?.nagad
+    settingsObj?.nagad_number
   );
 
-  const insideDhaka = pickNumber(
-    DEFAULT_STORE_SETTINGS.deliveryFees.insideDhaka,
+  const deliveryInsideDhaka = pickOptionalNumber(
+    row.delivery_inside_dhaka,
     row.inside_dhaka_fee,
     row.inside_dhaka_charge,
     row.delivery_fee_inside_dhaka,
     row.delivery_charge_inside_dhaka,
-    row.dhaka_delivery_charge,
-    row.inside_dhaka_delivery,
-    row.delivery_charge,
-    row.shipping_fee,
     deliveryObj?.inside_dhaka,
     deliveryObj?.insideDhaka,
-    settingsObj?.inside_dhaka_fee,
-    settingsObj?.inside_dhaka_charge,
-    settingsObj?.delivery_fee_inside_dhaka,
-    settingsObj?.delivery_charge_inside_dhaka,
-    settingsObj?.delivery_charge
+    settingsObj?.delivery_inside_dhaka
   );
 
-  const outsideDhaka = pickNumber(
-    DEFAULT_STORE_SETTINGS.deliveryFees.outsideDhaka,
+  const deliveryOutsideDhaka = pickOptionalNumber(
+    row.delivery_outside_dhaka,
     row.outside_dhaka_fee,
     row.outside_dhaka_charge,
     row.delivery_fee_outside_dhaka,
     row.delivery_charge_outside_dhaka,
-    row.outside_dhaka_delivery,
     deliveryObj?.outside_dhaka,
     deliveryObj?.outsideDhaka,
-    settingsObj?.outside_dhaka_fee,
-    settingsObj?.outside_dhaka_charge,
-    settingsObj?.delivery_fee_outside_dhaka,
-    settingsObj?.delivery_charge_outside_dhaka
+    settingsObj?.delivery_outside_dhaka
   );
 
   const advancePaymentDiscount = pickNumber(
     DEFAULT_STORE_SETTINGS.advancePaymentDiscount,
     row.advance_payment_discount,
     row.advance_discount,
-    settingsObj?.advance_payment_discount,
-    settingsObj?.advancePaymentDiscount,
-    settingsObj?.advance_discount
+    settingsObj?.advance_payment_discount
   );
 
   const primaryColor =
     sanitizeThemeColor(
       pickString(
-        row.theme_color,
         row.primary_color,
+        row.theme_color,
         row.brand_color,
         row.color,
         row.accent_color,
-        themeObj?.theme_color,
         themeObj?.primary_color,
         themeObj?.primaryColor,
-        themeObj?.brand_color,
-        themeObj?.color,
-        settingsObj?.theme_color,
-        settingsObj?.themeColor,
+        themeObj?.theme_color,
         settingsObj?.primary_color,
         settingsObj?.primaryColor,
-        settingsObj?.brand_color,
-        settingsObj?.color
+        settingsObj?.theme_color
       )
     ) || DEFAULT_FALLBACK_THEME_COLOR;
 
   return {
     id,
     slug,
+    subdomain,
     name,
     logoUrl,
     bannerUrl,
     bannerTitle,
     bannerSubtitle,
+    announcementText,
     storeBanners,
+    customCategories,
+    storeCategories,
     tagline,
     domain,
+    whatsappNumber,
     supportPhone,
     supportEmail,
     address,
     bkashMerchant,
     nagadMerchant,
+    deliveryInsideDhaka,
+    deliveryOutsideDhaka,
     deliveryFees: {
-      insideDhaka,
-      outsideDhaka,
+      insideDhaka:
+        deliveryInsideDhaka ?? DEFAULT_STORE_SETTINGS.deliveryFees.insideDhaka,
+      outsideDhaka:
+        deliveryOutsideDhaka ?? DEFAULT_STORE_SETTINGS.deliveryFees.outsideDhaka,
     },
     advancePaymentDiscount,
     primaryColor,
@@ -524,13 +585,11 @@ function normalizeImages(row: Record<string, unknown>): string[] {
   return single ? [single] : [];
 }
 
-function normalizeCategory(raw: unknown): CategoryId {
-  if (typeof raw === "string" && VALID_CATEGORIES.has(raw as CategoryId)) {
-    return raw as CategoryId;
+function normalizeCategory(raw: unknown): string {
+  if (typeof raw === "string") {
+    return raw.trim();
   }
-  return (typeof raw === "string" && raw.trim()
-    ? raw.trim()
-    : "Home Appliances") as CategoryId;
+  return "";
 }
 
 function normalizeVariants(
@@ -710,9 +769,8 @@ export function normalizeSupabaseBanner(row: Record<string, unknown>): StoreBann
         ? row.searchQuery
         : undefined,
     category:
-      typeof row.category === "string" &&
-      VALID_CATEGORIES.has(row.category as CategoryId)
-        ? (row.category as CategoryId)
+      typeof row.category === "string" && row.category.trim()
+        ? row.category.trim()
         : undefined,
     image: pickString(row.image, row.image_url, row.banner_url, row.url),
     gradient: typeof row.gradient === "string" ? row.gradient : undefined,
@@ -722,6 +780,7 @@ export function normalizeSupabaseBanner(row: Record<string, unknown>): StoreBann
 export interface ActiveStoreQuery {
   storeSlug?: string | null;
   storeId?: string | null;
+  hostname?: string | null;
 }
 
 export interface StorefrontBundle {
@@ -731,133 +790,126 @@ export interface StorefrontBundle {
 }
 
 /**
- * Resolves the active store and matching products from raw `stores` and `products` arrays:
- * 1. First check `?store_id=` or `?store=` in the URL.
- * 2. Next, find a row in `stores` where any name field matches "Deshbajar" (case-insensitive),
- *    or pick the last row in `stores`.
- * 3. If `stores` is empty or fails, take the `store_id` from the most recent row in `products`.
+ * Multi-tenant store resolution:
+ * 1. Check `?store_id=` or `?store=` in URL, OR subdomain prefix if `hostname` ends with `.vexiso.com`.
+ * 2. Match against `stores` where `id = store_id` OR `subdomain` equals `<slug>.vexiso.com` / starts with `<slug>.` (case-insensitive).
+ * 3. If visited directly without a parameter (`vexiso-store.netlify.app`), load the store with
+ *    `subdomain = 'deshbajar.vexiso.com'` or the latest active store in `stores`.
  */
-function resolveStoreAndProductsFromRows(
+function resolveStoreRowFromList(
   storeRows: Record<string, unknown>[],
-  productRows: Record<string, unknown>[],
   query: ActiveStoreQuery
 ): {
   resolvedStoreRow: Record<string, unknown> | null;
   resolvedStoreId: string;
-  matchingProducts: Product[];
 } {
   const urlStoreId = query.storeId?.trim() || "";
-  const urlStoreSlug = query.storeSlug?.trim().toLowerCase() || "";
+  const hostSlug = query.hostname
+    ? extractVexisoSubdomainSlug(query.hostname)
+    : null;
+  const effectiveSlug = (query.storeSlug?.trim() || hostSlug || "").toLowerCase();
 
   let resolvedStoreRow: Record<string, unknown> | null = null;
   let resolvedStoreId = "";
 
-  // Priority 1: ?store_id= or ?store= in the URL
+  // 1. Explicit store_id match
   if (urlStoreId) {
     resolvedStoreRow =
       storeRows.find((row) => getRowStoreId(row) === urlStoreId) || null;
     resolvedStoreId = resolvedStoreRow
       ? getRowStoreId(resolvedStoreRow)
       : urlStoreId;
-  } else if (urlStoreSlug) {
+    return { resolvedStoreRow, resolvedStoreId };
+  }
+
+  // 2. Explicit ?store= or *.vexiso.com subdomain match
+  if (effectiveSlug) {
     resolvedStoreRow =
-      storeRows.find((row) =>
-        getAllRowStoreNames(row).some(
-          (candidate) => candidate.toLowerCase() === urlStoreSlug
-        )
-      ) ||
-      storeRows.find((row) =>
-        getAllRowStoreNames(row).some((candidate) =>
-          candidate.toLowerCase().includes(urlStoreSlug)
-        )
-      ) ||
-      null;
+      storeRows.find((row) => rowMatchesSlug(row, effectiveSlug)) || null;
     if (resolvedStoreRow) {
       resolvedStoreId = getRowStoreId(resolvedStoreRow);
+      return { resolvedStoreRow, resolvedStoreId };
     }
   }
 
-  // Priority 2: Row in `stores` where any name field matches "Deshbajar" (case-insensitive), or last row in `stores`
-  if (!resolvedStoreRow && !resolvedStoreId && storeRows.length > 0) {
-    const deshbajarMatch =
-      storeRows.find((row) =>
-        getAllRowStoreNames(row).some(
-          (candidate) => candidate.toLowerCase() === "deshbajar"
-        )
-      ) ||
-      storeRows.find((row) =>
-        getAllRowStoreNames(row).some((candidate) =>
-          candidate.toLowerCase().includes("deshbajar")
-        )
-      );
-
-    resolvedStoreRow = deshbajarMatch || storeRows[storeRows.length - 1];
-    resolvedStoreId = getRowStoreId(resolvedStoreRow);
-  }
-
-  // Sort all fetched product rows newest-first in JavaScript (never fails on missing columns)
-  const newestFirstProducts = sortRowsNewestFirst(productRows);
-
-  // Priority 3: If `stores` is empty or fails, take the `store_id` from the most recent row in `products`
-  if (!resolvedStoreId && newestFirstProducts.length > 0) {
-    const rowWithStoreId = newestFirstProducts.find(
-      (p) => p?.store_id !== null && p?.store_id !== undefined && String(p.store_id).trim().length > 0
+  // 3. Direct visit fallback: subdomain = 'deshbajar.vexiso.com', else latest active store
+  if (storeRows.length > 0) {
+    const defaultMatch = storeRows.find((row) =>
+      rowMatchesSlug(row, DEFAULT_SUBDOMAIN)
     );
-    if (rowWithStoreId) {
-      resolvedStoreId = String(rowWithStoreId.store_id).trim();
+    if (defaultMatch) {
+      return {
+        resolvedStoreRow: defaultMatch,
+        resolvedStoreId: getRowStoreId(defaultMatch),
+      };
     }
+
+    const activeStores = storeRows.filter(isRowStoreActive);
+    const pool = activeStores.length > 0 ? activeStores : storeRows;
+    const newestFirst = sortRowsNewestFirst(pool);
+    resolvedStoreRow = newestFirst[0] || null;
+    resolvedStoreId = resolvedStoreRow ? getRowStoreId(resolvedStoreRow) : "";
   }
 
-  // Filter products matching resolvedStoreId (newest first)
-  const filteredProductRows = resolvedStoreId
-    ? newestFirstProducts.filter(
-        (p) => String(p.store_id ?? "").trim() === resolvedStoreId
-      )
-    : [];
-
-  const matchingProducts = filteredProductRows
-    .filter(isRowProductActive)
-    .map(normalizeSupabaseProduct)
-    .filter((p) => p.id.length > 0 && p.name.length > 0);
-
-  return {
-    resolvedStoreRow,
-    resolvedStoreId,
-    matchingProducts,
-  };
+  return { resolvedStoreRow, resolvedStoreId };
 }
 
 /**
- * Fetches live store, products, and banners STRICTLY from Supabase using `.select('*')`
- * with NO `.order()` clauses (so it never throws 400 on missing columns like `updated_at`).
- * NEVER returns mock or fallback products.
+ * Fetches live multi-tenant store, products (isolated to `store_id = store.id`, newest-first),
+ * and banners STRICTLY from Supabase. NEVER returns mock or fallback products.
  */
 export async function fetchStorefrontDataFromSupabase(
   query: ActiveStoreQuery = {}
 ): Promise<StorefrontBundle> {
+  const hostname =
+    query.hostname ??
+    (typeof window !== "undefined" ? window.location.hostname : "");
+
   // 1. Direct browser Supabase client when VITE_SUPABASE_* env vars are configured
   if (supabase) {
     try {
-      const [storesRes, productsRes] = await Promise.all([
-        supabase.from("stores").select("*"),
-        supabase.from("products").select("*"),
-      ]);
-
+      const storesRes = await supabase.from("stores").select("*");
       const storeRows =
         !storesRes.error && Array.isArray(storesRes.data)
           ? (storesRes.data as Record<string, unknown>[])
           : [];
-      const productRows =
-        !productsRes.error && Array.isArray(productsRes.data)
-          ? (productsRes.data as Record<string, unknown>[])
-          : [];
 
-      const { resolvedStoreRow, resolvedStoreId, matchingProducts } =
-        resolveStoreAndProductsFromRows(storeRows, productRows, query);
+      const { resolvedStoreRow, resolvedStoreId } = resolveStoreRowFromList(
+        storeRows,
+        { ...query, hostname }
+      );
 
       const store = normalizeSupabaseStore(resolvedStoreRow, resolvedStoreId);
 
-      // Optional live banners table (also plain .select('*') without .order())
+      // Fetch products strictly isolated to WHERE store_id = store.id ordered by created_at DESC
+      let matchingProducts: Product[] = [];
+      if (resolvedStoreId) {
+        let productsRes = await supabase
+          .from("products")
+          .select("*")
+          .eq("store_id", resolvedStoreId)
+          .order("created_at", { ascending: false });
+
+        if (productsRes.error) {
+          // Fallback if created_at column does not exist
+          productsRes = await supabase
+            .from("products")
+            .select("*")
+            .eq("store_id", resolvedStoreId);
+        }
+
+        const rawProductRows =
+          !productsRes.error && Array.isArray(productsRes.data)
+            ? (productsRes.data as Record<string, unknown>[])
+            : [];
+
+        matchingProducts = sortRowsNewestFirst(rawProductRows)
+          .filter(isRowProductActive)
+          .map(normalizeSupabaseProduct)
+          .filter((p) => p.id.length > 0 && p.name.length > 0);
+      }
+
+      // Optional live banners table scoped to resolvedStoreId
       let tableBanners: StoreBanner[] = [];
       if (resolvedStoreId) {
         try {
@@ -899,6 +951,7 @@ export async function fetchStorefrontDataFromSupabase(
     const params = new URLSearchParams();
     if (query.storeId?.trim()) params.set("store_id", query.storeId.trim());
     if (query.storeSlug?.trim()) params.set("store", query.storeSlug.trim());
+    if (hostname.trim()) params.set("host", hostname.trim());
     params.set("_t", String(Date.now()));
 
     const response = await fetch(`/api/storefront?${params.toString()}`, {
@@ -961,21 +1014,25 @@ export async function fetchStorefrontDataFromSupabase(
 }
 
 /**
- * Fetches live customer orders from Supabase (`orders` table) if available.
- * Returns null if Supabase orders table is unavailable so caller can use only real user-placed orders.
+ * Fetches live customer orders from Supabase (`orders` table) scoped to customer & store.
  * NEVER returns demo or mock orders.
  */
 export async function fetchOrdersFromSupabase(
-  customerId: string
+  customerId: string,
+  storeId?: string
 ): Promise<Order[] | null> {
   if (!customerId) return [];
 
   if (supabase) {
     try {
-      const { data, error } = await supabase
+      let queryBuilder = supabase
         .from("orders")
         .select("*")
         .eq("customer_id", customerId);
+      if (storeId) {
+        queryBuilder = queryBuilder.eq("store_id", storeId);
+      }
+      const { data, error } = await queryBuilder;
       if (error || !Array.isArray(data)) return null;
       return sortRowsNewestFirst(
         data as Record<string, unknown>[]
@@ -990,6 +1047,8 @@ export async function fetchOrdersFromSupabase(
       customer_id: customerId,
       _t: String(Date.now()),
     });
+    if (storeId) params.set("store_id", storeId);
+
     const response = await fetch(`/api/orders?${params.toString()}`, {
       cache: "no-store",
       headers: {
@@ -1010,9 +1069,14 @@ export async function fetchOrdersFromSupabase(
 }
 
 export async function createOrderInSupabase(order: Order): Promise<void> {
+  const payload: Order = {
+    ...order,
+    store_id: order.store_id,
+  };
+
   if (supabase) {
     try {
-      await supabase.from("orders").insert([order]);
+      await supabase.from("orders").insert([payload]);
     } catch {
       // ignore if orders table schema differs
     }
@@ -1024,7 +1088,7 @@ export async function createOrderInSupabase(order: Order): Promise<void> {
       method: "POST",
       cache: "no-store",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(order),
+      body: JSON.stringify(payload),
     });
   } catch {
     // ignore network failure
