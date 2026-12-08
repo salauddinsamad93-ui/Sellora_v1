@@ -84,6 +84,12 @@ export interface CustomerAddress {
   district: string;
   upazila: string;
   exactAddress: string;
+  name?: string;
+  phone?: string;
+  city?: string;
+  address?: string;
+  trx_id?: string;
+  customer_id?: string;
 }
 
 export interface CustomerUser {
@@ -98,7 +104,12 @@ export interface CustomerUser {
   created_at: string;
 }
 
-export type PaymentMethod = "COD" | "ADVANCE_BKASH" | "ADVANCE_NAGAD";
+export type PaymentMethod =
+  | "COD"
+  | "bKash"
+  | "Nagad"
+  | "ADVANCE_BKASH"
+  | "ADVANCE_NAGAD";
 
 export type OrderStatus =
   | "Pending (12h Window)"
@@ -124,11 +135,14 @@ export interface OrderItem {
 
 export interface Order {
   order_id: string;
+  order_code?: string;
+  db_id?: string;
   store_id: string;
   customer_id: string;
   customer_name: string;
   customer_mobile: string;
   customer_email: string;
+  sender_phone?: string;
   delivery_address: CustomerAddress;
   items: OrderItem[];
   subtotal: number;

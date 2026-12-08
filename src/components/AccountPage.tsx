@@ -18,9 +18,10 @@ import {
   Trash2,
   Check,
   CheckSquare,
+  RefreshCw,
 } from "lucide-react";
 import { CustomerUser, Order, OrderStatus, Product } from "../types/store";
-import { formatTaka } from "../utils/formatters";
+import { formatTaka, normalizeBDPhone } from "../utils/formatters";
 import { processImageFile } from "../utils/imageUpload";
 import { AppLanguage, getTranslations } from "../utils/i18n";
 import { useLongPress } from "../hooks/useLongPress";
@@ -40,6 +41,9 @@ interface AccountPageProps {
   avatarUrl: string | null;
   language: AppLanguage;
   orders: Order[];
+  isLoadingOrders?: boolean;
+  ordersError?: string | null;
+  onRefreshOrders?: () => void;
   allProducts: Product[];
   recentlyViewedProducts: Product[];
   wishlistProducts: Product[];
@@ -195,6 +199,7 @@ function OrderHistoryCard({
   selectMode,
   selected,
   productMap,
+  productByNameMap,
   onToggleSelect,
   onLongPressDeletable,
   onOpenProduct,
@@ -208,6 +213,7 @@ function OrderHistoryCard({
   selectMode: boolean;
   selected: boolean;
   productMap: Map<string, Product>;
+  productByNameMap: Map<string, Product>;
   onToggleSelect: () => void;
   onLongPressDeletable: () => void;
   onOpenProduct: (product: Product) => void;
@@ -292,9 +298,21 @@ function OrderHistoryCard({
               day: "2-digit",
               month: "short",
               year: "numeric",
-            })}{" "}
-            · {order.delivery_address.upazila},{" "}
-            {order.delivery_address.district}
+            })}
+            {(() => {
+              const area = [
+                order.delivery_address?.upazila,
+                order.delivery_address?.district || order.delivery_address?.city,
+              ]
+                .filter(Boolean)
+                .join(", ");
+              const fallbackAddr =
+                order.delivery_address?.exactAddress ||
+                order.delivery_address?.address ||
+                "";
+              const displayLoc = area || fallbackAddr;
+              return displayLoc ? ` · ${displayLoc}` : "";
+            })()}
           </p>
         </div>
 
@@ -440,7 +458,9 @@ function OrderHistoryCard({
       {/* Rich Ordered Items List with Clickable Product Thumbnails & Titles */}
       <ul className="divide-y divide-zinc-100 px-4">
         {order.items.map((item, idx) => {
-          const originalProduct = productMap.get(item.product_id);
+          const originalProduct =
+            (item.product_id ? productMap.get(item.product_id) : undefined) ||
+            productByNameMap.get(item.name.trim().toLowerCase());
           const canNavigate = Boolean(originalProduct) && !selectMode;
 
           const handleOpenItem = (e: React.MouseEvent) => {
@@ -515,7 +535,8 @@ function OrderHistoryCard({
             <strong className="text-zinc-800">
               {order.payment_method === "COD"
                 ? t.cashOnDelivery
-                : order.payment_method === "ADVANCE_BKASH"
+                : order.payment_method === "bKash" ||
+                  order.payment_method === "ADVANCE_BKASH"
                 ? t.advanceBkash
                 : t.advanceNagad}
             </strong>
@@ -553,6 +574,9 @@ export default function AccountPage({
   avatarUrl,
   language,
   orders,
+  isLoadingOrders = false,
+  ordersError = null,
+  onRefreshOrders,
   allProducts,
   recentlyViewedProducts,
   wishlistProducts,
@@ -596,6 +620,12 @@ export default function AccountPage({
     [allProducts]
   );
 
+  const productByNameMap = useMemo(
+    () =>
+      new Map(allProducts.map((p) => [p.name.trim().toLowerCase(), p])),
+    [allProducts]
+  );
+
   useEffect(() => {
     if (initialOrderFilter) {
       setOrdersViewFilter(initialOrderFilter);
@@ -634,13 +664,24 @@ export default function AccountPage({
     }
   };
 
-  const userOrders = useMemo(
-    () =>
-      currentUser
-        ? orders.filter((o) => o.customer_id === currentUser.id)
-        : [],
-    [orders, currentUser]
-  );
+  const userOrders = useMemo(() => {
+    if (!currentUser) return [];
+    const targetPhone = normalizeBDPhone(currentUser.mobile);
+    return orders.filter((o) => {
+      if (o.customer_id && o.customer_id === currentUser.id) return true;
+      const orderPhones = [
+        o.customer_mobile,
+        o.sender_phone,
+        o.advance_sender_phone,
+        o.delivery_address?.phone,
+      ]
+        .map((p) => (p ? normalizeBDPhone(p) : ""))
+        .filter(Boolean);
+      return orderPhones.some(
+        (p) => p === targetPhone || p.slice(-10) === targetPhone.slice(-10)
+      );
+    });
+  }, [orders, currentUser]);
 
   // Live 1-second tick for 12-hour pending countdowns & automatic confirmation
   useEffect(() => {
@@ -839,6 +880,19 @@ export default function AccountPage({
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
+                {onRefreshOrders && (
+                  <button
+                    type="button"
+                    onClick={onRefreshOrders}
+                    disabled={isLoadingOrders}
+                    aria-label={language === "bn" ? "অর্ডার রিফ্রেশ" : "Refresh orders"}
+                    className="w-9 h-9 rounded-lg hover:bg-zinc-100 text-zinc-700 flex items-center justify-center shrink-0 disabled:opacity-50"
+                  >
+                    <RefreshCw
+                      className={`w-4 h-4 ${isLoadingOrders ? "animate-spin" : ""}`}
+                    />
+                  </button>
+                )}
                 {hasDeletableInView && (
                   <button
                     type="button"
@@ -885,7 +939,37 @@ export default function AccountPage({
           })}
         </div>
 
-        {filteredOrders.length === 0 ? (
+        {ordersError && (
+          <div
+            role="alert"
+            className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800 flex items-start justify-between gap-3"
+          >
+            <div className="flex items-start gap-2 min-w-0">
+              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+              <p className="font-mono break-words">{ordersError}</p>
+            </div>
+            {onRefreshOrders && (
+              <button
+                type="button"
+                onClick={onRefreshOrders}
+                className="shrink-0 font-semibold text-rose-900 underline underline-offset-2"
+              >
+                {language === "bn" ? "আবার চেষ্টা" : "Retry"}
+              </button>
+            )}
+          </div>
+        )}
+
+        {isLoadingOrders && filteredOrders.length === 0 ? (
+          <div className="bg-white rounded-xl border border-zinc-200/80 p-8 sm:p-10 text-center space-y-2">
+            <RefreshCw className="w-6 h-6 text-brand animate-spin mx-auto" />
+            <p className="text-sm font-semibold text-zinc-700">
+              {language === "bn"
+                ? "অর্ডার লোড হচ্ছে..."
+                : "Loading your orders..."}
+            </p>
+          </div>
+        ) : filteredOrders.length === 0 ? (
           <div className="bg-white rounded-xl border border-zinc-200/80 p-8 sm:p-10 text-center space-y-3">
             <div className="w-12 h-12 rounded-full bg-[#f5f5f5] text-zinc-400 flex items-center justify-center mx-auto">
               <Package className="w-6 h-6" />
@@ -928,6 +1012,7 @@ export default function AccountPage({
                 selectMode={orderSelectMode}
                 selected={selectedOrderIds.has(order.order_id)}
                 productMap={productMap}
+                productByNameMap={productByNameMap}
                 onToggleSelect={() => toggleSelectOrder(order.order_id)}
                 onLongPressDeletable={() => {
                   setOrderSelectMode(true);

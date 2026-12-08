@@ -72,7 +72,6 @@ const STORAGE_KEYS = {
   cart: "storefront_cart",
   users: "storefront_users",
   activeUser: "storefront_active_user_id",
-  orders: "storefront_orders",
   recentlyViewed: "storefront_recently_viewed",
   notifications: "storefront_notifications",
   language: "storefront_language",
@@ -82,14 +81,6 @@ const STORAGE_KEYS = {
   guestAvatar: "storefront_guest_avatar",
   wishlist: "storefront_wishlist",
 };
-
-const LEGACY_DEMO_ORDER_IDS = new Set([
-  "DB-852301",
-  "DB-849210",
-  "DB-831045",
-  "DB-824903",
-  "DB-819450",
-]);
 
 const LEGACY_SEEDED_NOTIF_IDS = new Set([
   "notif-flash-1",
@@ -149,16 +140,6 @@ function loadAndPurgeNotifications(): StoreNotification[] {
   } catch {
     return [];
   }
-}
-
-function loadRealOrders(): Order[] {
-  const existing = readStorage<Order[]>(STORAGE_KEYS.orders, []);
-  return existing.filter(
-    (o) =>
-      o &&
-      o.customer_id !== "store_customer_demo" &&
-      !LEGACY_DEMO_ORDER_IDS.has(o.order_id)
-  );
 }
 
 const DEFAULT_NOTIF_PREFS: NotificationPrefs = {
@@ -222,7 +203,9 @@ export default function App() {
     useState<SupabaseDiagnostics | null>(null);
   const [diagnosticDismissed, setDiagnosticDismissed] = useState(false);
 
-  const [orders, setOrders] = useState<Order[]>(() => loadRealOrders());
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [isLoadingOrders, setIsLoadingOrders] = useState(false);
+  const [ordersError, setOrdersError] = useState<string | null>(null);
   const [recentlyViewedEntries, setRecentlyViewedEntries] = useState<
     RecentlyViewedEntry[]
   >(() => loadAndPurgeRecentlyViewed());
@@ -359,34 +342,48 @@ export default function App() {
     void loadLiveCatalog();
   }, [loadLiveCatalog]);
 
-  // Sync real user orders from Supabase scoped to the active store
+  const currentUser = users.find((u) => u.id === activeUserId) || null;
+  const activeAvatarUrl = currentUser?.avatar || guestAvatar || null;
+  const t = getTranslations(language);
+
   useEffect(() => {
-    if (!activeUserId) return;
-    let cancelled = false;
-    void fetchOrdersFromSupabase(activeUserId, activeStore.id || undefined).then(
-      (remoteOrders) => {
-        if (cancelled || remoteOrders === null) return;
-        setOrders((prev) => {
-          const remoteIds = new Set(remoteOrders.map((o) => o.order_id));
-          const localOnly = prev.filter(
-            (o) =>
-              o.customer_id === activeUserId &&
-              (!activeStore.id || !o.store_id || o.store_id === activeStore.id) &&
-              !remoteIds.has(o.order_id)
-          );
-          const otherRecords = prev.filter(
-            (o) =>
-              o.customer_id !== activeUserId ||
-              (activeStore.id && o.store_id && o.store_id !== activeStore.id)
-          );
-          return [...remoteOrders, ...localOnly, ...otherRecords];
-        });
-      }
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [activeUserId, activeStore.id]);
+    try {
+      localStorage.removeItem("storefront_orders");
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const loadLiveOrders = useCallback(async () => {
+    if (!activeUserId && !currentUser?.mobile) {
+      setOrders([]);
+      setOrdersError(null);
+      return;
+    }
+    setIsLoadingOrders(true);
+    try {
+      const result = await fetchOrdersFromSupabase({
+        customerPhone: currentUser?.mobile,
+        customerId: currentUser?.id || activeUserId || undefined,
+        storeId: activeStore.id || undefined,
+      });
+      setOrders(result.orders);
+      setOrdersError(result.errorMessage);
+    } finally {
+      setIsLoadingOrders(false);
+    }
+  }, [activeUserId, currentUser?.id, currentUser?.mobile, activeStore.id]);
+
+  // Sync live user orders from Supabase scoped to active store & customer phone
+  useEffect(() => {
+    void loadLiveOrders();
+  }, [loadLiveOrders]);
+
+  useEffect(() => {
+    if (view === "account") {
+      void loadLiveOrders();
+    }
+  }, [view, loadLiveOrders]);
 
   // Global "Find Similar" Sheet Source Product (triggered from PDP pill OR long-press anywhere)
   const [similarSourceProduct, setSimilarSourceProduct] =
@@ -405,10 +402,6 @@ export default function App() {
   const topBannerTimerRef = useRef<number | null>(null);
   const notifPrefsRef = useRef<NotificationPrefs>(notificationPrefs);
   notifPrefsRef.current = notificationPrefs;
-
-  const currentUser = users.find((u) => u.id === activeUserId) || null;
-  const activeAvatarUrl = currentUser?.avatar || guestAvatar || null;
-  const t = getTranslations(language);
 
   useEffect(() => {
     try {
@@ -447,14 +440,6 @@ export default function App() {
       // ignore
     }
   }, [guestAvatar]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.orders, JSON.stringify(orders));
-    } catch {
-      // ignore
-    }
-  }, [orders]);
 
   useEffect(() => {
     try {
@@ -966,26 +951,51 @@ export default function App() {
     return true;
   };
 
-  const handlePlaceOrder = (order: Order) => {
+  const handlePlaceOrder = async (
+    order: Order
+  ): Promise<{ ok: boolean; errorMessage?: string }> => {
+    const resolvedStoreId = (activeStore.id || order.store_id || "").trim();
+    if (!resolvedStoreId) {
+      return {
+        ok: false,
+        errorMessage:
+          "Active store_id is missing. Please reload the storefront before placing an order.",
+      };
+    }
+
     const isolatedOrder: Order = {
       ...order,
-      store_id: activeStore.id || order.store_id,
+      store_id: resolvedStoreId,
     };
-    setOrders((prev) => [isolatedOrder, ...prev]);
+
+    const result = await createOrderInSupabase(isolatedOrder);
+    if (!result.ok) {
+      return {
+        ok: false,
+        errorMessage:
+          result.errorMessage || "Failed to insert order into Supabase.",
+      };
+    }
+
+    const savedOrder = result.order || isolatedOrder;
+    setOrders((prev) => [
+      savedOrder,
+      ...prev.filter((o) => o.order_id !== savedOrder.order_id),
+    ]);
     setCart([]);
-    void createOrderInSupabase(isolatedOrder);
+    setOrdersError(null);
 
     dispatchNotification("orderUpdates", {
       category: "order",
       title:
         language === "bn"
-          ? `অর্ডার #${order.order_id} প্লেস হয়েছে · পেন্ডিং (১২ ঘণ্টা)`
-          : `Order #${order.order_id} Placed · Pending (12h Window)`,
+          ? `অর্ডার #${savedOrder.order_id} প্লেস হয়েছে · পেন্ডিং (১২ ঘণ্টা)`
+          : `Order #${savedOrder.order_id} Placed · Pending (12h Window)`,
       body:
         language === "bn"
-          ? `আপনার ৳${order.grand_total.toLocaleString()} টাকার অর্ডারটি ১২ ঘণ্টা পর অটো-কনফার্ম হবে। এর আগে যেকোনো সময় বাতিল করতে পারবেন।`
-          : `Your order of ৳${order.grand_total.toLocaleString()} will auto-confirm in 12 hours. You can cancel anytime within this window from My Orders.`,
-      orderId: order.order_id,
+          ? `আপনার ৳${savedOrder.grand_total.toLocaleString()} টাকার অর্ডারটি ১২ ঘণ্টা পর অটো-কনফার্ম হবে। এর আগে যেকোনো সময় বাতিল করতে পারবেন।`
+          : `Your order of ৳${savedOrder.grand_total.toLocaleString()} will auto-confirm in 12 hours. You can cancel anytime within this window from My Orders.`,
+      orderId: savedOrder.order_id,
     });
 
     // Also trigger 12-Hour Pending Window Reminder if enabled
@@ -994,15 +1004,17 @@ export default function App() {
         category: "order",
         title:
           language === "bn"
-            ? `১২ ঘণ্টা পেন্ডিং রিমাইন্ডার · #${order.order_id}`
-            : `12-Hour Pending Window Active · #${order.order_id}`,
+            ? `১২ ঘণ্টা পেন্ডিং রিমাইন্ডার · #${savedOrder.order_id}`
+            : `12-Hour Pending Window Active · #${savedOrder.order_id}`,
         body:
           language === "bn"
             ? "কনফার্ম হওয়ার আগে ১২ ঘণ্টার মধ্যে আমার অর্ডার থেকে ফ্রি বাতিল করার সুযোগ রয়েছে।"
             : "Reminder: You have 12 hours to review or cancel this order before it auto-confirms for packing.",
-        orderId: order.order_id,
+        orderId: savedOrder.order_id,
       });
     }, 700);
+
+    return { ok: true };
   };
 
   const handleCancelOrder = (orderId: string) => {
@@ -1021,6 +1033,11 @@ export default function App() {
     void updateOrderStatusInSupabase(orderId, {
       status: "Cancelled",
       cancelled_at: cancelledAt,
+    }).then((res) => {
+      if (!res.ok && res.errorMessage) {
+        showToast(res.errorMessage);
+        void loadLiveOrders();
+      }
     });
     dispatchNotification("orderUpdates", {
       category: "order",
@@ -1093,14 +1110,21 @@ export default function App() {
           o.order_id === orderId ? { ...o, status: "Delivered" } : o
         )
       );
-      void updateOrderStatusInSupabase(orderId, { status: "Delivered" });
+      void updateOrderStatusInSupabase(orderId, { status: "Delivered" }).then(
+        (res) => {
+          if (!res.ok && res.errorMessage) {
+            showToast(res.errorMessage);
+            void loadLiveOrders();
+          }
+        }
+      );
       showToast(
         language === "bn"
           ? `অর্ডার #${orderId} ডেলিভারড হিসেবে চিহ্নিত হয়েছে`
           : `Order #${orderId} marked as Delivered`
       );
     },
-    [showToast, language]
+    [showToast, language, loadLiveOrders]
   );
 
   const handleDeleteEligibleOrders = useCallback(
@@ -1122,7 +1146,12 @@ export default function App() {
       );
       void deleteOrdersInSupabase(
         actuallyDeletedIds.length > 0 ? actuallyDeletedIds : orderIds
-      );
+      ).then((res) => {
+        if (!res.ok && res.errorMessage) {
+          showToast(res.errorMessage);
+          void loadLiveOrders();
+        }
+      });
       const count = actuallyDeletedIds.length || orderIds.length;
       showToast(
         language === "bn"
@@ -1130,7 +1159,7 @@ export default function App() {
           : `Deleted ${count} order${count === 1 ? "" : "s"}`
       );
     },
-    [showToast, language]
+    [showToast, language, loadLiveOrders]
   );
 
   const handleToggleWishlist = useCallback(
@@ -1547,6 +1576,9 @@ export default function App() {
             avatarUrl={activeAvatarUrl}
             language={language}
             orders={storeScopedOrders}
+            isLoadingOrders={isLoadingOrders}
+            ordersError={ordersError}
+            onRefreshOrders={() => void loadLiveOrders()}
             allProducts={products}
             recentlyViewedProducts={recentlyViewedProducts}
             wishlistProducts={wishlistProducts}

@@ -476,6 +476,19 @@ async function startServer() {
     }
   });
 
+  const normalizeServerPhone = (raw: unknown): string => {
+    if (typeof raw !== "string" && typeof raw !== "number") return "";
+    const digits = String(raw).replace(/[^\d]/g, "");
+    if (!digits) return "";
+    if (digits.startsWith("880") && digits.length >= 13) {
+      return `0${digits.slice(3, 13)}`;
+    }
+    if (digits.length === 10 && digits.startsWith("1")) {
+      return `0${digits}`;
+    }
+    return digits.slice(-11);
+  };
+
   // Live Supabase Orders Endpoints (Strictly isolated by store_id, ZERO demo/mock orders)
   app.get("/api/orders", async (req, res) => {
     setNoCacheHeaders(res);
@@ -484,106 +497,213 @@ async function startServer() {
       typeof req.query.customer_id === "string"
         ? req.query.customer_id.trim()
         : "";
+    const customerPhone =
+      typeof req.query.customer_phone === "string"
+        ? normalizeServerPhone(req.query.customer_phone)
+        : "";
     const storeId =
       typeof req.query.store_id === "string" ? req.query.store_id.trim() : "";
-    if (!supabase || !customerId) {
-      res.json({ orders: [], connected: Boolean(supabase) });
+
+    if (!supabase) {
+      res.json({
+        orders: [],
+        connected: false,
+        errorMessage: "Supabase credentials are missing on the server.",
+      });
+      return;
+    }
+
+    if (!customerId && !customerPhone) {
+      res.json({ orders: [], connected: true, errorMessage: null });
       return;
     }
 
     try {
-      let queryBuilder = supabase
-        .from("orders")
-        .select("*")
-        .eq("customer_id", customerId);
+      let queryBuilder = supabase.from("orders").select("*");
       if (storeId) {
         queryBuilder = queryBuilder.eq("store_id", storeId);
       }
       const { data, error } = await queryBuilder;
-      if (error || !Array.isArray(data)) {
-        res.json({ orders: [], connected: false });
+      if (error) {
+        res.json({
+          orders: [],
+          connected: true,
+          errorMessage: error.message,
+        });
         return;
       }
-      res.json({
-        orders: sortServerRowsNewestFirst(data as Record<string, unknown>[]),
-        connected: true,
+
+      const rows = Array.isArray(data) ? (data as Record<string, unknown>[]) : [];
+      const matched = rows.filter((row) => {
+        let addr: Record<string, unknown> = {};
+        if (typeof row.delivery_address === "string") {
+          try {
+            addr = JSON.parse(row.delivery_address) as Record<string, unknown>;
+          } catch {
+            addr = {};
+          }
+        } else if (row.delivery_address && typeof row.delivery_address === "object") {
+          addr = row.delivery_address as Record<string, unknown>;
+        }
+
+        if (customerId) {
+          const cid =
+            typeof row.customer_id === "string"
+              ? row.customer_id
+              : typeof addr.customer_id === "string"
+              ? addr.customer_id
+              : "";
+          if (cid && cid === customerId) return true;
+        }
+
+        if (customerPhone) {
+          const phones = [
+            normalizeServerPhone(row.sender_phone),
+            normalizeServerPhone(row.customer_mobile),
+            normalizeServerPhone(addr.phone),
+          ].filter(Boolean);
+          if (
+            phones.some(
+              (p) => p === customerPhone || p.slice(-10) === customerPhone.slice(-10)
+            )
+          ) {
+            return true;
+          }
+        }
+        return false;
       });
-    } catch {
-      res.json({ orders: [], connected: false });
+
+      res.json({
+        orders: sortServerRowsNewestFirst(matched),
+        connected: true,
+        errorMessage: null,
+      });
+    } catch (err) {
+      res.json({
+        orders: [],
+        connected: false,
+        errorMessage: err instanceof Error ? err.message : "Failed to fetch orders.",
+      });
     }
   });
 
   app.post("/api/orders", async (req, res) => {
     const supabase = getServerSupabase();
     if (!supabase) {
-      res.status(200).json({ ok: false, connected: false });
+      res.status(503).json({
+        ok: false,
+        connected: false,
+        error: "Supabase credentials are not configured.",
+      });
       return;
     }
     const order = req.body;
     if (
       !order ||
       typeof order !== "object" ||
-      typeof order.order_id !== "string" ||
+      typeof order.order_code !== "string" ||
+      !order.order_code.trim() ||
       typeof order.store_id !== "string" ||
       !order.store_id.trim()
     ) {
-      res.status(400).json({ error: "Invalid order payload (missing store_id)." });
+      res.status(400).json({
+        ok: false,
+        error: "Invalid order payload (missing store_id or order_code).",
+      });
       return;
     }
     try {
-      const { error } = await supabase.from("orders").insert([order]);
-      res.json({ ok: !error, connected: true });
-    } catch {
-      res.json({ ok: false, connected: true });
+      const { data, error } = await supabase
+        .from("orders")
+        .insert([order])
+        .select("*");
+      if (error) {
+        res.status(400).json({
+          ok: false,
+          connected: true,
+          error: error.message,
+        });
+        return;
+      }
+      res.json({
+        ok: true,
+        connected: true,
+        order: Array.isArray(data) && data.length > 0 ? data[0] : order,
+      });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        connected: true,
+        error: err instanceof Error ? err.message : "Unexpected server insert error.",
+      });
     }
   });
 
-  app.patch("/api/orders/:orderId", async (req, res) => {
+  app.patch("/api/orders/:orderCode", async (req, res) => {
     const supabase = getServerSupabase();
-    const { orderId } = req.params;
-    if (!supabase || !orderId) {
-      res.status(200).json({ ok: false, connected: false });
+    const { orderCode } = req.params;
+    if (!supabase || !orderCode) {
+      res.status(503).json({
+        ok: false,
+        connected: Boolean(supabase),
+        error: "Supabase is not configured or missing order_code.",
+      });
       return;
     }
-    const updates: Record<string, unknown> = {};
-    if (typeof req.body?.status === "string") {
-      updates.status = req.body.status;
-    }
-    if (typeof req.body?.cancelled_at === "string") {
-      updates.cancelled_at = req.body.cancelled_at;
-    }
-    if (Object.keys(updates).length === 0) {
-      res.status(400).json({ error: "No valid order updates provided." });
+    const status =
+      typeof req.body?.status === "string" ? req.body.status.trim() : "";
+    if (!status) {
+      res.status(400).json({ ok: false, error: "No valid order status provided." });
       return;
     }
     try {
       const { error } = await supabase
         .from("orders")
-        .update(updates)
-        .eq("order_id", orderId);
-      res.json({ ok: !error, connected: true });
-    } catch {
-      res.json({ ok: false, connected: true });
+        .update({ status })
+        .eq("order_code", orderCode);
+      if (error) {
+        res.status(400).json({ ok: false, connected: true, error: error.message });
+        return;
+      }
+      res.json({ ok: true, connected: true });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        connected: true,
+        error: err instanceof Error ? err.message : "Failed to update order status.",
+      });
     }
   });
 
   app.delete("/api/orders", async (req, res) => {
     const supabase = getServerSupabase();
-    const orderIds = Array.isArray(req.body?.orderIds)
+    const orderCodes = Array.isArray(req.body?.orderIds)
       ? req.body.orderIds.filter((id: unknown): id is string => typeof id === "string")
       : [];
-    if (!supabase || orderIds.length === 0) {
-      res.status(200).json({ ok: false, connected: Boolean(supabase) });
+    if (!supabase || orderCodes.length === 0) {
+      res.status(400).json({
+        ok: false,
+        connected: Boolean(supabase),
+        error: "Missing Supabase connection or order codes.",
+      });
       return;
     }
     try {
       const { error } = await supabase
         .from("orders")
         .delete()
-        .in("order_id", orderIds);
-      res.json({ ok: !error, connected: true });
-    } catch {
-      res.json({ ok: false, connected: true });
+        .in("order_code", orderCodes);
+      if (error) {
+        res.status(400).json({ ok: false, connected: true, error: error.message });
+        return;
+      }
+      res.json({ ok: true, connected: true });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        connected: true,
+        error: err instanceof Error ? err.message : "Failed to delete orders.",
+      });
     }
   });
 

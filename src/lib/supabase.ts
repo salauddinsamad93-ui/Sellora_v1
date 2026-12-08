@@ -2,6 +2,9 @@ import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import { DEFAULT_STORE_SETTINGS } from "../config/storeConfig";
 import {
   Order,
+  OrderItem,
+  OrderStatus,
+  PaymentMethod,
   Product,
   ProductReview,
   ProductSpecs,
@@ -1109,133 +1112,585 @@ export async function fetchStorefrontDataFromSupabase(
   }
 }
 
+function normalizePhoneForMatch(raw: unknown): string {
+  if (typeof raw !== "string" && typeof raw !== "number") return "";
+  const digits = String(raw).replace(/[^\d]/g, "");
+  if (!digits) return "";
+  if (digits.startsWith("880") && digits.length >= 13) {
+    return `0${digits.slice(3, 13)}`;
+  }
+  if (digits.length === 10 && digits.startsWith("1")) {
+    return `0${digits}`;
+  }
+  return digits.slice(-11);
+}
+
+function mapDbPaymentMethodToUi(raw: unknown): PaymentMethod {
+  const val = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  if (val === "bkash" || val === "advance_bkash") return "bKash";
+  if (val === "nagad" || val === "advance_nagad") return "Nagad";
+  return "COD";
+}
+
+function mapUiPaymentMethodToDb(method: PaymentMethod): "COD" | "bKash" | "Nagad" {
+  if (method === "bKash" || method === "ADVANCE_BKASH") return "bKash";
+  if (method === "Nagad" || method === "ADVANCE_NAGAD") return "Nagad";
+  return "COD";
+}
+
+function mapDbStatusToUi(raw: unknown): OrderStatus {
+  const val = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  if (val === "confirmed") return "Confirmed";
+  if (val === "packed") return "Packed";
+  if (val === "shipped") return "Shipped";
+  if (val === "delivered") return "Delivered";
+  if (val === "cancelled" || val === "canceled") return "Cancelled";
+  if (val === "returned") return "Returned";
+  return "Pending (12h Window)";
+}
+
+function mapUiStatusToDb(status: OrderStatus | string): string {
+  const val = String(status).trim().toLowerCase();
+  if (val.includes("pending")) return "pending";
+  if (val === "confirmed") return "confirmed";
+  if (val === "packed") return "packed";
+  if (val === "shipped") return "shipped";
+  if (val === "delivered") return "delivered";
+  if (val === "cancelled" || val === "canceled") return "cancelled";
+  if (val === "returned") return "returned";
+  return val;
+}
+
+export interface SupabaseOrderInsertPayload {
+  store_id: string;
+  order_code: string;
+  items: {
+    product_id?: string;
+    title: string;
+    price: number;
+    quantity: number;
+    image: string;
+    variants: string | null;
+    specs?: ProductSpecs;
+  }[];
+  subtotal: number;
+  delivery_charge: number;
+  advance_discount: number;
+  grand_total: number;
+  payment_method: "COD" | "bKash" | "Nagad";
+  sender_phone: string;
+  delivery_address: {
+    name: string;
+    phone: string;
+    division: string;
+    district: string;
+    city: string;
+    upazila: string;
+    address: string;
+    exactAddress: string;
+    trx_id?: string;
+    customer_id?: string;
+  };
+  status: "pending";
+}
+
+export function buildSupabaseOrderInsertPayload(
+  order: Order
+): SupabaseOrderInsertPayload {
+  const orderCode = (order.order_code || order.order_id || "").trim();
+  const dbPaymentMethod = mapUiPaymentMethodToDb(order.payment_method);
+  const customerPhone = normalizePhoneForMatch(
+    order.sender_phone || order.advance_sender_phone || order.customer_mobile
+  );
+  const deliveryPhone = normalizePhoneForMatch(
+    order.delivery_address?.phone || order.customer_mobile || customerPhone
+  );
+  const fullAddress =
+    order.delivery_address?.exactAddress ||
+    order.delivery_address?.address ||
+    "";
+
+  return {
+    store_id: order.store_id.trim(),
+    order_code: orderCode,
+    items: order.items.map((item) => ({
+      product_id: item.product_id || undefined,
+      title: item.name,
+      price: Number(item.final_agreed_price ?? item.unit_price) || 0,
+      quantity: Math.max(1, Number(item.quantity) || 1),
+      image: item.image || "",
+      variants: item.variant_label ? item.variant_label : null,
+      specs: item.specs,
+    })),
+    subtotal: Number(order.subtotal) || 0,
+    delivery_charge: Number(order.delivery_charge) || 0,
+    advance_discount: Number(order.advance_discount) || 0,
+    grand_total: Number(order.grand_total) || 0,
+    payment_method: dbPaymentMethod,
+    sender_phone: customerPhone || deliveryPhone,
+    delivery_address: {
+      name: order.delivery_address?.name || order.customer_name || "",
+      phone: deliveryPhone || customerPhone,
+      division: order.delivery_address?.division || "",
+      district:
+        order.delivery_address?.district || order.delivery_address?.city || "",
+      city:
+        order.delivery_address?.city || order.delivery_address?.district || "",
+      upazila: order.delivery_address?.upazila || "",
+      address: fullAddress,
+      exactAddress: fullAddress,
+      ...(order.advance_trx_id ? { trx_id: order.advance_trx_id } : {}),
+      ...(order.customer_id ? { customer_id: order.customer_id } : {}),
+    },
+    status: "pending",
+  };
+}
+
+export function normalizeSupabaseOrder(row: Record<string, unknown>): Order {
+  const rawAddress = parseJsonIfString<Record<string, unknown>>(
+    row.delivery_address,
+    {}
+  );
+  const rawItems = parseJsonIfString<unknown[]>(row.items, []);
+
+  const orderCode = pickString(
+    row.order_code,
+    row.order_id,
+    typeof row.id === "string" || typeof row.id === "number"
+      ? String(row.id)
+      : ""
+  );
+  const createdAt =
+    pickString(row.created_at) || new Date().toISOString();
+  const pendingUntil =
+    pickString(row.pending_until) ||
+    new Date(new Date(createdAt).getTime() + 12 * 60 * 60 * 1000).toISOString();
+
+  const items: OrderItem[] = Array.isArray(rawItems)
+    ? rawItems
+        .filter((entry): entry is Record<string, unknown> =>
+          Boolean(entry && typeof entry === "object")
+        )
+        .map((entry) => {
+          const price = pickNumber(
+            0,
+            entry.price,
+            entry.final_agreed_price,
+            entry.unit_price
+          );
+          const unitPrice = pickNumber(price, entry.unit_price, entry.price);
+          const variantLabel = pickString(
+            entry.variants,
+            entry.variant_label,
+            entry.variant
+          );
+          const specsObj = parseJsonIfString<ProductSpecs>(entry.specs, {});
+          return {
+            product_id: pickString(entry.product_id, entry.id),
+            name: pickString(entry.title, entry.name) || "Product",
+            variant_id:
+              typeof entry.variant_id === "string" ? entry.variant_id : null,
+            variant_label: variantLabel,
+            quantity: Math.max(1, pickNumber(1, entry.quantity)),
+            unit_price: unitPrice,
+            final_agreed_price: price,
+            specs:
+              specsObj && typeof specsObj === "object" && !Array.isArray(specsObj)
+                ? specsObj
+                : {},
+            image: pickString(entry.image, entry.image_url, entry.thumbnail),
+            visualKey: pickString(entry.visualKey) || undefined,
+          };
+        })
+    : [];
+
+  const senderPhone = pickString(row.sender_phone, row.advance_sender_phone);
+  const addressPhone = pickString(rawAddress.phone, row.customer_mobile);
+  const customerPhone = addressPhone || senderPhone;
+  const district = pickString(rawAddress.district, rawAddress.city);
+  const exactAddress = pickString(
+    rawAddress.exactAddress,
+    rawAddress.address,
+    rawAddress.street
+  );
+
+  return {
+    order_id: orderCode,
+    order_code: orderCode,
+    db_id:
+      typeof row.id === "string" || typeof row.id === "number"
+        ? String(row.id)
+        : undefined,
+    store_id: pickString(row.store_id),
+    customer_id: pickString(row.customer_id, rawAddress.customer_id),
+    customer_name: pickString(row.customer_name, rawAddress.name) || "Customer",
+    customer_mobile: customerPhone,
+    customer_email: pickString(row.customer_email, rawAddress.email),
+    sender_phone: senderPhone || undefined,
+    delivery_address: {
+      name: pickString(rawAddress.name, row.customer_name) || undefined,
+      phone: customerPhone || undefined,
+      division: pickString(rawAddress.division),
+      district,
+      city: pickString(rawAddress.city, district) || undefined,
+      upazila: pickString(rawAddress.upazila),
+      address: exactAddress || undefined,
+      exactAddress,
+      trx_id: pickString(rawAddress.trx_id) || undefined,
+      customer_id: pickString(rawAddress.customer_id) || undefined,
+    },
+    items,
+    subtotal: pickNumber(0, row.subtotal),
+    delivery_charge: pickNumber(0, row.delivery_charge),
+    advance_discount: pickNumber(0, row.advance_discount),
+    grand_total: pickNumber(0, row.grand_total),
+    payment_method: mapDbPaymentMethodToUi(row.payment_method),
+    advance_sender_phone: senderPhone || undefined,
+    advance_trx_id:
+      pickString(row.advance_trx_id, rawAddress.trx_id) || undefined,
+    status: mapDbStatusToUi(row.status),
+    created_at: createdAt,
+    pending_until: pendingUntil,
+    cancelled_at: pickString(row.cancelled_at) || undefined,
+  };
+}
+
+function rowMatchesCustomer(
+  row: Record<string, unknown>,
+  customerPhone?: string,
+  customerId?: string
+): boolean {
+  const targetPhone = normalizePhoneForMatch(customerPhone);
+  const rawAddress = parseJsonIfString<Record<string, unknown>>(
+    row.delivery_address,
+    {}
+  );
+
+  if (customerId) {
+    const rowCustomerId = pickString(row.customer_id, rawAddress.customer_id);
+    if (rowCustomerId && rowCustomerId === customerId) {
+      return true;
+    }
+  }
+
+  if (targetPhone) {
+    const rowPhones = [
+      normalizePhoneForMatch(row.sender_phone),
+      normalizePhoneForMatch(row.customer_mobile),
+      normalizePhoneForMatch(row.advance_sender_phone),
+      normalizePhoneForMatch(rawAddress.phone),
+    ].filter(Boolean);
+
+    if (
+      rowPhones.some(
+        (p) => p === targetPhone || p.slice(-10) === targetPhone.slice(-10)
+      )
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+function formatSupabaseErrorMessage(error: {
+  message?: string;
+  code?: string;
+  details?: string;
+  hint?: string;
+}): string {
+  const parts = [error.message || "Supabase request failed."];
+  if (error.code) parts.push(`(Code: ${error.code})`);
+  if (error.details) parts.push(error.details);
+  if (error.hint) parts.push(`Hint: ${error.hint}`);
+  return parts.join(" ");
+}
+
+export interface FetchOrdersResult {
+  orders: Order[];
+  errorMessage: string | null;
+}
+
 /**
- * Fetches live customer orders from Supabase (`orders` table) scoped to customer & store.
- * NEVER returns demo or mock orders.
+ * Fetches live customer orders directly from Supabase (`orders` table) scoped to active `store_id`
+ * and matching customer phone / ID. Never returns demo or localStorage-only orders.
  */
-export async function fetchOrdersFromSupabase(
-  customerId: string,
-  storeId?: string
-): Promise<Order[] | null> {
-  if (!customerId) return [];
+export async function fetchOrdersFromSupabase(params: {
+  customerPhone?: string;
+  customerId?: string;
+  storeId?: string;
+}): Promise<FetchOrdersResult> {
+  const customerPhone = (params.customerPhone || "").trim();
+  const customerId = (params.customerId || "").trim();
+  const storeId = (params.storeId || "").trim();
+
+  if (!customerPhone && !customerId) {
+    return { orders: [], errorMessage: null };
+  }
 
   if (supabase) {
     try {
-      let queryBuilder = supabase
-        .from("orders")
-        .select("*")
-        .eq("customer_id", customerId);
+      let queryBuilder = supabase.from("orders").select("*");
       if (storeId) {
         queryBuilder = queryBuilder.eq("store_id", storeId);
       }
       const { data, error } = await queryBuilder;
-      if (error || !Array.isArray(data)) return null;
-      return sortRowsNewestFirst(
-        data as Record<string, unknown>[]
-      ) as unknown as Order[];
-    } catch {
-      return null;
+      if (error) {
+        return {
+          orders: [],
+          errorMessage: formatSupabaseErrorMessage(error),
+        };
+      }
+      if (!Array.isArray(data)) {
+        return { orders: [], errorMessage: null };
+      }
+
+      const matchedRows = (data as Record<string, unknown>[]).filter((row) =>
+        rowMatchesCustomer(row, customerPhone, customerId)
+      );
+      const sorted = sortRowsNewestFirst(matchedRows);
+      return {
+        orders: sorted.map(normalizeSupabaseOrder),
+        errorMessage: null,
+      };
+    } catch (err) {
+      return {
+        orders: [],
+        errorMessage:
+          err instanceof Error ? err.message : "Failed to fetch orders from Supabase.",
+      };
     }
   }
 
   try {
-    const params = new URLSearchParams({
-      customer_id: customerId,
+    const queryParams = new URLSearchParams({
       _t: String(Date.now()),
     });
-    if (storeId) params.set("store_id", storeId);
+    if (customerPhone) queryParams.set("customer_phone", customerPhone);
+    if (customerId) queryParams.set("customer_id", customerId);
+    if (storeId) queryParams.set("store_id", storeId);
 
-    const response = await fetch(`/api/orders?${params.toString()}`, {
+    const response = await fetch(`/api/orders?${queryParams.toString()}`, {
       cache: "no-store",
       headers: {
         Accept: "application/json",
         "Cache-Control": "no-cache",
       },
     });
-    if (!response.ok) return null;
     const payload = (await response.json()) as {
-      orders?: Order[];
+      orders?: Record<string, unknown>[];
       connected?: boolean;
+      errorMessage?: string | null;
     };
-    if (!payload.connected || !Array.isArray(payload.orders)) return null;
-    return payload.orders;
-  } catch {
-    return null;
+    if (!response.ok || !payload.connected) {
+      return {
+        orders: [],
+        errorMessage:
+          payload.errorMessage ||
+          "Supabase is not connected. Configure VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.",
+      };
+    }
+    const rows = Array.isArray(payload.orders) ? payload.orders : [];
+    return {
+      orders: sortRowsNewestFirst(rows).map(normalizeSupabaseOrder),
+      errorMessage: payload.errorMessage || null,
+    };
+  } catch (err) {
+    return {
+      orders: [],
+      errorMessage:
+        err instanceof Error ? err.message : "Failed to fetch orders.",
+    };
   }
 }
 
-export async function createOrderInSupabase(order: Order): Promise<void> {
-  const payload: Order = {
-    ...order,
-    store_id: order.store_id,
-  };
+export interface CreateOrderResult {
+  ok: boolean;
+  order?: Order;
+  errorMessage?: string;
+}
+
+export async function createOrderInSupabase(
+  order: Order
+): Promise<CreateOrderResult> {
+  if (!order.store_id || !order.store_id.trim()) {
+    return {
+      ok: false,
+      errorMessage:
+        "Missing active store_id. Cannot insert order into Supabase orders table.",
+    };
+  }
+
+  const insertPayload = buildSupabaseOrderInsertPayload(order);
 
   if (supabase) {
     try {
-      await supabase.from("orders").insert([payload]);
-    } catch {
-      // ignore if orders table schema differs
+      const { data, error } = await supabase
+        .from("orders")
+        .insert([insertPayload])
+        .select("*");
+
+      if (error) {
+        return {
+          ok: false,
+          errorMessage: formatSupabaseErrorMessage(error),
+        };
+      }
+
+      const insertedRow =
+        Array.isArray(data) && data.length > 0
+          ? (data[0] as Record<string, unknown>)
+          : null;
+
+      return {
+        ok: true,
+        order: insertedRow
+          ? normalizeSupabaseOrder(insertedRow)
+          : {
+              ...order,
+              order_code: insertPayload.order_code,
+              payment_method: insertPayload.payment_method,
+              sender_phone: insertPayload.sender_phone,
+              status: "Pending (12h Window)",
+            },
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        errorMessage:
+          err instanceof Error
+            ? err.message
+            : "Unexpected Supabase insert error.",
+      };
     }
-    return;
   }
 
   try {
-    await fetch("/api/orders", {
+    const response = await fetch("/api/orders", {
       method: "POST",
       cache: "no-store",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
+      body: JSON.stringify(insertPayload),
     });
-  } catch {
-    // ignore network failure
+    const payload = (await response.json()) as {
+      ok?: boolean;
+      connected?: boolean;
+      order?: Record<string, unknown>;
+      error?: string;
+    };
+    if (!response.ok || !payload.ok) {
+      return {
+        ok: false,
+        errorMessage:
+          payload.error ||
+          "Supabase is not configured or rejected the order insert.",
+      };
+    }
+    return {
+      ok: true,
+      order: payload.order
+        ? normalizeSupabaseOrder(payload.order)
+        : {
+            ...order,
+            order_code: insertPayload.order_code,
+            payment_method: insertPayload.payment_method,
+            sender_phone: insertPayload.sender_phone,
+            status: "Pending (12h Window)",
+          },
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      errorMessage:
+        err instanceof Error ? err.message : "Network failure reaching orders API.",
+    };
   }
 }
 
 export async function updateOrderStatusInSupabase(
-  orderId: string,
+  orderCode: string,
   updates: Partial<Pick<Order, "status" | "cancelled_at">>
-): Promise<void> {
+): Promise<{ ok: boolean; errorMessage?: string }> {
+  const dbStatus = updates.status ? mapUiStatusToDb(updates.status) : undefined;
+  if (!dbStatus || !orderCode) {
+    return { ok: false, errorMessage: "Missing order_code or status." };
+  }
+
   if (supabase) {
     try {
-      await supabase.from("orders").update(updates).eq("order_id", orderId);
-    } catch {
-      // ignore
+      const { error } = await supabase
+        .from("orders")
+        .update({ status: dbStatus })
+        .eq("order_code", orderCode);
+      if (error) {
+        return { ok: false, errorMessage: formatSupabaseErrorMessage(error) };
+      }
+      return { ok: true };
+    } catch (err) {
+      return {
+        ok: false,
+        errorMessage:
+          err instanceof Error ? err.message : "Failed to update order status.",
+      };
     }
-    return;
   }
 
   try {
-    await fetch(`/api/orders/${encodeURIComponent(orderId)}`, {
+    const response = await fetch(`/api/orders/${encodeURIComponent(orderCode)}`, {
       method: "PATCH",
       cache: "no-store",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(updates),
+      body: JSON.stringify({ status: dbStatus }),
     });
-  } catch {
-    // ignore
+    const payload = (await response.json()) as { ok?: boolean; error?: string };
+    return { ok: Boolean(payload.ok), errorMessage: payload.error };
+  } catch (err) {
+    return {
+      ok: false,
+      errorMessage:
+        err instanceof Error ? err.message : "Failed to update order status.",
+    };
   }
 }
 
-export async function deleteOrdersInSupabase(orderIds: string[]): Promise<void> {
-  if (orderIds.length === 0) return;
+export async function deleteOrdersInSupabase(
+  orderCodes: string[]
+): Promise<{ ok: boolean; errorMessage?: string }> {
+  if (orderCodes.length === 0) return { ok: true };
 
   if (supabase) {
     try {
-      await supabase.from("orders").delete().in("order_id", orderIds);
-    } catch {
-      // ignore
+      const { error } = await supabase
+        .from("orders")
+        .delete()
+        .in("order_code", orderCodes);
+      if (error) {
+        return { ok: false, errorMessage: formatSupabaseErrorMessage(error) };
+      }
+      return { ok: true };
+    } catch (err) {
+      return {
+        ok: false,
+        errorMessage:
+          err instanceof Error ? err.message : "Failed to delete orders.",
+      };
     }
-    return;
   }
 
   try {
-    await fetch("/api/orders", {
+    const response = await fetch("/api/orders", {
       method: "DELETE",
       cache: "no-store",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ orderIds }),
+      body: JSON.stringify({ orderIds: orderCodes }),
     });
-  } catch {
-    // ignore
+    const payload = (await response.json()) as { ok?: boolean; error?: string };
+    return { ok: Boolean(payload.ok), errorMessage: payload.error };
+  } catch (err) {
+    return {
+      ok: false,
+      errorMessage:
+        err instanceof Error ? err.message : "Failed to delete orders.",
+    };
   }
 }

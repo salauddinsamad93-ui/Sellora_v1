@@ -5,6 +5,7 @@ import {
   MapPin,
   AlertCircle,
   Edit3,
+  Loader2,
 } from "lucide-react";
 import { BD_DIVISIONS, BD_LOCATIONS } from "../data/bdLocations";
 import {
@@ -33,7 +34,9 @@ interface CheckoutPageProps {
   initialAdvancePayment: boolean;
   language: AppLanguage;
   onUpdateUserAddress: (address: CustomerAddress) => void;
-  onPlaceOrder: (order: Order) => void;
+  onPlaceOrder: (
+    order: Order
+  ) => Promise<{ ok: boolean; errorMessage?: string }>;
   onOpenProductById: (productId: string) => void;
   onBackHome: () => void;
   onOpenAccountOrders: () => void;
@@ -57,11 +60,12 @@ export default function CheckoutPage({
   const [saveAsDefault, setSaveAsDefault] = useState(true);
 
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(
-    initialAdvancePayment ? "ADVANCE_BKASH" : "COD"
+    initialAdvancePayment ? "bKash" : "COD"
   );
   const [senderPhone, setSenderPhone] = useState(currentUser.mobile);
   const [trxId, setTrxId] = useState("");
   const [error, setError] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [confirmedOrder, setConfirmedOrder] = useState<Order | null>(null);
 
   const districtsForDivision = Object.keys(BD_LOCATIONS[address.division] || {});
@@ -107,12 +111,23 @@ export default function CheckoutPage({
   const advanceDiscount = isAdvance ? store.advancePaymentDiscount : 0;
   const grandTotal = Math.max(0, subtotal + deliveryCharge - advanceDiscount);
 
-  const handleConfirmOrder = (e: React.FormEvent) => {
+  const handleConfirmOrder = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     setError("");
 
     if (items.length === 0) {
       setError(t.emptyCartTitle);
+      return;
+    }
+
+    if (!store.id || !store.id.trim()) {
+      setError(
+        language === "bn"
+          ? "সক্রিয় স্টোর লোড হয়নি (store_id পাওয়া যায়নি)। পেজ রিলোড করে আবার চেষ্টা করুন।"
+          : "Active store is not loaded (missing store_id). Please reload the page and try again."
+      );
+      window.scrollTo({ top: 0, behavior: "smooth" });
       return;
     }
 
@@ -122,6 +137,7 @@ export default function CheckoutPage({
           ? "অনুগ্রহ করে আপনার সম্পূর্ণ ডেলিভারি ঠিকানা লিখুন।"
           : "Please enter your exact delivery address."
       );
+      window.scrollTo({ top: 0, behavior: "smooth" });
       return;
     }
 
@@ -132,6 +148,7 @@ export default function CheckoutPage({
             ? "০১ দিয়ে শুরু হওয়া সঠিক ১১ সংখ্যার বিকাশ/নগদ নম্বর দিন।"
             : "Enter a valid 11-digit bKash/Nagad sender mobile number starting with 01."
         );
+        window.scrollTo({ top: 0, behavior: "smooth" });
         return;
       }
       if (trxId.trim().length < 5) {
@@ -140,6 +157,7 @@ export default function CheckoutPage({
             ? "৳৩০ অগ্রিম ছাড় যাচাই করতে সঠিক Transaction ID (TrxID) লিখুন।"
             : "Enter the payment Transaction ID (TrxID) to verify your ৳30 advance discount."
         );
+        window.scrollTo({ top: 0, behavior: "smooth" });
         return;
       }
     }
@@ -150,15 +168,36 @@ export default function CheckoutPage({
 
     const now = new Date();
     const pendingUntil = new Date(now.getTime() + 12 * 60 * 60 * 1000);
+    const orderCode = `ORD-${Math.floor(100000 + Math.random() * 900000)}`;
+    const normalizedCustomerPhone = normalizeBDPhone(currentUser.mobile);
+    const normalizedSenderPhone = normalizeBDPhone(
+      isAdvance ? senderPhone : currentUser.mobile
+    );
+    const normalizedMethod: PaymentMethod =
+      paymentMethod === "bKash" || paymentMethod === "ADVANCE_BKASH"
+        ? "bKash"
+        : paymentMethod === "Nagad" || paymentMethod === "ADVANCE_NAGAD"
+        ? "Nagad"
+        : "COD";
 
     const order: Order = {
-      order_id: `ORD-${Math.floor(100000 + Math.random() * 900000)}`,
+      order_id: orderCode,
+      order_code: orderCode,
       store_id: store.id,
       customer_id: currentUser.id,
       customer_name: currentUser.fullName,
-      customer_mobile: currentUser.mobile,
+      customer_mobile: normalizedCustomerPhone,
       customer_email: currentUser.email,
-      delivery_address: address,
+      sender_phone: normalizedSenderPhone,
+      delivery_address: {
+        ...address,
+        name: currentUser.fullName,
+        phone: normalizedCustomerPhone,
+        city: address.district,
+        address: address.exactAddress.trim(),
+        trx_id: isAdvance ? trxId.trim().toUpperCase() : undefined,
+        customer_id: currentUser.id,
+      },
       items: items.map((item) => ({
         product_id: item.product_id,
         name: item.name,
@@ -175,17 +214,39 @@ export default function CheckoutPage({
       delivery_charge: deliveryCharge,
       advance_discount: advanceDiscount,
       grand_total: grandTotal,
-      payment_method: paymentMethod,
-      advance_sender_phone: isAdvance ? normalizeBDPhone(senderPhone) : undefined,
+      payment_method: normalizedMethod,
+      advance_sender_phone: isAdvance ? normalizedSenderPhone : undefined,
       advance_trx_id: isAdvance ? trxId.trim().toUpperCase() : undefined,
       status: "Pending (12h Window)",
       created_at: now.toISOString(),
       pending_until: pendingUntil.toISOString(),
     };
 
-    onPlaceOrder(order);
-    setConfirmedOrder(order);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    setIsSubmitting(true);
+    try {
+      const result = await onPlaceOrder(order);
+      if (!result.ok) {
+        setError(
+          result.errorMessage ||
+            (language === "bn"
+              ? "অর্ডারটি Supabase-এ সংরক্ষণ করা যায়নি।"
+              : "Failed to save order to Supabase.")
+        );
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        return;
+      }
+      setConfirmedOrder(order);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unexpected error placing order in Supabase."
+      );
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   if (confirmedOrder) {
@@ -244,9 +305,18 @@ export default function CheckoutPage({
               <span className="font-semibold text-zinc-800">
                 {confirmedOrder.payment_method === "COD"
                   ? t.cashOnDelivery
-                  : confirmedOrder.payment_method === "ADVANCE_BKASH"
-                  ? `${t.advanceBkash} (TrxID: ${confirmedOrder.advance_trx_id})`
-                  : `${t.advanceNagad} (TrxID: ${confirmedOrder.advance_trx_id})`}
+                  : confirmedOrder.payment_method === "bKash" ||
+                    confirmedOrder.payment_method === "ADVANCE_BKASH"
+                  ? `${t.advanceBkash}${
+                      confirmedOrder.advance_trx_id
+                        ? ` (TrxID: ${confirmedOrder.advance_trx_id})`
+                        : ""
+                    }`
+                  : `${t.advanceNagad}${
+                      confirmedOrder.advance_trx_id
+                        ? ` (TrxID: ${confirmedOrder.advance_trx_id})`
+                        : ""
+                    }`}
               </span>
             </p>
           </div>
@@ -323,9 +393,19 @@ export default function CheckoutPage({
         {/* Left Column: 1-Click Saved Address + Payment Selection */}
         <div className="lg:col-span-7 min-w-0 space-y-4">
           {error && (
-            <div className="p-3.5 rounded-lg bg-rose-50 border border-rose-200 flex items-start gap-2.5 text-sm text-rose-800">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>{error}</span>
+            <div
+              role="alert"
+              className="p-3.5 rounded-lg bg-rose-50 border border-rose-200 flex items-start gap-2.5 text-sm text-rose-800"
+            >
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
+              <div className="min-w-0 space-y-0.5">
+                <p className="font-semibold text-rose-900">
+                  {language === "bn"
+                    ? "অর্ডার প্লেস করা যায়নি"
+                    : "Unable to Place Order"}
+                </p>
+                <p className="text-xs sm:text-sm break-words font-mono">{error}</p>
+              </div>
             </div>
           )}
 
@@ -467,7 +547,7 @@ export default function CheckoutPage({
 
               <label
                 className={`flex items-start gap-3 p-3.5 rounded-lg border cursor-pointer transition-colors ${
-                  paymentMethod === "ADVANCE_BKASH"
+                  paymentMethod === "bKash" || paymentMethod === "ADVANCE_BKASH"
                     ? "border-brand bg-brand/10"
                     : "border-zinc-200 hover:border-zinc-300"
                 }`}
@@ -475,8 +555,10 @@ export default function CheckoutPage({
                 <input
                   type="radio"
                   name="paymentMethod"
-                  checked={paymentMethod === "ADVANCE_BKASH"}
-                  onChange={() => setPaymentMethod("ADVANCE_BKASH")}
+                  checked={
+                    paymentMethod === "bKash" || paymentMethod === "ADVANCE_BKASH"
+                  }
+                  onChange={() => setPaymentMethod("bKash")}
                   className="mt-0.5 w-4 h-4 accent-brand"
                 />
                 <div className="flex-1">
@@ -505,7 +587,7 @@ export default function CheckoutPage({
 
               <label
                 className={`flex items-start gap-3 p-3.5 rounded-lg border cursor-pointer transition-colors ${
-                  paymentMethod === "ADVANCE_NAGAD"
+                  paymentMethod === "Nagad" || paymentMethod === "ADVANCE_NAGAD"
                     ? "border-brand bg-brand/10"
                     : "border-zinc-200 hover:border-zinc-300"
                 }`}
@@ -513,8 +595,10 @@ export default function CheckoutPage({
                 <input
                   type="radio"
                   name="paymentMethod"
-                  checked={paymentMethod === "ADVANCE_NAGAD"}
-                  onChange={() => setPaymentMethod("ADVANCE_NAGAD")}
+                  checked={
+                    paymentMethod === "Nagad" || paymentMethod === "ADVANCE_NAGAD"
+                  }
+                  onChange={() => setPaymentMethod("Nagad")}
                   className="mt-0.5 w-4 h-4 accent-brand"
                 />
                 <div className="flex-1">
@@ -658,10 +742,23 @@ export default function CheckoutPage({
 
           <button
             type="submit"
-            disabled={items.length === 0}
-            className="w-full h-12 rounded-lg bg-brand hover:bg-brand-hover text-brand-fg font-semibold text-sm transition-colors disabled:opacity-40"
+            disabled={items.length === 0 || isSubmitting}
+            className="w-full h-12 rounded-lg bg-brand hover:bg-brand-hover text-brand-fg font-semibold text-sm transition-colors disabled:opacity-40 inline-flex items-center justify-center gap-2"
           >
-            {t.placeOrder} · {formatTaka(grandTotal)}
+            {isSubmitting ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>
+                  {language === "bn"
+                    ? "অর্ডার সাবমিট হচ্ছে..."
+                    : "Placing Order..."}
+                </span>
+              </>
+            ) : (
+              <span>
+                {t.placeOrder} · {formatTaka(grandTotal)}
+              </span>
+            )}
           </button>
         </aside>
       </form>
