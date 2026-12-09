@@ -142,7 +142,7 @@ function RecentlyViewedGridCard({
             {outOfStockText}
           </span>
         ) : discountPct > 0 ? (
-          <span className="absolute top-1.5 left-1.5 bg-rose-600 text-white text-[10px] font-extrabold px-1.5 py-0.5 rounded tabular-nums">
+          <span className="absolute top-1.5 left-1.5 bg-[#E11D48] text-white text-[10px] font-extrabold px-1.5 py-0.5 rounded tabular-nums">
             -{discountPct}%
           </span>
         ) : null}
@@ -186,7 +186,7 @@ function RecentlyViewedGridCard({
 
         <div className="space-y-1">
           <div className="flex items-baseline gap-1.5 flex-wrap">
-            <span className="text-sm sm:text-base font-extrabold text-brand tabular-nums">
+            <span className="text-sm sm:text-base font-extrabold text-[#F85606] tabular-nums">
               {formatTaka(product.selling_price)}
             </span>
             {product.compare_at_price > product.selling_price && (
@@ -197,7 +197,7 @@ function RecentlyViewedGridCard({
           </div>
 
           <div className="flex items-center gap-1 text-[11px] text-zinc-500">
-            <Star className="w-3 h-3 fill-amber-400 text-amber-400 shrink-0" />
+            <Star className="w-3 h-3 fill-[#F59E0B] text-[#F59E0B] shrink-0" />
             <span className="font-medium text-zinc-700 tabular-nums">
               {product.rating.toFixed(1)}
             </span>

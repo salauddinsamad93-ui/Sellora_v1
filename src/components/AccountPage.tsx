@@ -26,6 +26,9 @@ import {
   MessageSquarePlus,
   Store,
   Loader2,
+  Pencil,
+  ImagePlus,
+  Play,
 } from "lucide-react";
 import {
   CustomerReviewRecord,
@@ -35,11 +38,16 @@ import {
   Product,
 } from "../types/store";
 import { formatTaka, normalizeBDPhone } from "../utils/formatters";
-import { getProductImageUrl } from "../lib/supabase";
+import {
+  getProductImageUrl,
+  isVideoMediaUrl,
+  uploadReviewMediaToSupabase,
+} from "../lib/supabase";
 import { processImageFile } from "../utils/imageUpload";
 import { AppLanguage, getTranslations } from "../utils/i18n";
 import { useLongPress } from "../hooks/useLongPress";
 import ProductVisual from "./ProductVisual";
+import ReviewMediaLightbox, { LightboxMediaItem } from "./ReviewMediaLightbox";
 
 export type OrderBucketFilter =
   | "all"
@@ -56,9 +64,18 @@ export interface SubmitOrderReviewPayload {
   productImage: string;
   rating: number;
   comment: string;
+  mediaUrls: string[];
+}
+
+export interface UpdateOrderReviewPayload {
+  reviewId: string;
+  rating: number;
+  comment: string;
+  mediaUrls: string[];
 }
 
 interface AccountPageProps {
+  storeId: string;
   storeName: string;
   currentUser: CustomerUser | null;
   avatarUrl: string | null;
@@ -78,10 +95,11 @@ interface AccountPageProps {
   onSubmitReview?: (
     payload: SubmitOrderReviewPayload
   ) => Promise<{ ok: boolean; errorMessage?: string }>;
+  onUpdateReview?: (
+    payload: UpdateOrderReviewPayload
+  ) => Promise<{ ok: boolean; errorMessage?: string }>;
   onUpdateAvatar: (dataUrl: string) => void;
   onCancelOrder: (orderId: string) => void;
-  onAutoConfirmOrder: (orderId: string) => void;
-  onMarkOrderDelivered: (orderId: string) => void;
   onDeleteEligibleOrders: (orderIds: string[]) => void;
   onOpenSettings: () => void;
   onOpenAuth: (tab?: "login" | "register") => void;
@@ -115,15 +133,14 @@ function getStepIndex(status: OrderStatus): number {
 }
 
 function formatRemainingCountdown(ms: number): string {
-  if (ms <= 0) return "0h 00m";
+  if (ms <= 0) return "00h 00m 00s";
   const totalSeconds = Math.floor(ms / 1000);
   const hours = Math.floor(totalSeconds / 3600);
   const mins = Math.floor((totalSeconds % 3600) / 60);
   const secs = totalSeconds % 60;
-  if (hours > 0) {
-    return `${hours}h ${mins.toString().padStart(2, "0")}m`;
-  }
-  return `${mins}m ${secs.toString().padStart(2, "0")}s`;
+  return `${hours.toString().padStart(2, "0")}h ${mins
+    .toString()
+    .padStart(2, "0")}m ${secs.toString().padStart(2, "0")}s`;
 }
 
 function isOrderDeletable(status: OrderStatus): boolean {
@@ -197,7 +214,7 @@ function RecentlyViewedCard({
             {outOfStockText}
           </span>
         ) : discountPct > 0 ? (
-          <span className="absolute top-1.5 left-1.5 bg-rose-600 text-white text-[10px] font-extrabold px-1.5 py-0.5 rounded tabular-nums">
+          <span className="absolute top-1.5 left-1.5 bg-[#E11D48] text-white text-[10px] font-extrabold px-1.5 py-0.5 rounded-full tabular-nums">
             -{discountPct}%
           </span>
         ) : null}
@@ -208,7 +225,7 @@ function RecentlyViewedCard({
           {product.name}
         </p>
         <div className="flex items-baseline gap-1.5">
-          <span className="text-sm font-extrabold text-brand tabular-nums">
+          <span className="text-sm font-extrabold text-[#F85606] tabular-nums">
             {formatTaka(product.selling_price)}
           </span>
           {product.compare_at_price > product.selling_price && (
@@ -223,6 +240,7 @@ function RecentlyViewedCard({
 }
 
 function OrderHistoryCard({
+  storeId,
   order,
   nowMs,
   language,
@@ -237,11 +255,12 @@ function OrderHistoryCard({
   onLongPressDeletable,
   onOpenProduct,
   onRequestCancel,
-  onAutoConfirmOrder,
-  onMarkOrderDelivered,
   onReorderOrder,
   onSubmitReview,
+  onUpdateReview,
+  onOpenReviewLightbox,
 }: {
+  storeId: string;
   order: Order;
   nowMs: number;
   language: AppLanguage;
@@ -256,32 +275,38 @@ function OrderHistoryCard({
   onLongPressDeletable: () => void;
   onOpenProduct: (product: Product) => void;
   onRequestCancel: (order: Order) => void;
-  onAutoConfirmOrder: (orderId: string) => void;
-  onMarkOrderDelivered: (orderId: string) => void;
   onReorderOrder?: (order: Order) => void;
   onSubmitReview?: (
     payload: SubmitOrderReviewPayload
   ) => Promise<{ ok: boolean; errorMessage?: string }>;
+  onUpdateReview?: (
+    payload: UpdateOrderReviewPayload
+  ) => Promise<{ ok: boolean; errorMessage?: string }>;
+  onOpenReviewLightbox?: (items: LightboxMediaItem[], index: number) => void;
 }) {
   const t = getTranslations(language);
   const isDeletable = isOrderDeletable(order.status);
   const isPending = order.status === "Pending (12h Window)";
-  const isConfirmed = order.status === "Confirmed";
   const isDelivered = order.status === "Delivered";
   const isCancelled = order.status === "Cancelled";
   const isReturned = order.status === "Returned";
-  const pendingEndMs = order.pending_until
-    ? new Date(order.pending_until).getTime()
-    : new Date(order.created_at).getTime() + 12 * 60 * 60 * 1000;
+  const createdMs = new Date(order.created_at).getTime();
+  const pendingEndMs = Number.isNaN(createdMs)
+    ? nowMs
+    : createdMs + 12 * 60 * 60 * 1000;
   const remainingMs = Math.max(0, pendingEndMs - nowMs);
   const activeStepIdx = getStepIndex(order.status);
 
-  // Per-item inline review state when order is Delivered
+  // Per-item inline review state when order is Delivered (empty stars 0 by default + media + edit mode)
   const [openReviewKey, setOpenReviewKey] = useState<string | null>(null);
-  const [reviewRating, setReviewRating] = useState<number>(5);
+  const [editingReviewId, setEditingReviewId] = useState<string | null>(null);
+  const [reviewRating, setReviewRating] = useState<number>(0);
   const [reviewComment, setReviewComment] = useState<string>("");
+  const [reviewMediaUrls, setReviewMediaUrls] = useState<string[]>([]);
+  const [isUploadingMedia, setIsUploadingMedia] = useState(false);
   const [isSubmittingReview, setIsSubmittingReview] = useState(false);
   const [reviewError, setReviewError] = useState<string | null>(null);
+  const mediaInputRef = useRef<HTMLInputElement>(null);
 
   // Only Delivered, Cancelled, or Returned orders respond to 450ms long-press to enter Select Mode
   const { handlers, consumeLongPress } = useLongPress({
@@ -475,16 +500,6 @@ function OrderHistoryCard({
                   </button>
                 </div>
               </div>
-
-              <div className="flex items-center justify-end">
-                <button
-                  type="button"
-                  onClick={() => onAutoConfirmOrder(order.order_id)}
-                  className="text-[11px] font-medium text-amber-800/80 hover:text-amber-950 underline underline-offset-2"
-                >
-                  {t.simulate12h}
-                </button>
-              </div>
             </div>
           )}
 
@@ -550,17 +565,6 @@ function OrderHistoryCard({
                     );
                   })}
                 </div>
-                {isConfirmed && (
-                  <div className="flex justify-end pt-0.5">
-                    <button
-                      type="button"
-                      onClick={() => onMarkOrderDelivered(order.order_id)}
-                      className="text-[11px] font-medium text-emerald-700 hover:text-emerald-900 underline underline-offset-2"
-                    >
-                      {t.simulateDelivered}
-                    </button>
-                  </div>
-                )}
               </>
             )}
           </div>
@@ -614,34 +618,126 @@ function OrderHistoryCard({
                 onOpenProduct(originalProduct);
               };
 
+              const handleReviewMediaSelect = async (
+                e: React.ChangeEvent<HTMLInputElement>
+              ) => {
+                const files = Array.from(e.target.files || []);
+                e.target.value = "";
+                if (files.length === 0) return;
+
+                setReviewError(null);
+                setIsUploadingMedia(true);
+                try {
+                  const uploaded: string[] = [];
+                  for (const file of files) {
+                    const res = await uploadReviewMediaToSupabase(
+                      file,
+                      storeId
+                    );
+                    if (res.ok && res.url) {
+                      uploaded.push(res.url);
+                    } else if (res.errorMessage) {
+                      setReviewError(res.errorMessage);
+                    }
+                  }
+                  if (uploaded.length > 0) {
+                    setReviewMediaUrls((prev) =>
+                      [...prev, ...uploaded].slice(0, 6)
+                    );
+                  }
+                } finally {
+                  setIsUploadingMedia(false);
+                }
+              };
+
               const handleSubmitItemReview = async (e: React.FormEvent) => {
                 e.preventDefault();
-                if (!onSubmitReview || !resolvedProductId || isSubmittingReview) {
+                if (
+                  isSubmittingReview ||
+                  isUploadingMedia ||
+                  reviewRating < 1 ||
+                  !reviewComment.trim()
+                ) {
                   return;
                 }
                 setReviewError(null);
                 setIsSubmittingReview(true);
                 try {
-                  const res = await onSubmitReview({
-                    orderId: order.order_code || order.order_id,
-                    productId: resolvedProductId,
-                    productName: item.name,
-                    productImage: itemImage,
-                    rating: reviewRating,
-                    comment: reviewComment.trim(),
-                  });
-                  if (!res.ok) {
-                    setReviewError(
-                      res.errorMessage || "Failed to submit review."
-                    );
-                    return;
+                  if (editingReviewId && onUpdateReview) {
+                    const res = await onUpdateReview({
+                      reviewId: editingReviewId,
+                      rating: reviewRating,
+                      comment: reviewComment.trim(),
+                      mediaUrls: reviewMediaUrls,
+                    });
+                    if (!res.ok) {
+                      setReviewError(
+                        res.errorMessage || "Failed to update review."
+                      );
+                      return;
+                    }
+                  } else if (onSubmitReview && resolvedProductId) {
+                    const res = await onSubmitReview({
+                      orderId: order.order_code || order.order_id,
+                      productId: resolvedProductId,
+                      productName: item.name,
+                      productImage: itemImage,
+                      rating: reviewRating,
+                      comment: reviewComment.trim(),
+                      mediaUrls: reviewMediaUrls,
+                    });
+                    if (!res.ok) {
+                      setReviewError(
+                        res.errorMessage || "Failed to submit review."
+                      );
+                      return;
+                    }
                   }
                   setOpenReviewKey(null);
+                  setEditingReviewId(null);
                   setReviewComment("");
-                  setReviewRating(5);
+                  setReviewRating(0);
+                  setReviewMediaUrls([]);
                 } finally {
                   setIsSubmittingReview(false);
                 }
+              };
+
+              const existingMediaUrls = Array.isArray(existingReview?.media_urls)
+                ? existingReview.media_urls
+                : [];
+              const wasEdited = Boolean(
+                existingReview?.updated_at &&
+                  existingReview.updated_at !== existingReview.created_at
+              );
+
+              const openExistingMediaInLightbox = (targetIdx: number) => {
+                if (!existingReview || !onOpenReviewLightbox) return;
+                const lightboxItems: LightboxMediaItem[] = existingMediaUrls.map(
+                  (url, mIdx) => {
+                    const isVid = isVideoMediaUrl(url);
+                    return {
+                      id: `acct-rev-${existingReview.id}-${mIdx}`,
+                      type: isVid ? "video" : "photo",
+                      src: url,
+                      videoUrl: isVid ? url : undefined,
+                      duration: isVid ? "Video" : undefined,
+                      author: existingReview.customer_name || "Customer",
+                      location: "",
+                      date: new Date(
+                        existingReview.created_at
+                      ).toLocaleDateString("en-GB", {
+                        day: "2-digit",
+                        month: "short",
+                        year: "numeric",
+                      }),
+                      rating: existingReview.rating,
+                      verified: true,
+                      comment: existingReview.comment,
+                    };
+                  }
+                );
+                onOpenReviewLightbox(lightboxItems, targetIdx);
               };
 
               return (
@@ -696,26 +792,227 @@ function OrderHistoryCard({
                     </div>
                   </div>
 
-                  {/* Delivered Review Display OR Write a Review Form */}
+                  {/* Delivered Review Display OR Write / Edit Review Form */}
                   {isDelivered && (
                     <div className="pl-0 sm:pl-1">
-                      {existingReview ? (
-                        <div className="rounded-lg bg-[#fafafa] border border-zinc-200/80 p-3 space-y-2">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-[11px] font-bold text-zinc-700">
-                              {t.yourReview}
+                      {isWritingThisReview ? (
+                        <form
+                          onSubmit={handleSubmitItemReview}
+                          className="rounded-lg bg-[#fafafa] border border-zinc-200 p-3 space-y-2.5"
+                        >
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <span className="text-xs font-bold text-zinc-900">
+                              {editingReviewId ? t.editReview : t.writeAReview}
                             </span>
-                            <div className="flex items-center gap-0.5">
-                              {Array.from({ length: 5 }).map((_, starIdx) => (
-                                <Star
-                                  key={starIdx}
-                                  className={`w-3.5 h-3.5 ${
-                                    starIdx < existingReview.rating
-                                      ? "fill-amber-400 text-amber-400"
-                                      : "text-zinc-300"
-                                  }`}
-                                />
+                            <div className="flex items-center gap-1">
+                              {[1, 2, 3, 4, 5].map((starVal) => (
+                                <button
+                                  key={starVal}
+                                  type="button"
+                                  onClick={() => setReviewRating(starVal)}
+                                  aria-label={`${starVal} stars`}
+                                  className="p-0.5 transition-transform hover:scale-110"
+                                >
+                                  <Star
+                                    className={`w-5 h-5 ${
+                                      starVal <= reviewRating
+                                        ? "fill-[#F59E0B] text-[#F59E0B]"
+                                        : "text-zinc-300"
+                                    }`}
+                                  />
+                                </button>
                               ))}
+                            </div>
+                          </div>
+
+                          {reviewRating === 0 && (
+                            <p className="text-[11px] font-medium text-amber-700">
+                              {t.selectStarRatingPrompt}
+                            </p>
+                          )}
+
+                          <textarea
+                            rows={2}
+                            value={reviewComment}
+                            onChange={(e) => setReviewComment(e.target.value)}
+                            placeholder={t.reviewPlaceholder}
+                            required
+                            className="w-full p-2.5 rounded-lg border border-zinc-300 bg-white text-xs sm:text-sm text-zinc-900 focus:border-brand outline-none resize-none"
+                          />
+
+                          {/* Photo & Video Upload + Removable Thumbnails */}
+                          <div className="space-y-2">
+                            <input
+                              ref={mediaInputRef}
+                              type="file"
+                              accept="image/*,video/*"
+                              multiple
+                              onChange={handleReviewMediaSelect}
+                              className="hidden"
+                            />
+                            <div className="flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                disabled={
+                                  isUploadingMedia || reviewMediaUrls.length >= 6
+                                }
+                                onClick={() => mediaInputRef.current?.click()}
+                                className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-dashed border-zinc-300 hover:border-brand bg-white text-xs font-semibold text-zinc-700 hover:text-brand transition-colors disabled:opacity-50"
+                              >
+                                {isUploadingMedia ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <ImagePlus className="w-3.5 h-3.5" />
+                                )}
+                                <span>
+                                  {isUploadingMedia
+                                    ? t.uploadingMedia
+                                    : t.addPhotosVideo}
+                                </span>
+                              </button>
+                            </div>
+
+                            {reviewMediaUrls.length > 0 && (
+                              <div className="flex flex-wrap items-center gap-2">
+                                {reviewMediaUrls.map((url, mIdx) => {
+                                  const isVid = isVideoMediaUrl(url);
+                                  return (
+                                    <div
+                                      key={`${url.slice(0, 32)}-${mIdx}`}
+                                      className="relative w-16 h-16 rounded-lg overflow-hidden border border-zinc-200 bg-black shrink-0"
+                                    >
+                                      {isVid ? (
+                                        <>
+                                          <video
+                                            src={url}
+                                            muted
+                                            playsInline
+                                            preload="metadata"
+                                            className="w-full h-full object-cover"
+                                          />
+                                          <span className="absolute bottom-1 left-1 w-4 h-4 rounded-full bg-black/70 text-white flex items-center justify-center pointer-events-none">
+                                            <Play className="w-2.5 h-2.5 fill-white ml-0.5" />
+                                          </span>
+                                        </>
+                                      ) : (
+                                        <img
+                                          src={url}
+                                          alt={`Review attachment ${mIdx + 1}`}
+                                          className="w-full h-full object-cover bg-white"
+                                        />
+                                      )}
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setReviewMediaUrls((prev) =>
+                                            prev.filter((_, i) => i !== mIdx)
+                                          )
+                                        }
+                                        aria-label="Remove attachment"
+                                        className="absolute top-0.5 right-0.5 w-5 h-5 rounded-full bg-zinc-950/80 hover:bg-rose-600 text-white flex items-center justify-center transition-colors"
+                                      >
+                                        <X className="w-3 h-3" />
+                                      </button>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+
+                          {reviewError && (
+                            <p className="text-xs font-mono text-rose-600 break-words">
+                              {reviewError}
+                            </p>
+                          )}
+
+                          <div className="flex items-center justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenReviewKey(null);
+                                setEditingReviewId(null);
+                                setReviewError(null);
+                                setReviewMediaUrls([]);
+                                setReviewRating(0);
+                              }}
+                              className="h-8 px-3 rounded-lg border border-zinc-300 text-xs font-semibold text-zinc-700 hover:bg-zinc-100"
+                            >
+                              {t.cancel}
+                            </button>
+                            <button
+                              type="submit"
+                              disabled={
+                                isSubmittingReview ||
+                                isUploadingMedia ||
+                                reviewRating < 1 ||
+                                !reviewComment.trim()
+                              }
+                              className="h-8 px-3.5 rounded-lg bg-brand hover:bg-brand-hover text-brand-fg text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
+                            >
+                              {isSubmittingReview && (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              )}
+                              <span>
+                                {editingReviewId
+                                  ? isSubmittingReview
+                                    ? t.updatingReview
+                                    : t.updateReview
+                                  : isSubmittingReview
+                                  ? t.submittingReview
+                                  : t.submitReview}
+                              </span>
+                            </button>
+                          </div>
+                        </form>
+                      ) : existingReview ? (
+                        <div className="rounded-lg bg-[#fafafa] border border-zinc-200/80 p-3 space-y-2">
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <div className="flex items-center gap-2">
+                              <span className="text-[11px] font-bold text-zinc-700">
+                                {t.yourReview}
+                              </span>
+                              {wasEdited && (
+                                <span className="text-[10px] font-medium text-zinc-400">
+                                  ({t.editedLabel})
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="flex items-center gap-2">
+                              <div className="flex items-center gap-0.5">
+                                {Array.from({ length: 5 }).map((_, starIdx) => (
+                                  <Star
+                                    key={starIdx}
+                                    className={`w-3.5 h-3.5 ${
+                                      starIdx < existingReview.rating
+                                        ? "fill-[#F59E0B] text-[#F59E0B]"
+                                        : "text-zinc-300"
+                                    }`}
+                                  />
+                                ))}
+                              </div>
+                              {onUpdateReview && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenReviewKey(itemReviewKey);
+                                    setEditingReviewId(existingReview.id);
+                                    setReviewRating(existingReview.rating);
+                                    setReviewComment(existingReview.comment || "");
+                                    setReviewMediaUrls(
+                                      Array.isArray(existingReview.media_urls)
+                                        ? [...existingReview.media_urls]
+                                        : []
+                                    );
+                                    setReviewError(null);
+                                  }}
+                                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#2563EB] hover:underline"
+                                >
+                                  <Pencil className="w-3 h-3" />
+                                  <span>{t.editReview}</span>
+                                </button>
+                              )}
                             </div>
                           </div>
 
@@ -723,6 +1020,46 @@ function OrderHistoryCard({
                             <p className="text-xs text-zinc-700 leading-relaxed break-words">
                               {existingReview.comment}
                             </p>
+                          )}
+
+                          {existingMediaUrls.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                              {existingMediaUrls.map((url, mIdx) => {
+                                const isVid = isVideoMediaUrl(url);
+                                return (
+                                  <button
+                                    key={`${url.slice(0, 32)}-${mIdx}`}
+                                    type="button"
+                                    onClick={() =>
+                                      openExistingMediaInLightbox(mIdx)
+                                    }
+                                    className="relative w-15 h-15 rounded-md overflow-hidden border border-zinc-200 hover:border-brand transition-colors shrink-0 bg-black"
+                                  >
+                                    {isVid ? (
+                                      <>
+                                        <video
+                                          src={url}
+                                          muted
+                                          playsInline
+                                          preload="metadata"
+                                          className="w-full h-full object-cover"
+                                        />
+                                        <div className="absolute inset-0 bg-black/35 flex items-center justify-center">
+                                          <span className="w-6 h-6 rounded-full bg-brand text-brand-fg flex items-center justify-center shadow">
+                                            <Play className="w-3 h-3 fill-white ml-0.5" />
+                                          </span>
+                                        </div>
+                                      </>
+                                    ) : (
+                                      <ProductVisual
+                                        src={url}
+                                        alt={`Your review photo ${mIdx + 1}`}
+                                      />
+                                    )}
+                                  </button>
+                                );
+                              })}
+                            </div>
                           )}
 
                           {existingReview.seller_reply && (
@@ -744,80 +1081,6 @@ function OrderHistoryCard({
                             </div>
                           )}
                         </div>
-                      ) : isWritingThisReview ? (
-                        <form
-                          onSubmit={handleSubmitItemReview}
-                          className="rounded-lg bg-[#fafafa] border border-zinc-200 p-3 space-y-2.5"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-bold text-zinc-900">
-                              {t.writeAReview}
-                            </span>
-                            <div className="flex items-center gap-1">
-                              {[1, 2, 3, 4, 5].map((starVal) => (
-                                <button
-                                  key={starVal}
-                                  type="button"
-                                  onClick={() => setReviewRating(starVal)}
-                                  aria-label={`${starVal} stars`}
-                                  className="p-0.5 transition-transform hover:scale-110"
-                                >
-                                  <Star
-                                    className={`w-5 h-5 ${
-                                      starVal <= reviewRating
-                                        ? "fill-amber-400 text-amber-400"
-                                        : "text-zinc-300"
-                                    }`}
-                                  />
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-
-                          <textarea
-                            rows={2}
-                            value={reviewComment}
-                            onChange={(e) => setReviewComment(e.target.value)}
-                            placeholder={t.reviewPlaceholder}
-                            required
-                            className="w-full p-2.5 rounded-lg border border-zinc-300 bg-white text-xs sm:text-sm text-zinc-900 focus:border-brand outline-none resize-none"
-                          />
-
-                          {reviewError && (
-                            <p className="text-xs font-mono text-rose-600 break-words">
-                              {reviewError}
-                            </p>
-                          )}
-
-                          <div className="flex items-center justify-end gap-2">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setOpenReviewKey(null);
-                                setReviewError(null);
-                              }}
-                              className="h-8 px-3 rounded-lg border border-zinc-300 text-xs font-semibold text-zinc-700 hover:bg-zinc-100"
-                            >
-                              {t.cancel}
-                            </button>
-                            <button
-                              type="submit"
-                              disabled={
-                                isSubmittingReview || !reviewComment.trim()
-                              }
-                              className="h-8 px-3.5 rounded-lg bg-brand hover:bg-brand-hover text-brand-fg text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
-                            >
-                              {isSubmittingReview && (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                              )}
-                              <span>
-                                {isSubmittingReview
-                                  ? t.submittingReview
-                                  : t.submitReview}
-                              </span>
-                            </button>
-                          </div>
-                        </form>
                       ) : (
                         resolvedProductId &&
                         onSubmitReview && (
@@ -825,8 +1088,10 @@ function OrderHistoryCard({
                             type="button"
                             onClick={() => {
                               setOpenReviewKey(itemReviewKey);
-                              setReviewRating(5);
+                              setEditingReviewId(null);
+                              setReviewRating(0);
                               setReviewComment("");
+                              setReviewMediaUrls([]);
                               setReviewError(null);
                             }}
                             className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-brand/40 bg-brand/5 hover:bg-brand hover:text-brand-fg text-brand text-xs font-semibold transition-colors"
@@ -870,7 +1135,7 @@ function OrderHistoryCard({
                     {t.advanceDiscount}: -{formatTaka(order.advance_discount)}
                   </p>
                 )}
-                <p className="text-sm sm:text-base font-extrabold text-brand tabular-nums">
+                <p className="text-sm sm:text-base font-extrabold text-[#F85606] tabular-nums">
                   {t.grandTotal}: {formatTaka(order.grand_total)}
                 </p>
               </div>
@@ -894,6 +1159,7 @@ function OrderHistoryCard({
 }
 
 export default function AccountPage({
+  storeId,
   storeName,
   currentUser,
   avatarUrl,
@@ -911,10 +1177,9 @@ export default function AccountPage({
   onToggleExpandOrder,
   onReorderOrder,
   onSubmitReview,
+  onUpdateReview,
   onUpdateAvatar,
   onCancelOrder,
-  onAutoConfirmOrder,
-  onMarkOrderDelivered,
   onDeleteEligibleOrders,
   onOpenSettings,
   onOpenAuth,
@@ -927,6 +1192,10 @@ export default function AccountPage({
 }: AccountPageProps) {
   const t = getTranslations(language);
   const avatarInputRef = useRef<HTMLInputElement>(null);
+  const [reviewLightbox, setReviewLightbox] = useState<{
+    items: LightboxMediaItem[];
+    index: number;
+  } | null>(null);
   const [ordersViewFilter, setOrdersViewFilterState] =
     useState<OrderBucketFilter | null>(initialOrderFilter);
   const [internalExpandedOrderId, setInternalExpandedOrderId] = useState<
@@ -1027,7 +1296,7 @@ export default function AccountPage({
     });
   }, [orders, currentUser]);
 
-  // Live 1-second tick for 12-hour pending countdowns & automatic confirmation
+  // Live 1-second tick for real 12-hour pending countdown display
   useEffect(() => {
     const hasPending = userOrders.some(
       (o) => o.status === "Pending (12h Window)"
@@ -1035,19 +1304,11 @@ export default function AccountPage({
     if (!hasPending) return;
 
     const timer = setInterval(() => {
-      const current = Date.now();
-      setNowMs(current);
-      userOrders.forEach((order) => {
-        if (order.status === "Pending (12h Window)" && order.pending_until) {
-          if (current >= new Date(order.pending_until).getTime()) {
-            onAutoConfirmOrder(order.order_id);
-          }
-        }
-      });
+      setNowMs(Date.now());
     }, 1000);
 
     return () => clearInterval(timer);
-  }, [userOrders, onAutoConfirmOrder]);
+  }, [userOrders]);
 
   const bucketCounts = useMemo(
     () => ({
@@ -1070,36 +1331,54 @@ export default function AccountPage({
     label: string;
     icon: React.FC<{ className?: string }>;
     count: number;
+    circleTone: string;
+    badgeTone: string;
+    labelHoverTone: string;
   }[] = [
     {
       id: "pending_12h",
       label: t.statusPending12h,
       icon: Clock,
       count: bucketCounts.pending_12h,
+      circleTone: "bg-amber-50 text-amber-600 group-hover:bg-amber-100",
+      badgeTone: "bg-amber-500 text-white",
+      labelHoverTone: "group-hover:text-amber-700",
     },
     {
       id: "to_ship",
       label: t.statusToShip,
       icon: Package,
       count: bucketCounts.to_ship,
+      circleTone: "bg-sky-50 text-sky-600 group-hover:bg-sky-100",
+      badgeTone: "bg-sky-500 text-white",
+      labelHoverTone: "group-hover:text-sky-700",
     },
     {
       id: "to_receive",
       label: t.statusToReceive,
       icon: Truck,
       count: bucketCounts.to_receive,
+      circleTone: "bg-indigo-50 text-indigo-600 group-hover:bg-indigo-100",
+      badgeTone: "bg-indigo-500 text-white",
+      labelHoverTone: "group-hover:text-indigo-700",
     },
     {
       id: "to_review",
       label: t.statusToReview,
       icon: Star,
       count: bucketCounts.to_review,
+      circleTone: "bg-emerald-50 text-emerald-600 group-hover:bg-emerald-100",
+      badgeTone: "bg-emerald-500 text-white",
+      labelHoverTone: "group-hover:text-emerald-700",
     },
     {
       id: "returns_cancellations",
       label: t.statusReturns,
       icon: RotateCcw,
       count: bucketCounts.returns_cancellations,
+      circleTone: "bg-rose-50 text-rose-600 group-hover:bg-rose-100",
+      badgeTone: "bg-rose-500 text-white",
+      labelHoverTone: "group-hover:text-rose-700",
     },
   ];
 
@@ -1350,6 +1629,7 @@ export default function AccountPage({
             {filteredOrders.map((order) => (
               <OrderHistoryCard
                 key={order.order_id}
+                storeId={storeId}
                 order={order}
                 nowMs={nowMs}
                 language={language}
@@ -1377,10 +1657,12 @@ export default function AccountPage({
                 }}
                 onOpenProduct={onOpenProduct}
                 onRequestCancel={setCancelTargetOrder}
-                onAutoConfirmOrder={onAutoConfirmOrder}
-                onMarkOrderDelivered={onMarkOrderDelivered}
                 onReorderOrder={onReorderOrder}
                 onSubmitReview={onSubmitReview}
+                onUpdateReview={onUpdateReview}
+                onOpenReviewLightbox={(items, index) =>
+                  setReviewLightbox({ items, index })
+                }
               />
             ))}
           </section>
@@ -1479,6 +1761,17 @@ export default function AccountPage({
             </div>
           </div>
         )}
+        {/* Review Photo & Video Lightbox */}
+        <ReviewMediaLightbox
+          items={reviewLightbox?.items || []}
+          currentIndex={reviewLightbox ? reviewLightbox.index : null}
+          onChangeIndex={(nextIdx) =>
+            setReviewLightbox((prev) =>
+              prev ? { ...prev, index: nextIdx } : null
+            )
+          }
+          onClose={() => setReviewLightbox(null)}
+        />
       </main>
     );
   }
@@ -1594,7 +1887,7 @@ export default function AccountPage({
           <button
             type="button"
             onClick={() => setOrdersViewFilter("all")}
-            className="inline-flex items-center gap-0.5 text-xs font-semibold text-brand hover:underline whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-0.5 text-xs font-semibold text-[#2563EB] hover:underline whitespace-nowrap shrink-0"
           >
             <span>{t.viewAllOrders}</span>
             <ChevronRight className="w-4 h-4" />
@@ -1609,17 +1902,23 @@ export default function AccountPage({
                 key={shortcut.id}
                 type="button"
                 onClick={() => setOrdersViewFilter(shortcut.id)}
-                className="flex flex-col items-center text-center gap-1.5 py-2 px-1 rounded-xl hover:bg-brand/10 transition-colors min-w-0 group"
+                className="flex flex-col items-center text-center gap-1.5 py-2 px-1 rounded-xl hover:bg-zinc-50 transition-colors min-w-0 group"
               >
-                <span className="relative w-10 h-10 rounded-full bg-[#f5f5f5] group-hover:bg-brand/10 text-zinc-800 group-hover:text-brand flex items-center justify-center transition-colors">
+                <span
+                  className={`relative w-10 h-10 rounded-full flex items-center justify-center transition-colors ${shortcut.circleTone}`}
+                >
                   <Icon className="w-4 h-4 sm:w-5 sm:h-5" />
                   {shortcut.count > 0 && (
-                    <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-brand text-brand-fg text-[10px] font-bold flex items-center justify-center tabular-nums ring-2 ring-white">
+                    <span
+                      className={`absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold flex items-center justify-center tabular-nums ring-2 ring-white ${shortcut.badgeTone}`}
+                    >
                       {shortcut.count}
                     </span>
                   )}
                 </span>
-                <span className="text-[10px] sm:text-xs font-medium text-zinc-700 group-hover:text-brand leading-tight break-words w-full">
+                <span
+                  className={`text-[10px] sm:text-xs font-medium text-zinc-700 leading-tight break-words w-full ${shortcut.labelHoverTone}`}
+                >
                   {shortcut.label}
                 </span>
               </button>
@@ -1663,7 +1962,7 @@ export default function AccountPage({
             <button
               type="button"
               onClick={onOpenRecentlyViewed}
-              className="inline-flex items-center gap-0.5 text-xs font-semibold text-brand hover:underline whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-0.5 text-xs font-semibold text-[#2563EB] hover:underline whitespace-nowrap shrink-0"
             >
               <span>{t.viewAll}</span>
               <ChevronRight className="w-4 h-4" />
@@ -1787,7 +2086,7 @@ export default function AccountPage({
                           {item.name}
                         </p>
                         <div className="flex items-center gap-2 mt-0.5">
-                          <span className="text-sm font-extrabold text-brand tabular-nums">
+                          <span className="text-sm font-extrabold text-[#F85606] tabular-nums">
                             {formatTaka(item.selling_price)}
                           </span>
                           {item.stock === 0 && (

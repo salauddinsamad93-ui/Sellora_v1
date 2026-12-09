@@ -69,7 +69,7 @@ export default function ProductCard({
             {t.outOfStock}
           </span>
         ) : discountPct > 0 ? (
-          <span className="absolute top-2 left-2 bg-brand text-brand-fg text-[11px] font-bold px-1.5 py-0.5 rounded-sm tabular-nums leading-tight shadow-xs">
+          <span className="absolute top-2 left-2 bg-[#E11D48] text-white text-[11px] font-bold px-1.5 py-0.5 rounded-sm tabular-nums leading-tight shadow-xs">
             -{discountPct}%
           </span>
         ) : null}
@@ -86,7 +86,7 @@ export default function ProductCard({
           </button>
 
           <div className="flex items-baseline gap-1.5 pt-0.5 flex-wrap">
-            <span className="text-[15px] sm:text-base font-bold text-brand tabular-nums leading-none">
+            <span className="text-[15px] sm:text-base font-bold text-[#F85606] tabular-nums leading-none">
               {formatTaka(product.selling_price)}
             </span>
             {product.compare_at_price > product.selling_price && (
@@ -99,7 +99,7 @@ export default function ProductCard({
 
         <div className="pt-1.5 border-t border-zinc-100 flex items-center justify-between gap-1.5">
           <div className="flex items-center gap-1 text-[11px] text-zinc-500 min-w-0">
-            <Star className="w-3 h-3 fill-amber-400 text-amber-400 shrink-0" />
+            <Star className="w-3 h-3 fill-[#F59E0B] text-[#F59E0B] shrink-0" />
             <span className="font-medium text-zinc-700 tabular-nums">
               {product.rating.toFixed(1)}
             </span>

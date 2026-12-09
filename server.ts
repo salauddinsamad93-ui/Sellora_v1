@@ -675,6 +675,65 @@ async function startServer() {
     }
   });
 
+  app.post("/api/orders/auto-confirm", async (req, res) => {
+    const supabase = getServerSupabase();
+    if (!supabase) {
+      res.status(503).json({
+        ok: false,
+        confirmed: false,
+        error: "Supabase is not configured.",
+      });
+      return;
+    }
+
+    const dbId = typeof req.body?.dbId === "string" ? req.body.dbId.trim() : "";
+    const orderCode =
+      typeof req.body?.orderCode === "string" ? req.body.orderCode.trim() : "";
+
+    if (!dbId && !orderCode) {
+      res.status(400).json({
+        ok: false,
+        confirmed: false,
+        error: "Missing order identifier.",
+      });
+      return;
+    }
+
+    try {
+      let query = supabase
+        .from("orders")
+        .update({ status: "Confirmed" })
+        .in("status", ["pending", "Pending", "pending_12h", "Pending (12h)"]);
+
+      query = dbId ? query.eq("id", dbId) : query.eq("order_code", orderCode);
+
+      const { data, error } = await query.select("*");
+      if (error) {
+        res.status(400).json({
+          ok: false,
+          confirmed: false,
+          error: error.message,
+        });
+        return;
+      }
+
+      const updatedRow =
+        Array.isArray(data) && data.length > 0 ? data[0] : null;
+      res.json({
+        ok: true,
+        confirmed: Boolean(updatedRow),
+        order: updatedRow,
+      });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        confirmed: false,
+        error:
+          err instanceof Error ? err.message : "Failed to auto-confirm order.",
+      });
+    }
+  });
+
   app.delete("/api/orders", async (req, res) => {
     const supabase = getServerSupabase();
     const orderCodes = Array.isArray(req.body?.orderIds)
@@ -765,6 +824,12 @@ async function startServer() {
       return;
     }
 
+    const mediaUrls = Array.isArray(body.media_urls)
+      ? body.media_urls.filter(
+          (u: unknown): u is string => typeof u === "string" && u.trim().length > 0
+        )
+      : [];
+
     const insertRow = {
       store_id: body.store_id.trim(),
       product_id: body.product_id.trim(),
@@ -781,8 +846,9 @@ async function startServer() {
         typeof body.customer_phone === "string"
           ? normalizeServerPhone(body.customer_phone)
           : "",
-      rating: Math.min(5, Math.max(1, Number(body.rating) || 5)),
+      rating: Math.min(5, Math.max(1, Number(body.rating) || 1)),
       comment: typeof body.comment === "string" ? body.comment.trim() : "",
+      media_urls: mediaUrls,
     };
 
     try {
@@ -802,6 +868,57 @@ async function startServer() {
       res.status(500).json({
         ok: false,
         error: err instanceof Error ? err.message : "Failed to submit review.",
+      });
+    }
+  });
+
+  app.patch("/api/reviews/:id", async (req, res) => {
+    const supabase = getServerSupabase();
+    if (!supabase) {
+      res.status(503).json({
+        ok: false,
+        error: "Supabase credentials are not configured.",
+      });
+      return;
+    }
+    const reviewId = (req.params.id || "").trim();
+    const body = req.body as Record<string, unknown> | undefined;
+    if (!reviewId || !body) {
+      res.status(400).json({ ok: false, error: "Missing review ID or payload." });
+      return;
+    }
+
+    const mediaUrls = Array.isArray(body.media_urls)
+      ? body.media_urls.filter(
+          (u: unknown): u is string => typeof u === "string" && u.trim().length > 0
+        )
+      : [];
+
+    const updateRow = {
+      rating: Math.min(5, Math.max(1, Number(body.rating) || 1)),
+      comment: typeof body.comment === "string" ? body.comment.trim() : "",
+      media_urls: mediaUrls,
+      updated_at: new Date().toISOString(),
+    };
+
+    try {
+      const { data, error } = await supabase
+        .from("reviews")
+        .update(updateRow)
+        .eq("id", reviewId)
+        .select("*");
+      if (error) {
+        res.status(400).json({ ok: false, error: error.message });
+        return;
+      }
+      res.json({
+        ok: true,
+        review: Array.isArray(data) && data.length > 0 ? data[0] : null,
+      });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : "Failed to update review.",
       });
     }
   });
@@ -872,6 +989,30 @@ async function startServer() {
     }
   });
 
+  app.post("/api/notifications", async (req, res) => {
+    const supabase = getServerSupabase();
+    if (!supabase || !req.body?.store_id) {
+      res.status(400).json({ ok: false });
+      return;
+    }
+    try {
+      const { data, error } = await supabase
+        .from("store_notifications")
+        .insert([req.body])
+        .select("*");
+      if (error) {
+        res.status(400).json({ ok: false, error: error.message });
+        return;
+      }
+      res.json({
+        ok: true,
+        notification: Array.isArray(data) && data.length > 0 ? data[0] : null,
+      });
+    } catch {
+      res.status(500).json({ ok: false });
+    }
+  });
+
   app.patch("/api/notifications", async (req, res) => {
     const supabase = getServerSupabase();
     const ids = Array.isArray(req.body?.ids)
@@ -889,6 +1030,85 @@ async function startServer() {
       res.json({ ok: !error });
     } catch {
       res.json({ ok: false });
+    }
+  });
+
+  // Live Supabase Store Messages Endpoints
+  app.get("/api/messages", async (req, res) => {
+    setNoCacheHeaders(res);
+    const supabase = getServerSupabase();
+    const storeId =
+      typeof req.query.store_id === "string" ? req.query.store_id.trim() : "";
+    const customerPhone =
+      typeof req.query.customer_phone === "string"
+        ? normalizeServerPhone(req.query.customer_phone)
+        : "";
+
+    if (!supabase || !storeId) {
+      res.json({ messages: [], connected: Boolean(supabase), errorMessage: null });
+      return;
+    }
+
+    try {
+      const { data, error } = await supabase
+        .from("store_messages")
+        .select("*")
+        .eq("store_id", storeId);
+
+      if (error) {
+        res.json({ messages: [], connected: true, errorMessage: error.message });
+        return;
+      }
+
+      const rows = Array.isArray(data) ? (data as Record<string, unknown>[]) : [];
+      const matched = rows.filter((row) => {
+        const rawPhone =
+          typeof row.customer_phone === "string" ? row.customer_phone : "";
+        if (!rawPhone.trim()) return true;
+        if (!customerPhone) return false;
+        const norm = normalizeServerPhone(rawPhone);
+        return (
+          Boolean(norm) &&
+          (norm === customerPhone || norm.slice(-10) === customerPhone.slice(-10))
+        );
+      });
+
+      res.json({
+        messages: sortServerRowsNewestFirst(matched),
+        connected: true,
+        errorMessage: null,
+      });
+    } catch (err) {
+      res.json({
+        messages: [],
+        connected: false,
+        errorMessage:
+          err instanceof Error ? err.message : "Failed to fetch store messages.",
+      });
+    }
+  });
+
+  app.post("/api/messages", async (req, res) => {
+    const supabase = getServerSupabase();
+    if (!supabase || !req.body?.store_id || !req.body?.message) {
+      res.status(400).json({ ok: false });
+      return;
+    }
+    try {
+      const { data, error } = await supabase
+        .from("store_messages")
+        .insert([req.body])
+        .select("*");
+      if (error) {
+        res.status(400).json({ ok: false, error: error.message });
+        return;
+      }
+      res.json({
+        ok: true,
+        message: Array.isArray(data) && data.length > 0 ? data[0] : null,
+      });
+    } catch {
+      res.status(500).json({ ok: false });
     }
   });
 

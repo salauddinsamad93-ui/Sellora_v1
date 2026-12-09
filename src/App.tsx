@@ -26,15 +26,20 @@ import {
   SortOption,
   StoreBanner,
   StoreInfo,
+  StoreMessageRecord,
 } from "./types/store";
 import {
   applyStoreThemeCssVariables,
+  atomicAutoConfirmOrderInSupabase,
   createOrderInSupabase,
   createReviewInSupabase,
+  createStoreMessageInSupabase,
+  createStoreNotificationInSupabase,
   deleteOrdersInSupabase,
   fetchOrdersFromSupabase,
   fetchReviewsFromSupabase,
   fetchStorefrontDataFromSupabase,
+  fetchStoreMessagesFromSupabase,
   fetchStoreNotificationsFromSupabase,
   getProductImageUrl,
   markStoreNotificationsReadInSupabase,
@@ -42,6 +47,7 @@ import {
   resolveCurrentTenantSlugKey,
   SupabaseDiagnostics,
   updateOrderStatusInSupabase,
+  updateReviewInSupabase,
   writeCachedStoreTheme,
 } from "./lib/supabase";
 import { formatTaka } from "./utils/formatters";
@@ -62,6 +68,7 @@ import CheckoutPage from "./components/CheckoutPage";
 import AccountPage, {
   OrderBucketFilter,
   SubmitOrderReviewPayload,
+  UpdateOrderReviewPayload,
 } from "./components/AccountPage";
 import RecentlyViewedPage, {
   ResolvedRecentlyViewedItem,
@@ -299,6 +306,7 @@ export default function App() {
   const [isLoadingOrders, setIsLoadingOrders] = useState(false);
   const [ordersError, setOrdersError] = useState<string | null>(null);
   const [storeReviews, setStoreReviews] = useState<CustomerReviewRecord[]>([]);
+  const [storeMessages, setStoreMessages] = useState<StoreMessageRecord[]>([]);
   const [storeNotifications, setStoreNotifications] = useState<
     CustomerNotificationRecord[]
   >([]);
@@ -514,6 +522,18 @@ export default function App() {
     }
   }, [activeStore.id, currentUser?.mobile]);
 
+  const loadStoreMessages = useCallback(async () => {
+    if (!activeStore.id) {
+      setStoreMessages([]);
+      return;
+    }
+    const res = await fetchStoreMessagesFromSupabase({
+      storeId: activeStore.id,
+      customerPhone: currentUser?.mobile,
+    });
+    setStoreMessages(res.messages);
+  }, [activeStore.id, currentUser?.mobile]);
+
   useEffect(() => {
     void loadStoreReviews();
   }, [loadStoreReviews]);
@@ -523,10 +543,20 @@ export default function App() {
   }, [loadStoreNotifications]);
 
   useEffect(() => {
+    void loadStoreMessages();
+  }, [loadStoreMessages]);
+
+  useEffect(() => {
     if (notificationsOpen) {
       void loadStoreNotifications();
     }
   }, [notificationsOpen, loadStoreNotifications]);
+
+  useEffect(() => {
+    if (view === "messages") {
+      void loadStoreMessages();
+    }
+  }, [view, loadStoreMessages]);
 
   const handleMarkStoreNotificationRead = useCallback(
     (id: string) => {
@@ -947,48 +977,187 @@ export default function App() {
     []
   );
 
-  // Auto-confirm any pending order whose 12-hour window has elapsed (and fire live notifications)
+  const readMsgStorageKey = useMemo(
+    () => `vexiso_read_msgs_${activeStore.id || tenantSlugKey}`,
+    [activeStore.id, tenantSlugKey]
+  );
+  const dismissedMsgStorageKey = useMemo(
+    () => `vexiso_dismissed_msgs_${activeStore.id || tenantSlugKey}`,
+    [activeStore.id, tenantSlugKey]
+  );
+
+  const [readDbMessageIds, setReadDbMessageIds] = useState<string[]>(() =>
+    readStorage<string[]>(
+      `vexiso_read_msgs_${initialCachedTheme?.id || tenantSlugKey}`,
+      []
+    )
+  );
+  const [dismissedDbMessageIds, setDismissedDbMessageIds] = useState<string[]>(
+    () =>
+      readStorage<string[]>(
+        `vexiso_dismissed_msgs_${initialCachedTheme?.id || tenantSlugKey}`,
+        []
+      )
+  );
+
   useEffect(() => {
-    const checkAutoConfirm = () => {
-      const nowMs = Date.now();
-      const newlyConfirmedIds: string[] = [];
-      setOrders((prev) => {
-        let changed = false;
-        const next = prev.map((order) => {
-          if (order.status !== "Pending (12h Window)") return order;
-          const deadlineMs = order.pending_until
-            ? new Date(order.pending_until).getTime()
-            : new Date(order.created_at).getTime() + 12 * 60 * 60 * 1000;
-          if (nowMs >= deadlineMs) {
-            changed = true;
-            newlyConfirmedIds.push(order.order_id);
-            return { ...order, status: "Confirmed" as const };
-          }
-          return order;
-        });
-        return changed ? next : prev;
+    setReadDbMessageIds(readStorage<string[]>(readMsgStorageKey, []));
+  }, [readMsgStorageKey]);
+
+  useEffect(() => {
+    setDismissedDbMessageIds(readStorage<string[]>(dismissedMsgStorageKey, []));
+  }, [dismissedMsgStorageKey]);
+
+  const markDbMessagesRead = useCallback(
+    (ids: string[]) => {
+      if (ids.length === 0) return;
+      setReadDbMessageIds((prev) => {
+        const next = Array.from(new Set([...prev, ...ids])).slice(-200);
+        try {
+          localStorage.setItem(readMsgStorageKey, JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+    },
+    [readMsgStorageKey]
+  );
+
+  const dismissDbMessages = useCallback(
+    (ids: string[]) => {
+      if (ids.length === 0) return;
+      setDismissedDbMessageIds((prev) => {
+        const next = Array.from(new Set([...prev, ...ids])).slice(-200);
+        try {
+          localStorage.setItem(dismissedMsgStorageKey, JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+    },
+    [dismissedMsgStorageKey]
+  );
+
+  const ordersRef = useRef<Order[]>(orders);
+  ordersRef.current = orders;
+  const inFlightAutoConfirmRef = useRef<Set<string>>(new Set());
+
+  // Real 12-hour atomic auto-confirm engine (runs on load + every 15 seconds)
+  useEffect(() => {
+    let cancelled = false;
+
+    const runAutoConfirmPass = async () => {
+      const now = Date.now();
+      const eligibleOrders = ordersRef.current.filter((order) => {
+        if (order.status !== "Pending (12h Window)") return false;
+        const createdMs = new Date(order.created_at).getTime();
+        if (Number.isNaN(createdMs)) return false;
+        return now >= createdMs + 12 * 60 * 60 * 1000;
       });
 
-      newlyConfirmedIds.forEach((orderId) => {
-        dispatchNotification("orderUpdates", {
-          category: "order",
-          title: `Order #${orderId} Auto-Confirmed`,
-          body: "Your 12-hour review window ended and your order is now Confirmed for packing and dispatch.",
-          orderId,
-        });
-        dispatchNotification("smsAlerts", {
-          category: "order",
-          title: `SMS Rider Dispatch Queued · #${orderId}`,
-          body: "Courier pickup SMS alert has been queued for your registered BD mobile number.",
-          orderId,
-        });
-      });
+      if (eligibleOrders.length === 0) return;
+
+      let anyConfirmed = false;
+
+      for (const order of eligibleOrders) {
+        if (cancelled) break;
+        const lockKey = order.db_id || order.order_id;
+        if (!lockKey || inFlightAutoConfirmRef.current.has(lockKey)) continue;
+        inFlightAutoConfirmRef.current.add(lockKey);
+
+        try {
+          const res = await atomicAutoConfirmOrderInSupabase(order);
+          if (res.confirmed) {
+            anyConfirmed = true;
+            const orderCode = order.order_code || order.order_id;
+            const resolvedStoreId = (
+              order.store_id ||
+              activeStore.id ||
+              ""
+            ).trim();
+            const customerPhone =
+              order.sender_phone ||
+              order.customer_mobile ||
+              currentUser?.mobile ||
+              "";
+            const customerName =
+              order.customer_name || currentUser?.fullName || "Customer";
+
+            setOrders((prev) =>
+              prev.map((o) =>
+                o.order_id === order.order_id
+                  ? { ...o, status: "Confirmed" as const }
+                  : o
+              )
+            );
+
+            if (resolvedStoreId) {
+              await Promise.all([
+                createStoreNotificationInSupabase({
+                  store_id: resolvedStoreId,
+                  customer_phone: customerPhone,
+                  title: "অর্ডার কনফার্ম হয়েছে!",
+                  message: `আপনার অর্ডার #${orderCode} ১২ ঘণ্টা পূর্ণ হওয়ায় স্বয়ংক্রিয়ভাবে কনফার্ম হয়েছে।`,
+                  type: "order",
+                  order_id: orderCode,
+                }),
+                createStoreMessageInSupabase({
+                  store_id: resolvedStoreId,
+                  customer_name: customerName,
+                  customer_phone: customerPhone,
+                  sender_role: "seller",
+                  message: `আপনার অর্ডার #${orderCode} ১২ ঘণ্টা পেন্ডিং সময় শেষে স্বয়ংক্রিয়ভাবে কনফার্ম করা হয়েছে। শীঘ্রই ডেলিভারির জন্য পাঠানো হবে।`,
+                }),
+              ]);
+            }
+
+            dispatchNotification("orderUpdates", {
+              category: "order",
+              title:
+                language === "bn"
+                  ? `অর্ডার #${orderCode} কনফার্ম হয়েছে!`
+                  : `Order #${orderCode} Auto-Confirmed`,
+              body:
+                language === "bn"
+                  ? `আপনার অর্ডার #${orderCode} ১২ ঘণ্টা পূর্ণ হওয়ায় স্বয়ংক্রিয়ভাবে কনফার্ম হয়েছে।`
+                  : "Your 12-hour review window ended and your order is now Confirmed for packing and dispatch.",
+              orderId: orderCode,
+            });
+          }
+        } finally {
+          inFlightAutoConfirmRef.current.delete(lockKey);
+        }
+      }
+
+      if (anyConfirmed && !cancelled) {
+        void loadLiveOrders();
+        void loadStoreNotifications();
+        void loadStoreMessages();
+      }
     };
 
-    checkAutoConfirm();
-    const timer = window.setInterval(checkAutoConfirm, 30000);
-    return () => window.clearInterval(timer);
-  }, [dispatchNotification]);
+    void runAutoConfirmPass();
+    const timer = window.setInterval(() => {
+      void runAutoConfirmPass();
+    }, 15000);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [
+    orders.length,
+    activeStore.id,
+    currentUser?.mobile,
+    currentUser?.fullName,
+    language,
+    dispatchNotification,
+    loadLiveOrders,
+    loadStoreNotifications,
+    loadStoreMessages,
+  ]);
 
   const recordCategoryInterest = useCallback(
     (category: CategoryId, weight = 1) => {
@@ -1277,15 +1446,21 @@ export default function App() {
 
   const handleDeleteNotifications = useCallback(
     (ids: string[]) => {
-      const idSet = new Set(ids);
-      setNotifications((prev) => prev.filter((n) => !idSet.has(n.id)));
+      const dbIds = ids.filter((id) => id.startsWith("dbmsg-"));
+      const localIds = new Set(ids.filter((id) => !id.startsWith("dbmsg-")));
+      if (dbIds.length > 0) {
+        dismissDbMessages(dbIds);
+      }
+      if (localIds.size > 0) {
+        setNotifications((prev) => prev.filter((n) => !localIds.has(n.id)));
+      }
       showToast(
         language === "bn"
           ? `${ids.length}টি নোটিফিকেশন মুছে ফেলা হয়েছে`
           : `Deleted ${ids.length} notification${ids.length === 1 ? "" : "s"}`
       );
     },
-    [showToast, language]
+    [dismissDbMessages, showToast, language]
   );
 
   const requireAuthOrProceedCheckout = () => {
@@ -1521,75 +1696,6 @@ export default function App() {
     );
   };
 
-  const handleAutoConfirmOrder = (orderId: string) => {
-    setOrders((prev) =>
-      prev.map((o) =>
-        o.order_id === orderId && o.status === "Pending (12h Window)"
-          ? {
-              ...o,
-              status: "Confirmed",
-            }
-          : o
-      )
-    );
-    void updateOrderStatusInSupabase(orderId, { status: "Confirmed" });
-    dispatchNotification("orderUpdates", {
-      category: "order",
-      title:
-        language === "bn"
-          ? `অর্ডার #${orderId} অটো-কনফার্ম হয়েছে`
-          : `Order #${orderId} Auto-Confirmed`,
-      body:
-        language === "bn"
-          ? "১২ ঘণ্টার উইন্ডো শেষ হওয়ায় অর্ডারটি প্যাকিং ও ডিসপ্যাচের জন্য কনফার্ম হয়েছে।"
-          : "Your 12-hour review window ended and your order is now Confirmed for packing and dispatch.",
-      orderId,
-    });
-    window.setTimeout(() => {
-      dispatchNotification("smsAlerts", {
-        category: "order",
-        title:
-          language === "bn"
-            ? `এসএমএস রাইডার অ্যালার্ট · #${orderId}`
-            : `SMS Rider Delivery Update · #${orderId}`,
-        body:
-          language === "bn"
-            ? "আপনার মোবাইল নম্বরে কুরিয়ার পিকআপ ও ডেলিভারি এসএমএস নোটিফিকেশন সক্রিয় হয়েছে।"
-            : "Courier dispatch SMS alert has been queued for your registered BD mobile number.",
-        orderId,
-      });
-    }, 650);
-    showToast(
-      language === "bn"
-        ? `অর্ডার ${orderId} কনফার্ম হয়েছে`
-        : `Order ${orderId} is now Confirmed`
-    );
-  };
-
-  const handleMarkOrderDelivered = useCallback(
-    (orderId: string) => {
-      setOrders((prev) =>
-        prev.map((o) =>
-          o.order_id === orderId ? { ...o, status: "Delivered" } : o
-        )
-      );
-      void updateOrderStatusInSupabase(orderId, { status: "Delivered" }).then(
-        (res) => {
-          if (!res.ok && res.errorMessage) {
-            showToast(res.errorMessage);
-            void loadLiveOrders();
-          }
-        }
-      );
-      showToast(
-        language === "bn"
-          ? `অর্ডার #${orderId} ডেলিভারড হিসেবে চিহ্নিত হয়েছে`
-          : `Order #${orderId} marked as Delivered`
-      );
-    },
-    [showToast, language, loadLiveOrders]
-  );
-
   const handleDeleteEligibleOrders = useCallback(
     (orderIds: string[]) => {
       const idSet = new Set(orderIds);
@@ -1726,6 +1832,7 @@ export default function App() {
         customer_phone: currentUser?.mobile || "",
         rating: payload.rating,
         comment: payload.comment,
+        media_urls: payload.mediaUrls,
       });
 
       if (!res.ok) {
@@ -1742,6 +1849,34 @@ export default function App() {
       return { ok: true };
     },
     [activeStore.id, currentUser, loadStoreReviews, showToast, t.reviewSubmitted]
+  );
+
+  const handleUpdateOrderReview = useCallback(
+    async (
+      payload: UpdateOrderReviewPayload
+    ): Promise<{ ok: boolean; errorMessage?: string }> => {
+      const res = await updateReviewInSupabase(payload.reviewId, {
+        rating: payload.rating,
+        comment: payload.comment,
+        media_urls: payload.mediaUrls,
+      });
+
+      if (!res.ok) {
+        return { ok: false, errorMessage: res.errorMessage };
+      }
+
+      if (res.review) {
+        setStoreReviews((prev) =>
+          prev.map((rev) => (rev.id === payload.reviewId ? res.review! : rev))
+        );
+      } else {
+        await loadStoreReviews();
+      }
+
+      showToast(t.reviewUpdated);
+      return { ok: true };
+    },
+    [loadStoreReviews, showToast, t.reviewUpdated]
   );
 
   const handleToggleWishlist = useCallback(
@@ -1949,8 +2084,58 @@ export default function App() {
       ? "sm:grid-cols-2"
       : "grid-cols-1";
 
+  const mergedMessages = useMemo<StoreNotification[]>(() => {
+    const readSet = new Set(readDbMessageIds);
+    const dismissedSet = new Set(dismissedDbMessageIds);
+
+    const dbMapped: StoreNotification[] = storeMessages
+      .filter((msg) => msg.sender_role !== "customer")
+      .map((msg) => {
+        const dbId = `dbmsg-${msg.id}`;
+        const createdDate = new Date(msg.created_at);
+        const timeLabel = Number.isNaN(createdDate.getTime())
+          ? "Recent"
+          : createdDate.toLocaleDateString(
+              language === "bn" ? "bn-BD" : "en-GB",
+              {
+                day: "2-digit",
+                month: "short",
+              }
+            );
+        return {
+          id: dbId,
+          category: "order" as const,
+          prefKey: "orderUpdates" as const,
+          title:
+            msg.sender_role === "seller"
+              ? activeStore.name || (language === "bn" ? "সেলার মেসেজ" : "Seller Message")
+              : language === "bn"
+              ? "অর্ডার আপডেট"
+              : "Order Update",
+          body: msg.message,
+          timeLabel,
+          createdAt: msg.created_at,
+          read: readSet.has(dbId),
+        };
+      })
+      .filter((item) => !dismissedSet.has(item.id));
+
+    return [...dbMapped, ...notifications].sort((a, b) => {
+      const ta = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+      const tb = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+      return tb - ta;
+    });
+  }, [
+    storeMessages,
+    notifications,
+    readDbMessageIds,
+    dismissedDbMessageIds,
+    activeStore.name,
+    language,
+  ]);
+
   const cartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
-  const unreadMessagesCount = notifications.filter((n) => !n.read).length;
+  const unreadMessagesCount = mergedMessages.filter((n) => !n.read).length;
   const unreadBellCount = storeNotifications.filter((n) => !n.read).length;
 
   const activeBottomTab: BottomNavTab = cartOpen
@@ -2140,18 +2325,28 @@ export default function App() {
 
         {view === "messages" && (
           <MessagesPage
-            notifications={notifications}
+            notifications={mergedMessages}
             language={language}
-            onMarkRead={(id) =>
+            onMarkRead={(id) => {
+              if (id.startsWith("dbmsg-")) {
+                markDbMessagesRead([id]);
+                return;
+              }
               setNotifications((prev) =>
                 prev.map((n) => (n.id === id ? { ...n, read: true } : n))
-              )
-            }
-            onMarkAllRead={() =>
+              );
+            }}
+            onMarkAllRead={() => {
+              const dbIds = mergedMessages
+                .filter((n) => n.id.startsWith("dbmsg-") && !n.read)
+                .map((n) => n.id);
+              if (dbIds.length > 0) {
+                markDbMessagesRead(dbIds);
+              }
               setNotifications((prev) =>
                 prev.map((n) => ({ ...n, read: true }))
-              )
-            }
+              );
+            }}
             onDeleteNotifications={handleDeleteNotifications}
             onOpenOrders={() => {
               pushNavState(
@@ -2169,6 +2364,7 @@ export default function App() {
 
         {view === "account" && (
           <AccountPage
+            storeId={activeStore.id}
             storeName={activeStore.name}
             currentUser={currentUser}
             avatarUrl={activeAvatarUrl}
@@ -2188,10 +2384,9 @@ export default function App() {
             }
             onReorderOrder={handleReorderOrder}
             onSubmitReview={handleSubmitOrderReview}
+            onUpdateReview={handleUpdateOrderReview}
             onUpdateAvatar={handleUpdateAvatar}
             onCancelOrder={handleCancelOrder}
-            onAutoConfirmOrder={handleAutoConfirmOrder}
-            onMarkOrderDelivered={handleMarkOrderDelivered}
             onDeleteEligibleOrders={handleDeleteEligibleOrders}
             onOpenSettings={() => {
               pushNavState({ view: "settings" }, { scrollTop: true });

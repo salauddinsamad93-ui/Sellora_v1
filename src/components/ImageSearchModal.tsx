@@ -230,7 +230,7 @@ export default function ImageSearchModal({
                       {t.outOfStock}
                     </span>
                   ) : discountPct > 0 ? (
-                    <span className="absolute top-1.5 left-1.5 bg-rose-600 text-white text-[10px] font-bold px-1.5 py-0.5 rounded tabular-nums">
+                    <span className="absolute top-1.5 left-1.5 bg-[#E11D48] text-white text-[10px] font-bold px-1.5 py-0.5 rounded tabular-nums">
                       -{discountPct}%
                     </span>
                   ) : null}
@@ -246,11 +246,11 @@ export default function ImageSearchModal({
                     {product.name}
                   </p>
                   <div>
-                    <p className="text-sm font-extrabold text-brand tabular-nums">
+                    <p className="text-sm font-extrabold text-[#F85606] tabular-nums">
                       {formatTaka(product.selling_price)}
                     </p>
                     <div className="flex items-center gap-1 text-[10px] text-zinc-500 mt-0.5">
-                      <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
+                      <Star className="w-3 h-3 fill-[#F59E0B] text-[#F59E0B]" />
                       <span className="tabular-nums">
                         {product.rating.toFixed(1)}
                       </span>

@@ -17,6 +17,7 @@ export interface ReviewVideo {
   duration: string;
   caption: string;
   fb_video_url?: string;
+  video_url?: string;
 }
 
 export interface ProductReview {
@@ -74,8 +75,20 @@ export interface CustomerReviewRecord {
   customer_phone: string;
   rating: number;
   comment: string;
+  media_urls?: string[];
   seller_reply?: string;
   seller_reply_date?: string;
+  created_at: string;
+  updated_at?: string;
+}
+
+export interface StoreMessageRecord {
+  id: string;
+  store_id: string;
+  customer_name: string;
+  customer_phone: string;
+  sender_role: "seller" | "customer" | "system";
+  message: string;
   created_at: string;
 }
 

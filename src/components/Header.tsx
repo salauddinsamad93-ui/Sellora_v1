@@ -136,7 +136,7 @@ export default function Header({
         >
           <Bell className="w-5 h-5" />
           {unreadNotificationsCount > 0 && (
-            <span className="absolute top-1 right-1 min-w-[17px] h-[17px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center tabular-nums leading-none ring-2 ring-white">
+            <span className="absolute top-1 right-1 min-w-[17px] h-[17px] px-1 rounded-full bg-[#EF4444] text-white text-[10px] font-bold flex items-center justify-center tabular-nums leading-none ring-2 ring-white">
               {unreadNotificationsCount > 99 ? "99+" : unreadNotificationsCount}
             </span>
           )}

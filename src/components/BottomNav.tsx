@@ -108,7 +108,7 @@ export default function BottomNav({
                   <span
                     className={`absolute -top-1.5 -right-2.5 min-w-[17px] h-[17px] px-1 rounded-full text-[10px] font-bold flex items-center justify-center tabular-nums ring-2 ring-white ${
                       tab.badgeTone === "red"
-                        ? "bg-rose-600 text-white"
+                        ? "bg-[#EF4444] text-white"
                         : "bg-brand text-brand-fg"
                     }`}
                   >

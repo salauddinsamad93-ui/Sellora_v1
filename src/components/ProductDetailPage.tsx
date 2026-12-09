@@ -25,7 +25,7 @@ import {
   ProductVariant,
 } from "../types/store";
 import { formatTaka } from "../utils/formatters";
-import { getProductImageUrl } from "../lib/supabase";
+import { getProductImageUrl, isVideoMediaUrl } from "../lib/supabase";
 import {
   AppLanguage,
   getCategoryLabel,
@@ -127,22 +127,41 @@ export default function ProductDetailPage({
   const mergedProductReviews = useMemo<ProductReview[]>(() => {
     const supabaseMatching: ProductReview[] = storeReviews
       .filter((r) => r.product_id === product.id)
-      .map((r) => ({
-        id: r.id,
-        author: r.customer_name || "Customer",
-        location: "",
-        rating: r.rating,
-        date: new Date(r.created_at).toLocaleDateString("en-GB", {
-          day: "2-digit",
-          month: "short",
-          year: "numeric",
-        }),
-        verified: true,
-        comment: r.comment,
-        photos: [],
-        seller_reply: r.seller_reply,
-        seller_reply_date: r.seller_reply_date,
-      }));
+      .map((r) => {
+        const mediaUrls = Array.isArray(r.media_urls) ? r.media_urls : [];
+        const photos: string[] = [];
+        const videos: NonNullable<ProductReview["videos"]> = [];
+        mediaUrls.forEach((url, idx) => {
+          if (isVideoMediaUrl(url)) {
+            videos.push({
+              id: `dbvid-${r.id}-${idx}`,
+              thumbnail: url,
+              duration: "Video",
+              caption: r.comment,
+              video_url: url,
+            });
+          } else {
+            photos.push(url);
+          }
+        });
+        return {
+          id: r.id,
+          author: r.customer_name || "Customer",
+          location: "",
+          rating: r.rating,
+          date: new Date(r.created_at).toLocaleDateString("en-GB", {
+            day: "2-digit",
+            month: "short",
+            year: "numeric",
+          }),
+          verified: true,
+          comment: r.comment,
+          photos,
+          videos: videos.length > 0 ? videos : undefined,
+          seller_reply: r.seller_reply,
+          seller_reply_date: r.seller_reply_date,
+        };
+      });
 
     const seenIds = new Set(supabaseMatching.map((r) => r.id));
     const remaining = product.reviews.filter((r) => !seenIds.has(r.id));
@@ -185,6 +204,7 @@ export default function ProductDetailPage({
           id: `vid-${review.id}-${vid.id}`,
           type: "video",
           src: vid.thumbnail,
+          videoUrl: vid.video_url,
           duration: vid.duration,
           caption: vid.caption,
           fbVideoUrl: vid.fb_video_url,
@@ -417,7 +437,7 @@ export default function ProductDetailPage({
                   onClick={() => openAllReviews("all")}
                   className="inline-flex items-center gap-1 text-zinc-800 hover:text-brand font-semibold tabular-nums transition-colors"
                 >
-                  <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                  <Star className="w-3.5 h-3.5 fill-[#F59E0B] text-[#F59E0B]" />
                   <span>{effectiveRating.toFixed(1)}</span>
                   <span className="font-normal text-zinc-500">
                     ({effectiveReviewCount} Ratings)
@@ -431,7 +451,7 @@ export default function ProductDetailPage({
             {/* Dynamic Price Block */}
             <div className="py-3 border-y border-zinc-100 space-y-1">
               <div className="flex items-baseline gap-2.5 flex-wrap">
-                <span className="text-2xl sm:text-3xl font-extrabold text-brand tabular-nums">
+                <span className="text-2xl sm:text-3xl font-extrabold text-[#F85606] tabular-nums">
                   {formatTaka(currentPrice)}
                 </span>
                 {product.compare_at_price > currentPrice && (
@@ -439,7 +459,7 @@ export default function ProductDetailPage({
                     <span className="text-sm text-zinc-400 line-through tabular-nums">
                       {formatTaka(product.compare_at_price)}
                     </span>
-                    <span className="text-xs font-bold text-brand tabular-nums">
+                    <span className="text-[11px] font-bold bg-[#E11D48] text-white px-2 py-0.5 rounded-full tabular-nums">
                       -{discountPct}%
                     </span>
                   </>
@@ -673,7 +693,7 @@ export default function ProductDetailPage({
             <span className="font-bold text-zinc-950 tabular-nums">
               {effectiveRating.toFixed(1)}
             </span>
-            <Star className="w-3.5 h-3.5 sm:w-4 sm:h-4 fill-amber-400 text-amber-400" />
+            <Star className="w-3.5 h-3.5 sm:w-4 sm:h-4 fill-[#F59E0B] text-[#F59E0B]" />
             <span className="text-zinc-500 tabular-nums">
               ({effectiveReviewCount})
             </span>
@@ -695,7 +715,7 @@ export default function ProductDetailPage({
           <button
             type="button"
             onClick={() => openAllReviews("all")}
-            className="inline-flex items-center gap-0.5 text-xs font-semibold text-brand hover:underline whitespace-nowrap"
+            className="inline-flex items-center gap-0.5 text-xs font-semibold text-[#2563EB] hover:underline whitespace-nowrap"
           >
             <span>{t.viewAll}</span>
             <ChevronRight className="w-3.5 h-3.5" />
@@ -745,7 +765,7 @@ export default function ProductDetailPage({
                           key={i}
                           className={`w-3.5 h-3.5 ${
                             i < review.rating
-                              ? "fill-amber-400 text-amber-400"
+                              ? "fill-[#F59E0B] text-[#F59E0B]"
                               : "text-zinc-200"
                           }`}
                         />
@@ -769,12 +789,22 @@ export default function ProductDetailPage({
                             openSpecificPreviewMedia(`vid-${review.id}-${vid.id}`)
                           }
                           aria-label={`Play review video by ${review.author}`}
-                          className="relative w-15 h-15 sm:w-16 sm:h-16 rounded-md overflow-hidden border border-zinc-200 hover:border-brand transition-colors shrink-0"
+                          className="relative w-15 h-15 sm:w-16 sm:h-16 rounded-md overflow-hidden border border-zinc-200 hover:border-brand transition-colors shrink-0 bg-black"
                         >
-                          <ProductVisual
-                            src={vid.thumbnail}
-                            alt={`Review video by ${review.author}`}
-                          />
+                          {vid.video_url ? (
+                            <video
+                              src={vid.video_url}
+                              muted
+                              playsInline
+                              preload="metadata"
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <ProductVisual
+                              src={vid.thumbnail}
+                              alt={`Review video by ${review.author}`}
+                            />
+                          )}
                           <div className="absolute inset-0 bg-black/40 flex flex-col items-center justify-center">
                             <span className="w-6 h-6 rounded-full bg-brand text-brand-fg flex items-center justify-center shadow">
                               <Play className="w-3 h-3 fill-white ml-0.5" />
@@ -835,7 +865,7 @@ export default function ProductDetailPage({
           <button
             type="button"
             onClick={() => openAllReviews("all")}
-            className="w-full py-3 px-4 border-t border-zinc-100 bg-[#fafafa] hover:bg-brand/10 text-xs sm:text-sm font-semibold text-brand flex items-center justify-center gap-1 transition-colors"
+            className="w-full py-3 px-4 border-t border-zinc-100 bg-[#fafafa] hover:bg-blue-50/70 text-xs sm:text-sm font-semibold text-[#2563EB] flex items-center justify-center gap-1 transition-colors"
           >
             <span>{t.viewAllReviews(mergedProductReviews.length)}</span>
             <ChevronRight className="w-4 h-4" />

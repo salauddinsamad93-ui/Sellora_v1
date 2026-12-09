@@ -13,6 +13,7 @@ export interface LightboxMediaItem {
   id: string;
   type: "photo" | "video";
   src: string;
+  videoUrl?: string;
   duration?: string;
   caption?: string;
   fbVideoUrl?: string;
@@ -116,21 +117,34 @@ export default function ReviewMediaLightbox({
       {/* Center Media Stage */}
       <div className="relative flex-1 min-h-0 w-full flex items-center justify-center px-2 sm:px-14 overflow-hidden">
         {activeItem.type === "video" ? (
-          <div className="w-full max-w-2xl aspect-[4/3] max-h-full rounded-lg overflow-hidden bg-zinc-950">
-            <ProductVideoPlayer
-              key={activeItem.id}
-              title={`Review by ${activeItem.author}`}
-              poster={activeItem.src}
-              fbVideoUrl={activeItem.fbVideoUrl}
-              durationLabel={activeItem.duration || "0:12"}
-              highlights={
-                activeItem.caption
-                  ? [activeItem.caption]
-                  : [activeItem.comment]
-              }
-              autoPlay={true}
-            />
-          </div>
+          activeItem.videoUrl ? (
+            <div className="w-full max-w-2xl max-h-[68vh] rounded-lg overflow-hidden bg-black flex items-center justify-center">
+              <video
+                key={activeItem.id}
+                src={activeItem.videoUrl}
+                controls
+                autoPlay
+                playsInline
+                className="w-full max-h-[68vh] rounded-lg bg-black"
+              />
+            </div>
+          ) : (
+            <div className="w-full max-w-2xl aspect-[4/3] max-h-full rounded-lg overflow-hidden bg-zinc-950">
+              <ProductVideoPlayer
+                key={activeItem.id}
+                title={`Review by ${activeItem.author}`}
+                poster={activeItem.src}
+                fbVideoUrl={activeItem.fbVideoUrl}
+                durationLabel={activeItem.duration || "0:12"}
+                highlights={
+                  activeItem.caption
+                    ? [activeItem.caption]
+                    : [activeItem.comment]
+                }
+                autoPlay={true}
+              />
+            </div>
+          )
         ) : (
           <div className="w-full h-full max-w-4xl flex items-center justify-center">
             <ProductVisual
@@ -187,7 +201,7 @@ export default function ReviewMediaLightbox({
                   key={i}
                   className={`w-3.5 h-3.5 ${
                     i < activeItem.rating
-                      ? "fill-amber-400 text-amber-400"
+                      ? "fill-[#F59E0B] text-[#F59E0B]"
                       : "text-zinc-600"
                   }`}
                 />

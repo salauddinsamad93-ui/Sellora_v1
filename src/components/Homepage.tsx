@@ -92,10 +92,10 @@ function FlashSaleCard({
           {product.name}
         </p>
         <div className="flex items-center gap-1.5 flex-wrap">
-          <span className="text-sm sm:text-[15px] font-extrabold text-brand tabular-nums leading-none">
+          <span className="text-sm sm:text-[15px] font-extrabold text-[#F85606] tabular-nums leading-none">
             {formatTaka(product.selling_price)}
           </span>
-          <span className="bg-rose-600 text-white text-[10px] font-extrabold px-1.5 py-0.5 rounded tabular-nums leading-none">
+          <span className="bg-[#E11D48] text-white text-[10px] font-extrabold px-1.5 py-0.5 rounded tabular-nums leading-none">
             -{discountPct}%
           </span>
         </div>
@@ -154,7 +154,7 @@ function TopRankingCard({
 
       <div className="p-2 sm:p-2.5 flex-1 flex flex-col justify-between gap-1">
         <div>
-          <p className="text-[10px] font-semibold text-brand truncate">
+          <p className="text-[10px] font-semibold text-[#F59E0B] truncate">
             {categoryLabel}
           </p>
           <p className="text-xs font-semibold text-zinc-900 group-hover:text-brand line-clamp-2 leading-snug mt-0.5 transition-colors">
@@ -162,7 +162,7 @@ function TopRankingCard({
           </p>
         </div>
         <div className="flex items-baseline justify-between gap-1 pt-1">
-          <span className="text-sm font-extrabold text-zinc-950 tabular-nums">
+          <span className="text-sm font-extrabold text-[#F85606] tabular-nums">
             {formatTaka(product.selling_price)}
           </span>
           <span className="text-[10px] text-zinc-500 tabular-nums whitespace-nowrap">
@@ -534,8 +534,8 @@ export default function Homepage({
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="w-6 h-6 rounded-md bg-brand/10 text-brand flex items-center justify-center shrink-0">
-                      <Zap className="w-3.5 h-3.5 fill-brand" />
+                    <span className="w-6 h-6 rounded-md bg-amber-50 text-[#F59E0B] flex items-center justify-center shrink-0">
+                      <Zap className="w-3.5 h-3.5 fill-[#F59E0B] text-[#F59E0B]" />
                     </span>
                     <h2
                       id="flash-sale-heading"
@@ -548,7 +548,7 @@ export default function Homepage({
                   <button
                     type="button"
                     onClick={onOpenFlashSaleMore}
-                    className="inline-flex items-center gap-0.5 text-xs sm:text-sm font-semibold text-brand hover:underline whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-0.5 text-xs sm:text-sm font-semibold text-[#2563EB] hover:underline whitespace-nowrap shrink-0"
                   >
                     <span>{t.shopMore}</span>
                     <ChevronRight className="w-4 h-4" />
@@ -587,8 +587,8 @@ export default function Homepage({
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="w-6 h-6 rounded-md bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
-                      <Trophy className="w-3.5 h-3.5" />
+                    <span className="w-6 h-6 rounded-md bg-amber-50 text-[#F59E0B] flex items-center justify-center shrink-0">
+                      <Trophy className="w-3.5 h-3.5 text-[#F59E0B]" />
                     </span>
                     <h2
                       id="top-ranking-heading"
@@ -601,7 +601,7 @@ export default function Homepage({
                   <button
                     type="button"
                     onClick={onOpenTopRankingAll}
-                    className="inline-flex items-center gap-0.5 text-xs sm:text-sm font-semibold text-brand hover:underline whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-0.5 text-xs sm:text-sm font-semibold text-[#2563EB] hover:underline whitespace-nowrap shrink-0"
                   >
                     <span>{t.viewAll}</span>
                     <ChevronRight className="w-4 h-4" />
@@ -613,12 +613,12 @@ export default function Homepage({
                     const rank = idx + 1;
                     const medalClass =
                       rank === 1
-                        ? "bg-gradient-to-br from-amber-400 to-amber-600 text-white shadow"
+                        ? "bg-[#F59E0B] text-white shadow"
                         : rank === 2
-                        ? "bg-gradient-to-br from-brand to-brand-hover text-brand-fg shadow"
+                        ? "bg-amber-500 text-white shadow"
                         : rank === 3
-                        ? "bg-gradient-to-br from-brand to-rose-600 text-white shadow"
-                        : "bg-zinc-900/85 text-amber-300";
+                        ? "bg-amber-600 text-white shadow"
+                        : "bg-zinc-900/85 text-[#F59E0B]";
 
                     return (
                       <TopRankingCard

@@ -38,11 +38,19 @@ export interface TranslationDictionary {
   // Reorder & Reviews
   reorder: string;
   writeAReview: string;
+  editReview: string;
+  updateReview: string;
+  updatingReview: string;
   yourReview: string;
   submitReview: string;
   submittingReview: string;
   reviewPlaceholder: string;
   reviewSubmitted: string;
+  reviewUpdated: string;
+  addPhotosVideo: string;
+  uploadingMedia: string;
+  selectStarRatingPrompt: string;
+  editedLabel: string;
   sellerReplyLabel: string;
   tapForDetails: string;
 
@@ -145,31 +153,29 @@ export interface TranslationDictionary {
   allOrders: string;
   noOrdersInSection: string;
   startShopping: string;
-  cancelOrder: string;
-  simulate12h: string;
-  autoConfirmsIn: (time: string) => string;
-  cancelWindowNote: string;
-  keepOrder: string;
-  yesCancel: string;
-  changePhoto: string;
-  select: string;
-  cancel: string;
-  confirm: string;
-  selectAll: string;
-  deselectAll: string;
-  selectedCount: (n: number) => string;
-  today: string;
-  yesterday: string;
-  allDates: string;
-  filterByDate: string;
-  noRecentlyViewed: string;
-  noItemsOnDate: string;
-  deleteViewedConfirmTitle: string;
-  deleteViewedConfirmBody: string;
-  deleteOrdersConfirmTitle: string;
-  deleteOrdersConfirmBody: string;
-  simulateDelivered: string;
-  autoCleanupNote: string;
+    cancelOrder: string;
+    autoConfirmsIn: (time: string) => string;
+    cancelWindowNote: string;
+    keepOrder: string;
+    yesCancel: string;
+    changePhoto: string;
+    select: string;
+    cancel: string;
+    confirm: string;
+    selectAll: string;
+    deselectAll: string;
+    selectedCount: (n: number) => string;
+    today: string;
+    yesterday: string;
+    allDates: string;
+    filterByDate: string;
+    noRecentlyViewed: string;
+    noItemsOnDate: string;
+    deleteViewedConfirmTitle: string;
+    deleteViewedConfirmBody: string;
+    deleteOrdersConfirmTitle: string;
+    deleteOrdersConfirmBody: string;
+    autoCleanupNote: string;
 
   // Messages
   messagesTitle: string;
@@ -244,11 +250,19 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
 
     reorder: "Reorder",
     writeAReview: "Write a Review",
+    editReview: "Edit Review",
+    updateReview: "Update Review",
+    updatingReview: "Updating...",
     yourReview: "Your Review",
     submitReview: "Submit Review",
     submittingReview: "Submitting...",
     reviewPlaceholder: "Share your experience with this product...",
     reviewSubmitted: "Review submitted! Thank you.",
+    reviewUpdated: "Review updated! Thank you.",
+    addPhotosVideo: "Add Photos / Video",
+    uploadingMedia: "Uploading media...",
+    selectStarRatingPrompt: "Select a star rating (1–5)",
+    editedLabel: "Edited",
     sellerReplyLabel: "Seller Reply",
     tapForDetails: "Details",
 
@@ -348,7 +362,6 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
     noOrdersInSection: "No orders in this section",
     startShopping: "Start Shopping",
     cancelOrder: "Cancel Order",
-    simulate12h: "Simulate 12h Passed",
     autoConfirmsIn: (time) => `Auto-confirms in ${time}`,
     cancelWindowNote:
       "You can cancel this order within 12 hours before it auto-confirms.",
@@ -373,7 +386,6 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
     deleteOrdersConfirmTitle: "Delete Selected Orders?",
     deleteOrdersConfirmBody:
       "By clicking Confirm, you are permanently deleting the selected orders from your history.",
-    simulateDelivered: "Mark as Delivered (Demo)",
     autoCleanupNote: "Items older than 30 days are automatically removed",
 
     messagesTitle: "Messages & Notifications",
@@ -445,11 +457,19 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
 
     reorder: "পুনরায় অর্ডার",
     writeAReview: "রিভিউ দিন",
+    editReview: "রিভিউ এডিট করুন",
+    updateReview: "রিভিউ আপডেট করুন",
+    updatingReview: "আপডেট হচ্ছে...",
     yourReview: "আপনার রিভিউ",
     submitReview: "রিভিউ জমা দিন",
     submittingReview: "জমা হচ্ছে...",
     reviewPlaceholder: "পণ্যটি কেমন লেগেছে তা লিখুন...",
     reviewSubmitted: "রিভিউ সফলভাবে জমা হয়েছে! ধন্যবাদ।",
+    reviewUpdated: "রিভিউ সফলভাবে আপডেট হয়েছে! ধন্যবাদ।",
+    addPhotosVideo: "ছবি বা ভিডিও যুক্ত করুন",
+    uploadingMedia: "মিডিয়া আপলোড হচ্ছে...",
+    selectStarRatingPrompt: "অনুগ্রহ করে স্টার রেটিং দিন (১–৫)",
+    editedLabel: "সম্পাদিত",
     sellerReplyLabel: "বিক্রেতার উত্তর",
     tapForDetails: "বিস্তারিত",
 
@@ -549,7 +569,6 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
     noOrdersInSection: "এই বিভাগে কোনো অর্ডার নেই",
     startShopping: "শপিং শুরু করুন",
     cancelOrder: "অর্ডার বাতিল করুন",
-    simulate12h: "১২ ঘণ্টা পেরোনো সিমুলেট করুন",
     autoConfirmsIn: (time) => `স্বয়ংক্রিয় কনফার্ম হবে ${time} পরে`,
     cancelWindowNote:
       "অটো-কনফার্ম হওয়ার আগে ১২ ঘণ্টার মধ্যে আপনি এই অর্ডারটি বাতিল করতে পারবেন।",
@@ -574,7 +593,6 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
     deleteOrdersConfirmTitle: "নির্বাচিত অর্ডার ডিলিট করবেন?",
     deleteOrdersConfirmBody:
       "কনফার্ম বাটনে ক্লিক করার মাধ্যমে আপনি নির্বাচিত অর্ডারগুলো স্থায়ীভাবে ডিলিট করছেন।",
-    simulateDelivered: "ডেলিভারড হিসেবে চিহ্নিত করুন (ডেমো)",
     autoCleanupNote: "৩০ দিনের বেশি পুরনো আইটেম স্বয়ংক্রিয়ভাবে মুছে যায়",
 
     messagesTitle: "মেসেজ ও নোটিফিকেশন",

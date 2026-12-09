@@ -13,7 +13,9 @@ import {
   ProductVariant,
   StoreBanner,
   StoreInfo,
+  StoreMessageRecord,
 } from "../types/store";
+import { processImageFile } from "../utils/imageUpload";
 
 const DEFAULT_SUBDOMAIN = "deshbajar.vexiso.com";
 const VEXISO_ROOT_SUFFIX = ".vexiso.com";
@@ -1828,6 +1830,85 @@ export async function updateOrderStatusInSupabase(
   }
 }
 
+export async function atomicAutoConfirmOrderInSupabase(
+  order: Order
+): Promise<{
+  confirmed: boolean;
+  order?: Order;
+  errorMessage?: string;
+}> {
+  const dbId = (order.db_id || "").trim();
+  const orderCode = (order.order_code || order.order_id || "").trim();
+  if (!dbId && !orderCode) {
+    return { confirmed: false, errorMessage: "Missing order identifier." };
+  }
+
+  const pendingStatuses = [
+    "pending",
+    "Pending",
+    "pending_12h",
+    "Pending (12h)",
+  ];
+
+  if (supabase) {
+    try {
+      let query = supabase
+        .from("orders")
+        .update({ status: "Confirmed" })
+        .in("status", pendingStatuses);
+
+      query = dbId ? query.eq("id", dbId) : query.eq("order_code", orderCode);
+
+      const { data, error } = await query.select("*");
+      if (error) {
+        return {
+          confirmed: false,
+          errorMessage: formatSupabaseErrorMessage(error),
+        };
+      }
+      if (Array.isArray(data) && data.length > 0) {
+        return {
+          confirmed: true,
+          order: normalizeSupabaseOrder(data[0] as Record<string, unknown>),
+        };
+      }
+      return { confirmed: false };
+    } catch (err) {
+      return {
+        confirmed: false,
+        errorMessage:
+          err instanceof Error ? err.message : "Failed to auto-confirm order.",
+      };
+    }
+  }
+
+  try {
+    const response = await fetch("/api/orders/auto-confirm", {
+      method: "POST",
+      cache: "no-store",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ dbId, orderCode }),
+    });
+    const payload = (await response.json()) as {
+      ok?: boolean;
+      confirmed?: boolean;
+      order?: Record<string, unknown> | null;
+      error?: string;
+    };
+    return {
+      confirmed: Boolean(payload.ok && payload.confirmed),
+      order: payload.order ? normalizeSupabaseOrder(payload.order) : undefined,
+      errorMessage: payload.error,
+    };
+  } catch (err) {
+    return {
+      confirmed: false,
+      errorMessage:
+        err instanceof Error ? err.message : "Failed to auto-confirm order.",
+    };
+  }
+}
+
 export async function deleteOrdersInSupabase(
   orderCodes: string[]
 ): Promise<{ ok: boolean; errorMessage?: string }> {
@@ -1870,9 +1951,28 @@ export async function deleteOrdersInSupabase(
   }
 }
 
+function parseMediaUrls(raw: unknown): string[] {
+  const parsed = parseJsonIfString<unknown>(raw, raw);
+  if (Array.isArray(parsed)) {
+    return parsed
+      .filter((item): item is string => typeof item === "string")
+      .map((item) => item.trim())
+      .filter(Boolean);
+  }
+  return [];
+}
+
+export function isVideoMediaUrl(url: string): boolean {
+  const clean = url.trim().toLowerCase();
+  if (!clean) return false;
+  if (clean.startsWith("data:video/")) return true;
+  return /\.(mp4|webm|mov|m4v|ogv|ogg)(\?|#|$)/i.test(clean);
+}
+
 export function normalizeSupabaseReviewRecord(
   row: Record<string, unknown>
 ): CustomerReviewRecord {
+  const mediaUrls = parseMediaUrls(row.media_urls ?? row.media ?? row.photos);
   return {
     id:
       pickString(row.id) ||
@@ -1884,13 +1984,86 @@ export function normalizeSupabaseReviewRecord(
     order_id: pickString(row.order_id),
     customer_name: pickString(row.customer_name, row.author) || "Customer",
     customer_phone: pickString(row.customer_phone, row.phone),
-    rating: Math.min(5, Math.max(1, Number(row.rating) || 5)),
+    rating: Math.min(5, Math.max(1, Number(row.rating) || 1)),
     comment: pickString(row.comment, row.body, row.review_text),
+    media_urls: mediaUrls,
     seller_reply:
       pickString(row.seller_reply, row.reply, row.merchant_reply) || undefined,
     seller_reply_date:
       pickString(row.seller_reply_date, row.replied_at) || undefined,
     created_at: pickString(row.created_at) || new Date().toISOString(),
+    updated_at: pickString(row.updated_at) || undefined,
+  };
+}
+
+export async function uploadReviewMediaToSupabase(
+  file: File,
+  storeId: string
+): Promise<{ ok: boolean; url?: string; errorMessage?: string }> {
+  const isVideo = file.type.startsWith("video/");
+  const isImage = file.type.startsWith("image/");
+  if (!isVideo && !isImage) {
+    return {
+      ok: false,
+      errorMessage: "Only image and video files are supported.",
+    };
+  }
+
+  if (isVideo && file.size > 25 * 1024 * 1024) {
+    return {
+      ok: false,
+      errorMessage: "Video file must be under 25MB.",
+    };
+  }
+
+  if (supabase) {
+    try {
+      const ext =
+        file.name.split(".").pop()?.toLowerCase().replace(/[^a-z0-9]/g, "") ||
+        (isVideo ? "mp4" : "jpg");
+      const safeStore = (storeId || "store").replace(/[^a-zA-Z0-9_-]/g, "");
+      const path = `${safeStore}/${Date.now()}-${Math.random()
+        .toString(36)
+        .slice(2, 8)}.${ext}`;
+
+      const { error: uploadError } = await supabase.storage
+        .from("review-media")
+        .upload(path, file, {
+          cacheControl: "3600",
+          upsert: false,
+          contentType: file.type || undefined,
+        });
+
+      if (!uploadError) {
+        const { data } = supabase.storage
+          .from("review-media")
+          .getPublicUrl(path);
+        if (data?.publicUrl) {
+          return { ok: true, url: data.publicUrl };
+        }
+      }
+    } catch {
+      // fall through to image data-URL fallback or video error
+    }
+  }
+
+  if (isImage) {
+    try {
+      const processed = await processImageFile(file, 960, 0.8);
+      return { ok: true, url: processed.dataUrl };
+    } catch (err) {
+      return {
+        ok: false,
+        errorMessage:
+          err instanceof Error ? err.message : "Failed to process image.",
+      };
+    }
+  }
+
+  return {
+    ok: false,
+    errorMessage:
+      "Video upload requires the Supabase 'review-media' storage bucket.",
   };
 }
 
@@ -1959,6 +2132,7 @@ export interface CreateReviewInput {
   customer_phone: string;
   rating: number;
   comment: string;
+  media_urls?: string[];
 }
 
 export async function createReviewInSupabase(
@@ -1976,8 +2150,11 @@ export async function createReviewInSupabase(
     order_id: input.order_id.trim(),
     customer_name: input.customer_name.trim() || "Customer",
     customer_phone: normalizePhoneForMatch(input.customer_phone),
-    rating: Math.min(5, Math.max(1, Math.round(Number(input.rating) || 5))),
+    rating: Math.min(5, Math.max(1, Math.round(Number(input.rating) || 1))),
     comment: input.comment.trim(),
+    media_urls: Array.isArray(input.media_urls)
+      ? input.media_urls.filter((u) => typeof u === "string" && u.trim())
+      : [],
   };
 
   if (!insertPayload.store_id || !insertPayload.product_id) {
@@ -2045,6 +2222,91 @@ export async function createReviewInSupabase(
       ok: false,
       errorMessage:
         err instanceof Error ? err.message : "Failed to submit review.",
+    };
+  }
+}
+
+export interface UpdateReviewInput {
+  rating: number;
+  comment: string;
+  media_urls: string[];
+}
+
+export async function updateReviewInSupabase(
+  reviewId: string,
+  input: UpdateReviewInput
+): Promise<{
+  ok: boolean;
+  review?: CustomerReviewRecord;
+  errorMessage?: string;
+}> {
+  const cleanId = reviewId.trim();
+  if (!cleanId) {
+    return { ok: false, errorMessage: "Missing review ID." };
+  }
+
+  const updatePayload = {
+    rating: Math.min(5, Math.max(1, Math.round(Number(input.rating) || 1))),
+    comment: input.comment.trim(),
+    media_urls: Array.isArray(input.media_urls)
+      ? input.media_urls.filter((u) => typeof u === "string" && u.trim())
+      : [],
+    updated_at: new Date().toISOString(),
+  };
+
+  if (supabase) {
+    try {
+      const { data, error } = await supabase
+        .from("reviews")
+        .update(updatePayload)
+        .eq("id", cleanId)
+        .select("*");
+      if (error) {
+        return { ok: false, errorMessage: formatSupabaseErrorMessage(error) };
+      }
+      const updated =
+        Array.isArray(data) && data.length > 0
+          ? normalizeSupabaseReviewRecord(data[0] as Record<string, unknown>)
+          : undefined;
+      return { ok: true, review: updated };
+    } catch (err) {
+      return {
+        ok: false,
+        errorMessage:
+          err instanceof Error ? err.message : "Failed to update review.",
+      };
+    }
+  }
+
+  try {
+    const res = await fetch(`/api/reviews/${encodeURIComponent(cleanId)}`, {
+      method: "PATCH",
+      cache: "no-store",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(updatePayload),
+    });
+    const payload = (await res.json()) as {
+      ok?: boolean;
+      review?: Record<string, unknown> | null;
+      error?: string;
+    };
+    if (!res.ok || !payload.ok) {
+      return {
+        ok: false,
+        errorMessage: payload.error || "Failed to update review.",
+      };
+    }
+    return {
+      ok: true,
+      review: payload.review
+        ? normalizeSupabaseReviewRecord(payload.review)
+        : undefined,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      errorMessage:
+        err instanceof Error ? err.message : "Failed to update review.",
     };
   }
 }
@@ -2242,5 +2504,197 @@ export async function markStoreNotificationsReadInSupabase(
     });
   } catch {
     // local read state already persisted
+  }
+}
+
+export async function createStoreNotificationInSupabase(input: {
+  store_id: string;
+  customer_phone: string;
+  title: string;
+  message: string;
+  type: "order" | "review" | "promo" | "announcement";
+  order_id?: string;
+}): Promise<{ ok: boolean; errorMessage?: string }> {
+  const payload = {
+    store_id: input.store_id.trim(),
+    customer_phone: normalizePhoneForMatch(input.customer_phone),
+    title: input.title,
+    message: input.message,
+    type: input.type,
+    order_id: input.order_id,
+  };
+  if (!payload.store_id) {
+    return { ok: false, errorMessage: "Missing store_id." };
+  }
+
+  if (supabase) {
+    try {
+      const { error } = await supabase
+        .from("store_notifications")
+        .insert([payload]);
+      if (error) {
+        return { ok: false, errorMessage: formatSupabaseErrorMessage(error) };
+      }
+      return { ok: true };
+    } catch (err) {
+      return {
+        ok: false,
+        errorMessage:
+          err instanceof Error ? err.message : "Failed to insert notification.",
+      };
+    }
+  }
+
+  try {
+    const res = await fetch("/api/notifications", {
+      method: "POST",
+      cache: "no-store",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    return { ok: res.ok };
+  } catch {
+    return { ok: false };
+  }
+}
+
+function normalizeStoreMessageRow(
+  row: Record<string, unknown>
+): StoreMessageRecord {
+  const roleRaw = pickString(row.sender_role).toLowerCase();
+  const sender_role: StoreMessageRecord["sender_role"] =
+    roleRaw === "customer"
+      ? "customer"
+      : roleRaw === "system"
+      ? "system"
+      : "seller";
+  return {
+    id:
+      pickString(row.id) ||
+      `msg-${pickString(row.created_at)}-${Math.random()
+        .toString(36)
+        .slice(2, 7)}`,
+    store_id: pickString(row.store_id),
+    customer_name: pickString(row.customer_name) || "Customer",
+    customer_phone: pickString(row.customer_phone),
+    sender_role,
+    message: pickString(row.message, row.body),
+    created_at: pickString(row.created_at) || new Date().toISOString(),
+  };
+}
+
+export async function fetchStoreMessagesFromSupabase(params: {
+  storeId: string;
+  customerPhone?: string;
+}): Promise<{ messages: StoreMessageRecord[]; errorMessage: string | null }> {
+  const storeId = params.storeId.trim();
+  if (!storeId) return { messages: [], errorMessage: null };
+
+  if (supabase) {
+    try {
+      const { data, error } = await supabase
+        .from("store_messages")
+        .select("*")
+        .eq("store_id", storeId);
+
+      if (error) {
+        return {
+          messages: [],
+          errorMessage: formatSupabaseErrorMessage(error),
+        };
+      }
+
+      const rows = Array.isArray(data) ? (data as Record<string, unknown>[]) : [];
+      const matched = rows.filter((row) =>
+        notificationMatchesCustomer(row, params.customerPhone)
+      );
+      return {
+        messages: sortRowsNewestFirst(matched).map(normalizeStoreMessageRow),
+        errorMessage: null,
+      };
+    } catch (err) {
+      return {
+        messages: [],
+        errorMessage:
+          err instanceof Error
+            ? err.message
+            : "Failed to fetch store messages.",
+      };
+    }
+  }
+
+  try {
+    const query = new URLSearchParams({
+      store_id: storeId,
+      _t: String(Date.now()),
+    });
+    if (params.customerPhone?.trim()) {
+      query.set("customer_phone", params.customerPhone.trim());
+    }
+    const res = await fetch(`/api/messages?${query.toString()}`, {
+      cache: "no-store",
+    });
+    const payload = (await res.json()) as {
+      messages?: Record<string, unknown>[];
+      errorMessage?: string | null;
+    };
+    const rows = Array.isArray(payload.messages) ? payload.messages : [];
+    return {
+      messages: sortRowsNewestFirst(rows).map(normalizeStoreMessageRow),
+      errorMessage: payload.errorMessage || null,
+    };
+  } catch (err) {
+    return {
+      messages: [],
+      errorMessage:
+        err instanceof Error ? err.message : "Failed to fetch store messages.",
+    };
+  }
+}
+
+export async function createStoreMessageInSupabase(input: {
+  store_id: string;
+  customer_name: string;
+  customer_phone: string;
+  sender_role: "seller" | "customer" | "system";
+  message: string;
+}): Promise<{ ok: boolean; errorMessage?: string }> {
+  const payload = {
+    store_id: input.store_id.trim(),
+    customer_name: input.customer_name.trim() || "Customer",
+    customer_phone: normalizePhoneForMatch(input.customer_phone),
+    sender_role: input.sender_role,
+    message: input.message.trim(),
+  };
+  if (!payload.store_id || !payload.message) {
+    return { ok: false, errorMessage: "Missing store_id or message." };
+  }
+
+  if (supabase) {
+    try {
+      const { error } = await supabase.from("store_messages").insert([payload]);
+      if (error) {
+        return { ok: false, errorMessage: formatSupabaseErrorMessage(error) };
+      }
+      return { ok: true };
+    } catch (err) {
+      return {
+        ok: false,
+        errorMessage:
+          err instanceof Error ? err.message : "Failed to insert message.",
+      };
+    }
+  }
+
+  try {
+    const res = await fetch("/api/messages", {
+      method: "POST",
+      cache: "no-store",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    return { ok: res.ok };
+  } catch {
+    return { ok: false };
   }
 }

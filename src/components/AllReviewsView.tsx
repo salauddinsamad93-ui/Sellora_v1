@@ -106,6 +106,7 @@ export default function AllReviewsView({
           id: `vid-${review.id}-${vid.id}`,
           type: "video",
           src: vid.thumbnail,
+          videoUrl: vid.video_url,
           duration: vid.duration,
           caption: vid.caption,
           fbVideoUrl: vid.fb_video_url,
@@ -192,7 +193,7 @@ export default function AllReviewsView({
                       key={i}
                       className={`w-4 h-4 ${
                         i < Math.round(product.rating)
-                          ? "fill-amber-400 text-amber-400"
+                          ? "fill-[#F59E0B] text-[#F59E0B]"
                           : "text-zinc-200"
                       }`}
                     />
@@ -226,11 +227,11 @@ export default function AllReviewsView({
                   >
                     <span className="w-8 font-semibold text-zinc-700 text-left shrink-0 tabular-nums inline-flex items-center gap-0.5">
                       {star}
-                      <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
+                      <Star className="w-3 h-3 fill-[#F59E0B] text-[#F59E0B]" />
                     </span>
                     <div className="flex-1 h-2 bg-zinc-100 rounded-full overflow-hidden">
                       <div
-                        className="h-full bg-amber-400 rounded-full transition-all"
+                        className="h-full bg-[#F59E0B] rounded-full transition-all"
                         style={{ width: `${pct}%` }}
                       />
                     </div>
@@ -319,7 +320,7 @@ export default function AllReviewsView({
                     className={`w-3 h-3 ${
                       selectedStar === star
                         ? "fill-white text-white"
-                        : "fill-amber-400 text-amber-400"
+                        : "fill-[#F59E0B] text-[#F59E0B]"
                     }`}
                   />
                   <span className="opacity-80">({starCounts[star] || 0})</span>
@@ -397,7 +398,7 @@ export default function AllReviewsView({
                           key={i}
                           className={`w-3.5 h-3.5 ${
                             i < review.rating
-                              ? "fill-amber-400 text-amber-400"
+                              ? "fill-[#F59E0B] text-[#F59E0B]"
                               : "text-zinc-200"
                           }`}
                         />
@@ -421,13 +422,23 @@ export default function AllReviewsView({
                             handleOpenMedia(`vid-${review.id}-${vid.id}`)
                           }
                           aria-label={`Play review video by ${review.author}`}
-                          className="relative w-20 h-20 sm:w-24 sm:h-24 rounded-lg overflow-hidden border border-zinc-200 hover:border-brand transition-colors shrink-0 group"
+                          className="relative w-20 h-20 sm:w-24 sm:h-24 rounded-lg overflow-hidden border border-zinc-200 hover:border-brand transition-colors shrink-0 group bg-black"
                         >
-                          <ProductVisual
-                            src={vid.thumbnail}
-                            alt={`Review video by ${review.author}`}
-                            className="group-hover:scale-105 transition-transform duration-150"
-                          />
+                          {vid.video_url ? (
+                            <video
+                              src={vid.video_url}
+                              muted
+                              playsInline
+                              preload="metadata"
+                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-150"
+                            />
+                          ) : (
+                            <ProductVisual
+                              src={vid.thumbnail}
+                              alt={`Review video by ${review.author}`}
+                              className="group-hover:scale-105 transition-transform duration-150"
+                            />
+                          )}
                           <div className="absolute inset-0 bg-black/40 flex flex-col items-center justify-center">
                             <span className="w-8 h-8 rounded-full bg-brand text-brand-fg flex items-center justify-center shadow-md">
                               <Play className="w-3.5 h-3.5 fill-white ml-0.5" />
