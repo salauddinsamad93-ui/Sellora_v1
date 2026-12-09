@@ -28,5 +28,5 @@ export const DEFAULT_STORE_SETTINGS: StoreInfo = {
     outsideDhaka: 120,
   },
   advancePaymentDiscount: 30,
-  primaryColor: "#00E5FF",
+  primaryColor: "",
 };

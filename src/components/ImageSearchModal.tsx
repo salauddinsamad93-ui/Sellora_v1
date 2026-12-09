@@ -21,6 +21,7 @@ import {
   rankCatalogByVisualPercentage,
   RankedVisualProduct,
 } from "../utils/visualSearchEngine";
+import { getProductImageUrl } from "../lib/supabase";
 import { AppLanguage, getTranslations } from "../utils/i18n";
 import ProductVisual from "./ProductVisual";
 
@@ -214,14 +215,13 @@ export default function ImageSearchModal({
               <button
                 type="button"
                 onClick={() => {
-                  onClose();
                   onOpenProduct(product);
                 }}
                 className="text-left flex-1 flex flex-col group cursor-pointer"
               >
                 <div className="relative aspect-[4/3] w-full bg-zinc-100 overflow-hidden">
                   <ProductVisual
-                    src={product.images[0]}
+                    src={getProductImageUrl(product)}
                     alt={product.name}
                     className="group-hover:scale-105 transition-transform duration-150"
                   />
@@ -495,7 +495,6 @@ export default function ImageSearchModal({
                       <button
                         type="button"
                         onClick={() => {
-                          onClose();
                           onBrowseAll();
                         }}
                         className="px-4 py-2 rounded-lg bg-brand hover:bg-brand-hover text-brand-fg text-xs font-semibold transition-colors"

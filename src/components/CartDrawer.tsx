@@ -128,7 +128,6 @@ export default function CartDrawer({
             <div className="flex-1 overflow-y-auto divide-y divide-zinc-100 px-5">
               {items.map((item) => {
                 const handleOpenCartProduct = () => {
-                  onClose();
                   onOpenProductById(item.product_id);
                 };
 

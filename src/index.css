@@ -1,9 +1,9 @@
 @import "tailwindcss";
 
 :root {
-  --store-primary: #00E5FF;
+  --store-primary: #18181b;
   --store-primary-hover: color-mix(in srgb, var(--store-primary) 86%, black);
-  --store-primary-fg: #0f172a;
+  --store-primary-fg: #ffffff;
 }
 
 @theme {

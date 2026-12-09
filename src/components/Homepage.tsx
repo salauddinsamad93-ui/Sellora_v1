@@ -18,6 +18,7 @@ import {
   getCategoryLabel,
   getTranslations,
 } from "../utils/i18n";
+import { getProductImageUrl } from "../lib/supabase";
 import { useLongPress } from "../hooks/useLongPress";
 import ProductCard from "./ProductCard";
 import ProductVisual from "./ProductVisual";
@@ -77,7 +78,7 @@ function FlashSaleCard({
     >
       <div className="relative aspect-square w-full bg-zinc-100 overflow-hidden">
         <ProductVisual
-          src={product.images[0]}
+          src={getProductImageUrl(product)}
           alt={product.name}
           className="group-hover:scale-105 transition-transform duration-200"
         />
@@ -140,7 +141,7 @@ function TopRankingCard({
     >
       <div className="relative aspect-[4/3] w-full bg-zinc-100 overflow-hidden">
         <ProductVisual
-          src={product.images[0]}
+          src={getProductImageUrl(product)}
           alt={product.name}
           className="group-hover:scale-105 transition-transform duration-200"
         />
@@ -350,6 +351,8 @@ export default function Homepage({
                 <img
                   src={currentSlide.image}
                   alt={currentSlide.title || "Store banner"}
+                  referrerPolicy="no-referrer"
+                  loading="lazy"
                   className="w-full h-full object-cover"
                 />
                 {(currentSlide.title || currentSlide.subtitle) && (

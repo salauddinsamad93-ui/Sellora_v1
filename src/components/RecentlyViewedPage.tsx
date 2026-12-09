@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { Product } from "../types/store";
 import { formatTaka } from "../utils/formatters";
+import { getProductImageUrl } from "../lib/supabase";
 import { AppLanguage, getTranslations } from "../utils/i18n";
 import { useLongPress } from "../hooks/useLongPress";
 import ProductVisual from "./ProductVisual";
@@ -127,7 +128,7 @@ function RecentlyViewedGridCard({
       {/* Product Image */}
       <div className="relative aspect-[4/3] w-full bg-zinc-100 overflow-hidden">
         <ProductVisual
-          src={product.images[0]}
+          src={getProductImageUrl(product)}
           alt={product.name}
           className={
             !selectMode

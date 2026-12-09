@@ -3,6 +3,7 @@ import { Star, ShoppingCart, Heart } from "lucide-react";
 import { Product } from "../types/store";
 import { formatTaka } from "../utils/formatters";
 import { AppLanguage, getTranslations } from "../utils/i18n";
+import { getProductImageUrl } from "../lib/supabase";
 import { useLongPress } from "../hooks/useLongPress";
 import ProductVisual from "./ProductVisual";
 
@@ -59,7 +60,7 @@ export default function ProductCard({
         className="relative aspect-[4/3] w-full bg-zinc-100 overflow-hidden text-left block cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
       >
         <ProductVisual
-          src={product.images[0]}
+          src={getProductImageUrl(product)}
           alt={product.name}
           className="group-hover:scale-[1.03] transition-transform duration-200"
         />

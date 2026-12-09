@@ -50,6 +50,8 @@ export interface Product {
   sold_count: number;
   rating: number;
   review_count: number;
+  image_url?: string;
+  image?: string;
   images: string[];
   visualKey?: string;
   fb_video_url?: string;
@@ -59,6 +61,35 @@ export interface Product {
   specs: ProductSpecs;
   variants: ProductVariant[];
   reviews: ProductReview[];
+}
+
+export interface CustomerReviewRecord {
+  id: string;
+  store_id: string;
+  product_id: string;
+  product_name: string;
+  product_image: string;
+  order_id: string;
+  customer_name: string;
+  customer_phone: string;
+  rating: number;
+  comment: string;
+  seller_reply?: string;
+  seller_reply_date?: string;
+  created_at: string;
+}
+
+export interface CustomerNotificationRecord {
+  id: string;
+  store_id: string;
+  title: string;
+  message: string;
+  type: "order" | "review" | "promo" | "announcement";
+  order_id?: string;
+  product_id?: string;
+  customer_phone?: string;
+  read: boolean;
+  created_at: string;
 }
 
 export interface CartItem {

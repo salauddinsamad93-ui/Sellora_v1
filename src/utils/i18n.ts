@@ -26,6 +26,25 @@ export interface TranslationDictionary {
   similarProducts: string;
   matchBadge: (pct: number) => string;
   rankedByVisualMatch: string;
+  searchHistoryTitle: string;
+  noSearchHistory: string;
+  typeToSearch: string;
+
+  // Notifications Bell Drawer
+  notificationsTitle: string;
+  noNotificationsYet: string;
+  unreadLabel: string;
+
+  // Reorder & Reviews
+  reorder: string;
+  writeAReview: string;
+  yourReview: string;
+  submitReview: string;
+  submittingReview: string;
+  reviewPlaceholder: string;
+  reviewSubmitted: string;
+  sellerReplyLabel: string;
+  tapForDetails: string;
 
   // Bottom Nav
   navHome: string;
@@ -215,6 +234,23 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
     similarProducts: "Similar Products",
     matchBadge: (pct) => `${pct}% Match`,
     rankedByVisualMatch: "Ranked by Visual Match (Highest to Lowest)",
+    searchHistoryTitle: "Search History",
+    noSearchHistory: "Your recent searches will appear here",
+    typeToSearch: "Type product name, brand, or category...",
+
+    notificationsTitle: "Notifications",
+    noNotificationsYet: "No notifications yet",
+    unreadLabel: "Unread",
+
+    reorder: "Reorder",
+    writeAReview: "Write a Review",
+    yourReview: "Your Review",
+    submitReview: "Submit Review",
+    submittingReview: "Submitting...",
+    reviewPlaceholder: "Share your experience with this product...",
+    reviewSubmitted: "Review submitted! Thank you.",
+    sellerReplyLabel: "Seller Reply",
+    tapForDetails: "Details",
 
     navHome: "Home",
     navMessages: "Messages",
@@ -399,6 +435,23 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
     similarProducts: "অনুরূপ পণ্যসমূহ",
     matchBadge: (pct) => `${pct}% মিল`,
     rankedByVisualMatch: "ছবির মিল অনুযায়ী সাজানো (সর্বোচ্চ থেকে সর্বনিম্ন)",
+    searchHistoryTitle: "অনুসন্ধানের ইতিহাস",
+    noSearchHistory: "আপনার সাম্প্রতিক অনুসন্ধানগুলো এখানে দেখা যাবে",
+    typeToSearch: "পণ্যের নাম, ব্র্যান্ড বা ক্যাটাগরি লিখুন...",
+
+    notificationsTitle: "নোটিফিকেশন",
+    noNotificationsYet: "এখনো কোনো নোটিফিকেশন নেই",
+    unreadLabel: "অপঠিত",
+
+    reorder: "পুনরায় অর্ডার",
+    writeAReview: "রিভিউ দিন",
+    yourReview: "আপনার রিভিউ",
+    submitReview: "রিভিউ জমা দিন",
+    submittingReview: "জমা হচ্ছে...",
+    reviewPlaceholder: "পণ্যটি কেমন লেগেছে তা লিখুন...",
+    reviewSubmitted: "রিভিউ সফলভাবে জমা হয়েছে! ধন্যবাদ।",
+    sellerReplyLabel: "বিক্রেতার উত্তর",
+    tapForDetails: "বিস্তারিত",
 
     navHome: "হোম",
     navMessages: "মেসেজ",

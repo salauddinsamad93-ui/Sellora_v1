@@ -18,8 +18,14 @@ import {
   Heart,
   Check,
 } from "lucide-react";
-import { Product, ProductVariant } from "../types/store";
+import {
+  CustomerReviewRecord,
+  Product,
+  ProductReview,
+  ProductVariant,
+} from "../types/store";
 import { formatTaka } from "../utils/formatters";
+import { getProductImageUrl } from "../lib/supabase";
 import {
   AppLanguage,
   getCategoryLabel,
@@ -35,6 +41,7 @@ import ReviewMediaLightbox, { LightboxMediaItem } from "./ReviewMediaLightbox";
 interface ProductDetailPageProps {
   product: Product;
   allProducts: Product[];
+  storeReviews?: CustomerReviewRecord[];
   wishlistIds: string[];
   language: AppLanguage;
   onBack: () => void;
@@ -63,6 +70,7 @@ function getReviewerInitials(name: string): string {
 export default function ProductDetailPage({
   product,
   allProducts,
+  storeReviews = [],
   wishlistIds,
   language,
   onBack,
@@ -115,27 +123,63 @@ export default function ProductDetailPage({
     window.scrollTo({ top: 0, behavior: "smooth" });
   }, [product]);
 
+  // Merge product-embedded reviews with live Supabase `reviews` rows for this product
+  const mergedProductReviews = useMemo<ProductReview[]>(() => {
+    const supabaseMatching: ProductReview[] = storeReviews
+      .filter((r) => r.product_id === product.id)
+      .map((r) => ({
+        id: r.id,
+        author: r.customer_name || "Customer",
+        location: "",
+        rating: r.rating,
+        date: new Date(r.created_at).toLocaleDateString("en-GB", {
+          day: "2-digit",
+          month: "short",
+          year: "numeric",
+        }),
+        verified: true,
+        comment: r.comment,
+        photos: [],
+        seller_reply: r.seller_reply,
+        seller_reply_date: r.seller_reply_date,
+      }));
+
+    const seenIds = new Set(supabaseMatching.map((r) => r.id));
+    const remaining = product.reviews.filter((r) => !seenIds.has(r.id));
+    return [...supabaseMatching, ...remaining];
+  }, [storeReviews, product.id, product.reviews]);
+
+  const effectiveReviewCount = Math.max(
+    product.review_count,
+    mergedProductReviews.length
+  );
+  const effectiveRating = useMemo(() => {
+    if (mergedProductReviews.length === 0) return product.rating;
+    const sum = mergedProductReviews.reduce((acc, r) => acc + r.rating, 0);
+    return Number((sum / mergedProductReviews.length).toFixed(1));
+  }, [mergedProductReviews, product.rating]);
+
   // Count reviews that include photos or videos for the Daraz filter chip
   const reviewsWithMediaCount = useMemo(
     () =>
-      product.reviews.filter(
+      mergedProductReviews.filter(
         (r) =>
           (r.photos && r.photos.length > 0) ||
           Boolean(r.videos && r.videos.length > 0)
       ).length,
-    [product.reviews]
+    [mergedProductReviews]
   );
 
   // Compact preview list on the main product page (2–3 previews max)
   const previewReviews = useMemo(
-    () => product.reviews.slice(0, 3),
-    [product.reviews]
+    () => mergedProductReviews.slice(0, 3),
+    [mergedProductReviews]
   );
 
   // All customer review media items (for direct Step 3 lightbox launch from preview cards)
   const allReviewMedia = useMemo<LightboxMediaItem[]>(() => {
     const items: LightboxMediaItem[] = [];
-    product.reviews.forEach((review) => {
+    mergedProductReviews.forEach((review) => {
       (review.videos || []).forEach((vid) => {
         items.push({
           id: `vid-${review.id}-${vid.id}`,
@@ -169,7 +213,13 @@ export default function ProductDetailPage({
       });
     });
     return items;
-  }, [product.reviews]);
+  }, [mergedProductReviews]);
+
+  const resolvedProductImages = useMemo(() => {
+    const primary = getProductImageUrl(product);
+    if (product.images.length > 0) return product.images;
+    return primary ? [primary] : [];
+  }, [product]);
 
   const currentPrice = selectedVariant?.price ?? product.selling_price;
   const currentStock = selectedVariant?.stock ?? product.stock;
@@ -246,8 +296,8 @@ export default function ProductDetailPage({
               {activeMedia.type === "video" && hasProductVideo ? (
                 <ProductVideoPlayer
                   title={product.name}
-                  poster={product.images[0]}
-                  alternateImages={product.images}
+                  poster={getProductImageUrl(product)}
+                  alternateImages={resolvedProductImages}
                   fbVideoUrl={product.fb_video_url}
                   durationLabel={product.video_duration || "0:16"}
                   highlights={product.video_highlights}
@@ -262,7 +312,10 @@ export default function ProductDetailPage({
                     className="w-full h-full block cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                   >
                     <ProductVisual
-                      src={product.images[activeMedia.idx]}
+                      src={
+                        resolvedProductImages[activeMedia.idx] ||
+                        getProductImageUrl(product)
+                      }
                       alt={product.name}
                       className="w-full h-full object-cover"
                     />
@@ -312,7 +365,7 @@ export default function ProductDetailPage({
                   }`}
                 >
                   <ProductVisual
-                    src={product.images[0]}
+                    src={getProductImageUrl(product)}
                     alt={`${product.name} video thumbnail`}
                   />
                   <div className="absolute inset-0 bg-black/45 flex flex-col items-center justify-center">
@@ -326,7 +379,7 @@ export default function ProductDetailPage({
                 </button>
               )}
 
-              {product.images.map((imgUrl, idx) => {
+              {resolvedProductImages.map((imgUrl, idx) => {
                 const isSelected =
                   activeMedia.type === "image" && activeMedia.idx === idx;
                 return (
@@ -365,9 +418,9 @@ export default function ProductDetailPage({
                   className="inline-flex items-center gap-1 text-zinc-800 hover:text-brand font-semibold tabular-nums transition-colors"
                 >
                   <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
-                  <span>{product.rating.toFixed(1)}</span>
+                  <span>{effectiveRating.toFixed(1)}</span>
                   <span className="font-normal text-zinc-500">
-                    ({product.review_count} Ratings)
+                    ({effectiveReviewCount} Ratings)
                   </span>
                 </button>
                 <span aria-hidden="true">·</span>
@@ -618,11 +671,11 @@ export default function ProductDetailPage({
           </h2>
           <div className="flex items-center gap-1.5 text-xs sm:text-sm shrink-0">
             <span className="font-bold text-zinc-950 tabular-nums">
-              {product.rating.toFixed(1)}
+              {effectiveRating.toFixed(1)}
             </span>
             <Star className="w-3.5 h-3.5 sm:w-4 sm:h-4 fill-amber-400 text-amber-400" />
             <span className="text-zinc-500 tabular-nums">
-              ({product.review_count})
+              ({effectiveReviewCount})
             </span>
             <ChevronRight className="w-4 h-4 text-zinc-400 group-hover:text-brand transition-colors" />
           </div>
@@ -778,13 +831,13 @@ export default function ProductDetailPage({
         </div>
 
         {/* Bottom CTA to open Step 2 Full-Page Vertical All Reviews */}
-        {product.reviews.length > 0 && (
+        {mergedProductReviews.length > 0 && (
           <button
             type="button"
             onClick={() => openAllReviews("all")}
             className="w-full py-3 px-4 border-t border-zinc-100 bg-[#fafafa] hover:bg-brand/10 text-xs sm:text-sm font-semibold text-brand flex items-center justify-center gap-1 transition-colors"
           >
-            <span>{t.viewAllReviews(product.reviews.length)}</span>
+            <span>{t.viewAllReviews(mergedProductReviews.length)}</span>
             <ChevronRight className="w-4 h-4" />
           </button>
         )}
@@ -872,7 +925,7 @@ export default function ProductDetailPage({
 
       {/* Pure Full-Screen Black Mobile Gallery Viewer (Back Button History Supported) */}
       <ProductImageViewer
-        images={product.images}
+        images={resolvedProductImages}
         productName={product.name}
         initialIndex={galleryViewerIndex}
         onClose={() => setGalleryViewerIndex(null)}
@@ -881,7 +934,12 @@ export default function ProductDetailPage({
       {/* STEP 2: Full-Page Vertical "All Reviews" View */}
       {allReviewsState.open && (
         <AllReviewsView
-          product={product}
+          product={{
+            ...product,
+            rating: effectiveRating,
+            review_count: effectiveReviewCount,
+            reviews: mergedProductReviews,
+          }}
           initialFilter={allReviewsState.initialFilter}
           onClose={() =>
             setAllReviewsState((prev) => ({ ...prev, open: false }))

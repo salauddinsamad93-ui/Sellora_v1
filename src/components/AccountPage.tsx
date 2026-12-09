@@ -19,9 +19,23 @@ import {
   Check,
   CheckSquare,
   RefreshCw,
+  ChevronDown,
+  ChevronUp,
+  MapPin,
+  ShoppingBag,
+  MessageSquarePlus,
+  Store,
+  Loader2,
 } from "lucide-react";
-import { CustomerUser, Order, OrderStatus, Product } from "../types/store";
+import {
+  CustomerReviewRecord,
+  CustomerUser,
+  Order,
+  OrderStatus,
+  Product,
+} from "../types/store";
 import { formatTaka, normalizeBDPhone } from "../utils/formatters";
+import { getProductImageUrl } from "../lib/supabase";
 import { processImageFile } from "../utils/imageUpload";
 import { AppLanguage, getTranslations } from "../utils/i18n";
 import { useLongPress } from "../hooks/useLongPress";
@@ -35,6 +49,15 @@ export type OrderBucketFilter =
   | "to_review"
   | "returns_cancellations";
 
+export interface SubmitOrderReviewPayload {
+  orderId: string;
+  productId: string;
+  productName: string;
+  productImage: string;
+  rating: number;
+  comment: string;
+}
+
 interface AccountPageProps {
   storeName: string;
   currentUser: CustomerUser | null;
@@ -45,9 +68,16 @@ interface AccountPageProps {
   ordersError?: string | null;
   onRefreshOrders?: () => void;
   allProducts: Product[];
+  customerReviews?: CustomerReviewRecord[];
   recentlyViewedProducts: Product[];
   wishlistProducts: Product[];
   initialOrderFilter?: OrderBucketFilter | null;
+  expandedOrderId?: string | null;
+  onToggleExpandOrder?: (orderId: string | null) => void;
+  onReorderOrder?: (order: Order) => void;
+  onSubmitReview?: (
+    payload: SubmitOrderReviewPayload
+  ) => Promise<{ ok: boolean; errorMessage?: string }>;
   onUpdateAvatar: (dataUrl: string) => void;
   onCancelOrder: (orderId: string) => void;
   onAutoConfirmOrder: (orderId: string) => void;
@@ -158,7 +188,7 @@ function RecentlyViewedCard({
     >
       <div className="relative aspect-square w-full bg-zinc-100 overflow-hidden">
         <ProductVisual
-          src={product.images[0]}
+          src={getProductImageUrl(product)}
           alt={product.name}
           className="group-hover:scale-105 transition-transform duration-150"
         />
@@ -198,33 +228,46 @@ function OrderHistoryCard({
   language,
   selectMode,
   selected,
+  isExpanded,
   productMap,
   productByNameMap,
+  customerReviews,
+  onToggleExpand,
   onToggleSelect,
   onLongPressDeletable,
   onOpenProduct,
   onRequestCancel,
   onAutoConfirmOrder,
   onMarkOrderDelivered,
+  onReorderOrder,
+  onSubmitReview,
 }: {
   order: Order;
   nowMs: number;
   language: AppLanguage;
   selectMode: boolean;
   selected: boolean;
+  isExpanded: boolean;
   productMap: Map<string, Product>;
   productByNameMap: Map<string, Product>;
+  customerReviews: CustomerReviewRecord[];
+  onToggleExpand: () => void;
   onToggleSelect: () => void;
   onLongPressDeletable: () => void;
   onOpenProduct: (product: Product) => void;
   onRequestCancel: (order: Order) => void;
   onAutoConfirmOrder: (orderId: string) => void;
   onMarkOrderDelivered: (orderId: string) => void;
+  onReorderOrder?: (order: Order) => void;
+  onSubmitReview?: (
+    payload: SubmitOrderReviewPayload
+  ) => Promise<{ ok: boolean; errorMessage?: string }>;
 }) {
   const t = getTranslations(language);
   const isDeletable = isOrderDeletable(order.status);
   const isPending = order.status === "Pending (12h Window)";
   const isConfirmed = order.status === "Confirmed";
+  const isDelivered = order.status === "Delivered";
   const isCancelled = order.status === "Cancelled";
   const isReturned = order.status === "Returned";
   const pendingEndMs = order.pending_until
@@ -232,6 +275,13 @@ function OrderHistoryCard({
     : new Date(order.created_at).getTime() + 12 * 60 * 60 * 1000;
   const remainingMs = Math.max(0, pendingEndMs - nowMs);
   const activeStepIdx = getStepIndex(order.status);
+
+  // Per-item inline review state when order is Delivered
+  const [openReviewKey, setOpenReviewKey] = useState<string | null>(null);
+  const [reviewRating, setReviewRating] = useState<number>(5);
+  const [reviewComment, setReviewComment] = useState<string>("");
+  const [isSubmittingReview, setIsSubmittingReview] = useState(false);
+  const [reviewError, setReviewError] = useState<string | null>(null);
 
   // Only Delivered, Cancelled, or Returned orders respond to 450ms long-press to enter Select Mode
   const { handlers, consumeLongPress } = useLongPress({
@@ -243,327 +293,602 @@ function OrderHistoryCard({
     },
   });
 
+  const primaryItem = order.items[0];
+  const primaryMatchedProduct = primaryItem
+    ? (primaryItem.product_id
+        ? productMap.get(primaryItem.product_id)
+        : undefined) ||
+      productByNameMap.get(primaryItem.name.trim().toLowerCase())
+    : undefined;
+  const primaryThumb =
+    (primaryItem?.image && primaryItem.image.trim()) ||
+    getProductImageUrl(primaryMatchedProduct);
+  const extraItemsCount = Math.max(0, order.items.length - 1);
+
+  const formattedDate = new Date(order.created_at).toLocaleDateString(
+    language === "bn" ? "bn-BD" : "en-GB",
+    {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+    }
+  );
+
+  const statusTone = isPending
+    ? "bg-amber-50 text-amber-800 border-amber-200"
+    : isCancelled
+    ? "bg-rose-50 text-rose-700 border-rose-200"
+    : isReturned
+    ? "bg-zinc-100 text-zinc-700 border-zinc-300"
+    : "bg-emerald-50 text-emerald-700 border-emerald-200";
+
+  const findExistingReview = (
+    productId: string,
+    productName: string
+  ): CustomerReviewRecord | undefined => {
+    const orderKey = (order.order_code || order.order_id).trim();
+    return customerReviews.find((rev) => {
+      const sameOrder =
+        !rev.order_id ||
+        rev.order_id === orderKey ||
+        rev.order_id === order.order_id;
+      const sameProduct =
+        (productId && rev.product_id === productId) ||
+        rev.product_name.trim().toLowerCase() === productName.trim().toLowerCase();
+      return sameOrder && sameProduct;
+    });
+  };
+
+  const handleRowClick = () => {
+    if (isDeletable && consumeLongPress()) return;
+    if (selectMode) {
+      if (isDeletable) onToggleSelect();
+      return;
+    }
+    onToggleExpand();
+  };
+
   return (
     <article
       {...(isDeletable ? handlers : {})}
-      onClick={() => {
-        if (isDeletable && consumeLongPress()) return;
-        if (selectMode && isDeletable) {
-          onToggleSelect();
-        }
-      }}
       aria-pressed={selectMode && isDeletable ? selected : undefined}
       className={`relative bg-white rounded-xl border overflow-hidden transition-all ${
-        selectMode && isDeletable ? "cursor-pointer select-none" : ""
-      } ${
         selected && isDeletable
           ? "border-brand ring-2 ring-brand/80"
-          : "border-zinc-200/80"
+          : isExpanded
+          ? "border-brand/50 shadow-sm"
+          : "border-zinc-200/80 hover:border-zinc-300"
       }`}
     >
-      {/* Subtle Dark/Dim Overlay on Selected Eligible Order Card */}
+      {/* Subtle Dark/Dim Overlay on Selected Eligible Order Row */}
       {selected && isDeletable && (
         <div
           aria-hidden="true"
-          className="absolute inset-0 bg-zinc-950/15 pointer-events-none z-10"
+          className="absolute inset-0 bg-zinc-950/12 pointer-events-none z-10"
         />
       )}
 
-      {/* Circular Checkbox at Top-Right Corner ONLY for Delivered / Cancelled / Returned Orders in Select Mode */}
-      {selectMode && isDeletable && (
-        <span
-          aria-hidden="true"
-          className={`absolute top-3 right-3 z-20 w-6 h-6 rounded-full flex items-center justify-center transition-colors shadow-sm ${
-            selected
-              ? "bg-brand border-2 border-brand text-brand-fg"
-              : "bg-white border-2 border-zinc-300 text-transparent"
-          }`}
-        >
-          <Check className="w-3.5 h-3.5 stroke-[3]" />
-        </span>
-      )}
-
-      {/* Order Top Header */}
-      <div
-        className={`px-4 py-3 bg-[#fafafa] border-b border-zinc-100 flex flex-wrap items-center justify-between gap-2 ${
-          selectMode && isDeletable ? "pr-12" : ""
-        }`}
+      {/* COMPACT SINGLE-LINE ROW HEADER (Default Collapsed State) */}
+      <button
+        type="button"
+        onClick={handleRowClick}
+        aria-expanded={!selectMode ? isExpanded : undefined}
+        className="w-full px-3 sm:px-4 py-2.5 sm:py-3 flex items-center gap-2.5 sm:gap-3 text-left hover:bg-[#fafafa] transition-colors cursor-pointer select-none"
       >
-        <div className="min-w-0">
-          <p className="font-mono text-sm font-bold text-zinc-950">
-            {language === "bn" ? "অর্ডার" : "Order"} #{order.order_id}
-          </p>
-          <p className="text-xs text-zinc-500 mt-0.5 break-words">
-            {new Date(order.created_at).toLocaleDateString("en-GB", {
-              day: "2-digit",
-              month: "short",
-              year: "numeric",
-            })}
-            {(() => {
-              const area = [
-                order.delivery_address?.upazila,
-                order.delivery_address?.district || order.delivery_address?.city,
-              ]
-                .filter(Boolean)
-                .join(", ");
-              const fallbackAddr =
-                order.delivery_address?.exactAddress ||
-                order.delivery_address?.address ||
-                "";
-              const displayLoc = area || fallbackAddr;
-              return displayLoc ? ` · ${displayLoc}` : "";
-            })()}
-          </p>
-        </div>
-
-        <span
-          className={`text-xs font-bold px-2.5 py-1 rounded-md whitespace-nowrap ${
-            isPending
-              ? "bg-amber-50 text-amber-800 border border-amber-200"
-              : isCancelled
-              ? "bg-rose-50 text-rose-700 border border-rose-200"
-              : isReturned
-              ? "bg-zinc-100 text-zinc-700 border border-zinc-300"
-              : "bg-emerald-50 text-emerald-700 border border-emerald-200"
-          }`}
-        >
-          {order.status}
-        </span>
-      </div>
-
-      {/* 12-Hour Pending Window Countdown & Self-Cancel Panel */}
-      {isPending && (
-        <div className="px-4 py-3 bg-amber-50/70 border-b border-amber-200/70 space-y-2.5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-            <div className="space-y-1 min-w-0">
-              <div className="flex items-center gap-1.5 text-amber-900 text-xs sm:text-sm font-bold tabular-nums">
-                <Clock className="w-4 h-4 text-amber-700 shrink-0" />
-                <span>
-                  {t.autoConfirmsIn(formatRemainingCountdown(remainingMs))}
-                </span>
-              </div>
-              <p className="text-xs text-amber-800/90 leading-snug">
-                {t.cancelWindowNote}
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onRequestCancel(order);
-                }}
-                className="h-9 px-3.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
-              >
-                <XCircle className="w-3.5 h-3.5" />
-                <span>{t.cancelOrder}</span>
-              </button>
-            </div>
-          </div>
-
-          <div className="flex items-center justify-end">
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onAutoConfirmOrder(order.order_id);
-              }}
-              className="text-[11px] font-medium text-amber-800/80 hover:text-amber-950 underline underline-offset-2"
-            >
-              {t.simulate12h}
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Visual Order Tracking Stepper */}
-      <div className="px-4 py-3.5 border-b border-zinc-100 space-y-2">
-        {isCancelled ? (
-          <div className="flex items-center gap-2 text-xs font-semibold text-rose-700">
-            <XCircle className="w-4 h-4 shrink-0" />
-            <span>
-              {language === "bn"
-                ? "এই অর্ডারটি ১২ ঘণ্টার পেন্ডিং উইন্ডোর মধ্যে বাতিল করা হয়েছে।"
-                : "This order was cancelled during the 12-hour pending window."}
-            </span>
-          </div>
-        ) : isReturned ? (
-          <div className="flex items-center gap-2 text-xs font-semibold text-zinc-700">
-            <RotateCcw className="w-4 h-4 shrink-0 text-zinc-600" />
-            <span>
-              {language === "bn"
-                ? "এই অর্ডারটি রিটার্ন এবং রিফান্ড সম্পন্ন হয়েছে।"
-                : "This order has been returned and refunded."}
-            </span>
-          </div>
-        ) : (
-          <>
-            <div className="grid grid-cols-5 gap-1">
-              {TRACKING_STEPS.map((step, idx) => {
-                const completed = idx <= activeStepIdx;
-                const isCurrent = idx === activeStepIdx;
-                return (
-                  <div
-                    key={step.status}
-                    className="flex flex-col items-center text-center min-w-0 relative"
-                  >
-                    {idx > 0 && (
-                      <div
-                        className={`absolute top-2.5 right-1/2 w-full h-0.5 -z-0 ${
-                          idx <= activeStepIdx ? "bg-brand" : "bg-zinc-200"
-                        }`}
-                      />
-                    )}
-                    <div
-                      className={`relative z-10 w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold transition-colors ${
-                        completed
-                          ? "bg-brand text-brand-fg"
-                          : "bg-zinc-200 text-zinc-500"
-                      } ${isCurrent ? "ring-2 ring-brand/25" : ""}`}
-                    >
-                      {idx + 1}
-                    </div>
-                    <span
-                      className={`mt-1.5 text-[10px] sm:text-[11px] leading-tight break-words w-full ${
-                        completed
-                          ? "font-semibold text-zinc-900"
-                          : "text-zinc-400"
-                      }`}
-                    >
-                      {language === "bn" ? step.shortLabelBn : step.shortLabel}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-            {isConfirmed && !selectMode && (
-              <div className="flex justify-end pt-0.5">
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onMarkOrderDelivered(order.order_id);
-                  }}
-                  className="text-[11px] font-medium text-emerald-700 hover:text-emerald-900 underline underline-offset-2"
-                >
-                  {t.simulateDelivered}
-                </button>
-              </div>
-            )}
-          </>
+        {/* Multi-Select Circular Checkbox (Visible only in Select Mode for deletable orders) */}
+        {selectMode && isDeletable && (
+          <span
+            aria-hidden="true"
+            className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 transition-colors ${
+              selected
+                ? "bg-brand border-2 border-brand text-brand-fg"
+                : "bg-white border-2 border-zinc-300 text-transparent"
+            }`}
+          >
+            <Check className="w-3 h-3 stroke-[3]" />
+          </span>
         )}
-      </div>
 
-      {/* Rich Ordered Items List with Clickable Product Thumbnails & Titles */}
-      <ul className="divide-y divide-zinc-100 px-4">
-        {order.items.map((item, idx) => {
-          const originalProduct =
-            (item.product_id ? productMap.get(item.product_id) : undefined) ||
-            productByNameMap.get(item.name.trim().toLowerCase());
-          const canNavigate = Boolean(originalProduct) && !selectMode;
-
-          const handleOpenItem = (e: React.MouseEvent) => {
-            if (selectMode) return;
-            if (!originalProduct) return;
-            e.stopPropagation();
-            onOpenProduct(originalProduct);
-          };
-
-          return (
-            <li
-              key={`${order.order_id}-${idx}`}
-              className="py-3 flex items-center gap-3 min-w-0"
-            >
-              <button
-                type="button"
-                disabled={!canNavigate}
-                onClick={handleOpenItem}
-                aria-label={item.name}
-                className={`w-16 h-14 rounded-lg overflow-hidden bg-zinc-100 border border-zinc-200/70 shrink-0 group transition-all ${
-                  canNavigate
-                    ? "cursor-pointer hover:border-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-                    : "cursor-default"
-                }`}
-              >
-                <ProductVisual
-                  src={item.image}
-                  alt={item.name}
-                  className={
-                    canNavigate
-                      ? "group-hover:scale-105 transition-transform duration-150"
-                      : ""
-                  }
-                />
-              </button>
-
-              <div className="flex-1 min-w-0 space-y-0.5">
-                <button
-                  type="button"
-                  disabled={!canNavigate}
-                  onClick={handleOpenItem}
-                  className={`text-left text-sm font-semibold text-zinc-900 line-clamp-2 leading-snug transition-colors ${
-                    canNavigate
-                      ? "cursor-pointer hover:text-brand active:text-brand-hover"
-                      : "cursor-default"
-                  }`}
-                >
-                  {item.name}
-                </button>
-                <p className="text-xs text-zinc-500 truncate">
-                  {item.variant_label ? `${item.variant_label} · ` : ""}
-                  {t.quantity}: {item.quantity} ×{" "}
-                  {formatTaka(item.final_agreed_price)}
-                </p>
-              </div>
-
-              <div className="text-right shrink-0">
-                <p className="text-sm font-bold text-zinc-950 tabular-nums">
-                  {formatTaka(item.final_agreed_price * item.quantity)}
-                </p>
-              </div>
-            </li>
-          );
-        })}
-      </ul>
-
-      {/* Order Financial Summary Footer */}
-      <div className="px-4 py-3 bg-[#fafafa] border-t border-zinc-100 space-y-1.5 text-xs">
-        <div className="flex flex-wrap items-center justify-between gap-2 text-zinc-600">
-          <span>
-            {t.paymentMethod}:{" "}
-            <strong className="text-zinc-800">
-              {order.payment_method === "COD"
-                ? t.cashOnDelivery
-                : order.payment_method === "bKash" ||
-                  order.payment_method === "ADVANCE_BKASH"
-                ? t.advanceBkash
-                : t.advanceNagad}
-            </strong>
-          </span>
-          <span className="tabular-nums">
-            {t.subtotal} {formatTaka(order.subtotal)} · {t.deliveryCharge}{" "}
-            {formatTaka(order.delivery_charge)}
-          </span>
+        {/* Compact Thumbnail */}
+        <div className="w-11 h-11 rounded-lg overflow-hidden bg-zinc-100 border border-zinc-200/70 shrink-0">
+          <ProductVisual
+            src={primaryThumb}
+            alt={primaryItem?.name || order.order_id}
+          />
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-zinc-200/70">
-          {order.advance_discount > 0 ? (
-            <span className="text-emerald-700 font-semibold tabular-nums">
-              {t.advanceDiscount}: -{formatTaka(order.advance_discount)}
+        {/* Single-Line Title + Order Date/Code Metadata */}
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <p className="text-xs sm:text-sm font-semibold text-zinc-950 truncate">
+              {primaryItem?.name || `Order #${order.order_id}`}
+            </p>
+            {extraItemsCount > 0 && (
+              <span className="text-[11px] font-bold text-zinc-500 shrink-0 tabular-nums">
+                +{extraItemsCount}
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-1.5 text-[11px] text-zinc-500 mt-0.5 truncate">
+            <span className="tabular-nums shrink-0">{formattedDate}</span>
+            <span aria-hidden="true">·</span>
+            <span className="font-mono truncate">#{order.order_id}</span>
+          </div>
+        </div>
+
+        {/* Status + Grand Total + Chevron */}
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          <div className="text-right space-y-0.5">
+            <p className="text-xs sm:text-sm font-extrabold text-zinc-950 tabular-nums leading-none">
+              {formatTaka(order.grand_total)}
+            </p>
+            <span
+              className={`inline-block text-[10px] font-bold px-1.5 py-0.5 rounded border whitespace-nowrap leading-none ${statusTone}`}
+            >
+              {isPending
+                ? language === "bn"
+                  ? "পেন্ডিং"
+                  : "Pending"
+                : order.status}
             </span>
-          ) : (
-            <span className="text-zinc-500">
-              {language === "bn"
-                ? "হোম ডেলিভারি"
-                : "Standard doorstep delivery"}
+          </div>
+
+          {!selectMode && (
+            <span className="text-zinc-400">
+              {isExpanded ? (
+                <ChevronUp className="w-4 h-4" />
+              ) : (
+                <ChevronDown className="w-4 h-4" />
+              )}
             </span>
           )}
-          <span className="text-sm sm:text-base font-extrabold text-brand tabular-nums">
-            {t.grandTotal}: {formatTaka(order.grand_total)}
-          </span>
         </div>
-      </div>
+      </button>
+
+      {/* EXPANDED ORDER DETAILS PANEL */}
+      {isExpanded && !selectMode && (
+        <div className="border-t border-zinc-100">
+          {/* 12-Hour Pending Window Countdown & Self-Cancel Panel */}
+          {isPending && (
+            <div className="px-4 py-3 bg-amber-50/70 border-b border-amber-200/70 space-y-2.5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="space-y-1 min-w-0">
+                  <div className="flex items-center gap-1.5 text-amber-900 text-xs sm:text-sm font-bold tabular-nums">
+                    <Clock className="w-4 h-4 text-amber-700 shrink-0" />
+                    <span>
+                      {t.autoConfirmsIn(formatRemainingCountdown(remainingMs))}
+                    </span>
+                  </div>
+                  <p className="text-xs text-amber-800/90 leading-snug">
+                    {t.cancelWindowNote}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => onRequestCancel(order)}
+                    className="h-9 px-3.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                  >
+                    <XCircle className="w-3.5 h-3.5" />
+                    <span>{t.cancelOrder}</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end">
+                <button
+                  type="button"
+                  onClick={() => onAutoConfirmOrder(order.order_id)}
+                  className="text-[11px] font-medium text-amber-800/80 hover:text-amber-950 underline underline-offset-2"
+                >
+                  {t.simulate12h}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* 5-Step Tracking Timeline */}
+          <div className="px-4 py-3.5 border-b border-zinc-100 space-y-2">
+            {isCancelled ? (
+              <div className="flex items-center gap-2 text-xs font-semibold text-rose-700">
+                <XCircle className="w-4 h-4 shrink-0" />
+                <span>
+                  {language === "bn"
+                    ? "এই অর্ডারটি ১২ ঘণ্টার পেন্ডিং উইন্ডোর মধ্যে বাতিল করা হয়েছে।"
+                    : "This order was cancelled during the 12-hour pending window."}
+                </span>
+              </div>
+            ) : isReturned ? (
+              <div className="flex items-center gap-2 text-xs font-semibold text-zinc-700">
+                <RotateCcw className="w-4 h-4 shrink-0 text-zinc-600" />
+                <span>
+                  {language === "bn"
+                    ? "এই অর্ডারটি রিটার্ন এবং রিফান্ড সম্পন্ন হয়েছে।"
+                    : "This order has been returned and refunded."}
+                </span>
+              </div>
+            ) : (
+              <>
+                <div className="grid grid-cols-5 gap-1">
+                  {TRACKING_STEPS.map((step, idx) => {
+                    const completed = idx <= activeStepIdx;
+                    const isCurrent = idx === activeStepIdx;
+                    return (
+                      <div
+                        key={step.status}
+                        className="flex flex-col items-center text-center min-w-0 relative"
+                      >
+                        {idx > 0 && (
+                          <div
+                            className={`absolute top-2.5 right-1/2 w-full h-0.5 -z-0 ${
+                              idx <= activeStepIdx ? "bg-brand" : "bg-zinc-200"
+                            }`}
+                          />
+                        )}
+                        <div
+                          className={`relative z-10 w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold transition-colors ${
+                            completed
+                              ? "bg-brand text-brand-fg"
+                              : "bg-zinc-200 text-zinc-500"
+                          } ${isCurrent ? "ring-2 ring-brand/25" : ""}`}
+                        >
+                          {idx + 1}
+                        </div>
+                        <span
+                          className={`mt-1.5 text-[10px] sm:text-[11px] leading-tight break-words w-full ${
+                            completed
+                              ? "font-semibold text-zinc-900"
+                              : "text-zinc-400"
+                          }`}
+                        >
+                          {language === "bn"
+                            ? step.shortLabelBn
+                            : step.shortLabel}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+                {isConfirmed && (
+                  <div className="flex justify-end pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => onMarkOrderDelivered(order.order_id)}
+                      className="text-[11px] font-medium text-emerald-700 hover:text-emerald-900 underline underline-offset-2"
+                    >
+                      {t.simulateDelivered}
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+
+          {/* Delivery Address Summary */}
+          <div className="px-4 py-2.5 bg-[#fafafa] border-b border-zinc-100 flex items-start gap-2 text-xs text-zinc-600">
+            <MapPin className="w-3.5 h-3.5 text-brand shrink-0 mt-0.5" />
+            <div className="min-w-0">
+              <p className="font-semibold text-zinc-900">
+                {order.delivery_address?.name || order.customer_name}
+                {order.delivery_address?.phone || order.customer_mobile
+                  ? ` · ${
+                      order.delivery_address?.phone || order.customer_mobile
+                    }`
+                  : ""}
+              </p>
+              <p className="break-words">
+                {[
+                  order.delivery_address?.exactAddress ||
+                    order.delivery_address?.address,
+                  order.delivery_address?.upazila,
+                  order.delivery_address?.district ||
+                    order.delivery_address?.city,
+                ]
+                  .filter(Boolean)
+                  .join(", ")}
+              </p>
+            </div>
+          </div>
+
+          {/* Ordered Items List + Delivered Write a Review / Seller Reply */}
+          <ul className="divide-y divide-zinc-100 px-4">
+            {order.items.map((item, idx) => {
+              const originalProduct =
+                (item.product_id ? productMap.get(item.product_id) : undefined) ||
+                productByNameMap.get(item.name.trim().toLowerCase());
+              const canNavigate = Boolean(originalProduct);
+              const itemImage =
+                (item.image && item.image.trim()) ||
+                getProductImageUrl(originalProduct);
+              const resolvedProductId =
+                item.product_id || originalProduct?.id || "";
+              const itemReviewKey = `${order.order_id}-${resolvedProductId || idx}`;
+              const existingReview = isDelivered
+                ? findExistingReview(resolvedProductId, item.name)
+                : undefined;
+              const isWritingThisReview = openReviewKey === itemReviewKey;
+
+              const handleOpenItem = () => {
+                if (!originalProduct) return;
+                onOpenProduct(originalProduct);
+              };
+
+              const handleSubmitItemReview = async (e: React.FormEvent) => {
+                e.preventDefault();
+                if (!onSubmitReview || !resolvedProductId || isSubmittingReview) {
+                  return;
+                }
+                setReviewError(null);
+                setIsSubmittingReview(true);
+                try {
+                  const res = await onSubmitReview({
+                    orderId: order.order_code || order.order_id,
+                    productId: resolvedProductId,
+                    productName: item.name,
+                    productImage: itemImage,
+                    rating: reviewRating,
+                    comment: reviewComment.trim(),
+                  });
+                  if (!res.ok) {
+                    setReviewError(
+                      res.errorMessage || "Failed to submit review."
+                    );
+                    return;
+                  }
+                  setOpenReviewKey(null);
+                  setReviewComment("");
+                  setReviewRating(5);
+                } finally {
+                  setIsSubmittingReview(false);
+                }
+              };
+
+              return (
+                <li key={itemReviewKey} className="py-3 space-y-2.5 min-w-0">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <button
+                      type="button"
+                      disabled={!canNavigate}
+                      onClick={handleOpenItem}
+                      aria-label={item.name}
+                      className={`w-15 h-13 rounded-lg overflow-hidden bg-zinc-100 border border-zinc-200/70 shrink-0 group transition-all ${
+                        canNavigate
+                          ? "cursor-pointer hover:border-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                          : "cursor-default"
+                      }`}
+                    >
+                      <ProductVisual
+                        src={itemImage}
+                        alt={item.name}
+                        className={
+                          canNavigate
+                            ? "group-hover:scale-105 transition-transform duration-150"
+                            : ""
+                        }
+                      />
+                    </button>
+
+                    <div className="flex-1 min-w-0 space-y-0.5">
+                      <button
+                        type="button"
+                        disabled={!canNavigate}
+                        onClick={handleOpenItem}
+                        className={`text-left text-sm font-semibold text-zinc-900 line-clamp-2 leading-snug transition-colors ${
+                          canNavigate
+                            ? "cursor-pointer hover:text-brand active:text-brand-hover"
+                            : "cursor-default"
+                        }`}
+                      >
+                        {item.name}
+                      </button>
+                      <p className="text-xs text-zinc-500 truncate">
+                        {item.variant_label ? `${item.variant_label} · ` : ""}
+                        {t.quantity}: {item.quantity} ×{" "}
+                        {formatTaka(item.final_agreed_price)}
+                      </p>
+                    </div>
+
+                    <div className="text-right shrink-0">
+                      <p className="text-sm font-bold text-zinc-950 tabular-nums">
+                        {formatTaka(item.final_agreed_price * item.quantity)}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Delivered Review Display OR Write a Review Form */}
+                  {isDelivered && (
+                    <div className="pl-0 sm:pl-1">
+                      {existingReview ? (
+                        <div className="rounded-lg bg-[#fafafa] border border-zinc-200/80 p-3 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-bold text-zinc-700">
+                              {t.yourReview}
+                            </span>
+                            <div className="flex items-center gap-0.5">
+                              {Array.from({ length: 5 }).map((_, starIdx) => (
+                                <Star
+                                  key={starIdx}
+                                  className={`w-3.5 h-3.5 ${
+                                    starIdx < existingReview.rating
+                                      ? "fill-amber-400 text-amber-400"
+                                      : "text-zinc-300"
+                                  }`}
+                                />
+                              ))}
+                            </div>
+                          </div>
+
+                          {existingReview.comment && (
+                            <p className="text-xs text-zinc-700 leading-relaxed break-words">
+                              {existingReview.comment}
+                            </p>
+                          )}
+
+                          {existingReview.seller_reply && (
+                            <div className="mt-1.5 bg-white border border-zinc-200 rounded-lg p-2.5 space-y-1">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-zinc-900">
+                                  <Store className="w-3 h-3 text-brand shrink-0" />
+                                  <span>{t.sellerReplyLabel}</span>
+                                </span>
+                                {existingReview.seller_reply_date && (
+                                  <span className="text-[10px] text-zinc-400">
+                                    {existingReview.seller_reply_date}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-xs text-zinc-600 leading-relaxed break-words">
+                                {existingReview.seller_reply}
+                              </p>
+                            </div>
+                          )}
+                        </div>
+                      ) : isWritingThisReview ? (
+                        <form
+                          onSubmit={handleSubmitItemReview}
+                          className="rounded-lg bg-[#fafafa] border border-zinc-200 p-3 space-y-2.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-zinc-900">
+                              {t.writeAReview}
+                            </span>
+                            <div className="flex items-center gap-1">
+                              {[1, 2, 3, 4, 5].map((starVal) => (
+                                <button
+                                  key={starVal}
+                                  type="button"
+                                  onClick={() => setReviewRating(starVal)}
+                                  aria-label={`${starVal} stars`}
+                                  className="p-0.5 transition-transform hover:scale-110"
+                                >
+                                  <Star
+                                    className={`w-5 h-5 ${
+                                      starVal <= reviewRating
+                                        ? "fill-amber-400 text-amber-400"
+                                        : "text-zinc-300"
+                                    }`}
+                                  />
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+
+                          <textarea
+                            rows={2}
+                            value={reviewComment}
+                            onChange={(e) => setReviewComment(e.target.value)}
+                            placeholder={t.reviewPlaceholder}
+                            required
+                            className="w-full p-2.5 rounded-lg border border-zinc-300 bg-white text-xs sm:text-sm text-zinc-900 focus:border-brand outline-none resize-none"
+                          />
+
+                          {reviewError && (
+                            <p className="text-xs font-mono text-rose-600 break-words">
+                              {reviewError}
+                            </p>
+                          )}
+
+                          <div className="flex items-center justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenReviewKey(null);
+                                setReviewError(null);
+                              }}
+                              className="h-8 px-3 rounded-lg border border-zinc-300 text-xs font-semibold text-zinc-700 hover:bg-zinc-100"
+                            >
+                              {t.cancel}
+                            </button>
+                            <button
+                              type="submit"
+                              disabled={
+                                isSubmittingReview || !reviewComment.trim()
+                              }
+                              className="h-8 px-3.5 rounded-lg bg-brand hover:bg-brand-hover text-brand-fg text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
+                            >
+                              {isSubmittingReview && (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              )}
+                              <span>
+                                {isSubmittingReview
+                                  ? t.submittingReview
+                                  : t.submitReview}
+                              </span>
+                            </button>
+                          </div>
+                        </form>
+                      ) : (
+                        resolvedProductId &&
+                        onSubmitReview && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOpenReviewKey(itemReviewKey);
+                              setReviewRating(5);
+                              setReviewComment("");
+                              setReviewError(null);
+                            }}
+                            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-brand/40 bg-brand/5 hover:bg-brand hover:text-brand-fg text-brand text-xs font-semibold transition-colors"
+                          >
+                            <MessageSquarePlus className="w-3.5 h-3.5" />
+                            <span>{t.writeAReview}</span>
+                          </button>
+                        )
+                      )}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+
+          {/* Order Financial Summary & Reorder CTA Footer */}
+          <div className="px-4 py-3 bg-[#fafafa] border-t border-zinc-100 space-y-2.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-zinc-600">
+              <span>
+                {t.paymentMethod}:{" "}
+                <strong className="text-zinc-800">
+                  {order.payment_method === "COD"
+                    ? t.cashOnDelivery
+                    : order.payment_method === "bKash" ||
+                      order.payment_method === "ADVANCE_BKASH"
+                    ? t.advanceBkash
+                    : t.advanceNagad}
+                </strong>
+              </span>
+              <span className="tabular-nums">
+                {t.subtotal} {formatTaka(order.subtotal)} · {t.deliveryCharge}{" "}
+                {formatTaka(order.delivery_charge)}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-zinc-200/70">
+              <div className="space-y-0.5">
+                {order.advance_discount > 0 && (
+                  <p className="text-emerald-700 font-semibold tabular-nums">
+                    {t.advanceDiscount}: -{formatTaka(order.advance_discount)}
+                  </p>
+                )}
+                <p className="text-sm sm:text-base font-extrabold text-brand tabular-nums">
+                  {t.grandTotal}: {formatTaka(order.grand_total)}
+                </p>
+              </div>
+
+              {onReorderOrder && order.items.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onReorderOrder(order)}
+                  className="h-9 px-3.5 rounded-lg bg-brand hover:bg-brand-hover text-brand-fg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 shadow-xs"
+                >
+                  <ShoppingBag className="w-3.5 h-3.5" />
+                  <span>{t.reorder}</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </article>
   );
 }
@@ -578,9 +903,14 @@ export default function AccountPage({
   ordersError = null,
   onRefreshOrders,
   allProducts,
+  customerReviews = [],
   recentlyViewedProducts,
   wishlistProducts,
   initialOrderFilter = null,
+  expandedOrderId: controlledExpandedOrderId,
+  onToggleExpandOrder,
+  onReorderOrder,
+  onSubmitReview,
   onUpdateAvatar,
   onCancelOrder,
   onAutoConfirmOrder,
@@ -599,10 +929,26 @@ export default function AccountPage({
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const [ordersViewFilter, setOrdersViewFilterState] =
     useState<OrderBucketFilter | null>(initialOrderFilter);
+  const [internalExpandedOrderId, setInternalExpandedOrderId] = useState<
+    string | null
+  >(null);
+
+  const activeExpandedOrderId =
+    controlledExpandedOrderId !== undefined
+      ? controlledExpandedOrderId
+      : internalExpandedOrderId;
+
+  const setExpandedOrder = (nextId: string | null) => {
+    setInternalExpandedOrderId(nextId);
+    onToggleExpandOrder?.(nextId);
+  };
 
   const setOrdersViewFilter = (next: OrderBucketFilter | null) => {
     setOrdersViewFilterState(next);
     onOrdersFilterChange?.(next);
+    if (next === null) {
+      setExpandedOrder(null);
+    }
   };
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [cancelTargetOrder, setCancelTargetOrder] = useState<Order | null>(null);
@@ -627,9 +973,7 @@ export default function AccountPage({
   );
 
   useEffect(() => {
-    if (initialOrderFilter) {
-      setOrdersViewFilter(initialOrderFilter);
-    }
+    setOrdersViewFilterState(initialOrderFilter);
   }, [initialOrderFilter]);
 
   const exitOrderSelectMode = () => {
@@ -1002,7 +1346,7 @@ export default function AccountPage({
             </div>
           </div>
         ) : (
-          <section className="space-y-3.5">
+          <section className="space-y-2.5">
             {filteredOrders.map((order) => (
               <OrderHistoryCard
                 key={order.order_id}
@@ -1011,8 +1355,17 @@ export default function AccountPage({
                 language={language}
                 selectMode={orderSelectMode}
                 selected={selectedOrderIds.has(order.order_id)}
+                isExpanded={activeExpandedOrderId === order.order_id}
                 productMap={productMap}
                 productByNameMap={productByNameMap}
+                customerReviews={customerReviews}
+                onToggleExpand={() =>
+                  setExpandedOrder(
+                    activeExpandedOrderId === order.order_id
+                      ? null
+                      : order.order_id
+                  )
+                }
                 onToggleSelect={() => toggleSelectOrder(order.order_id)}
                 onLongPressDeletable={() => {
                   setOrderSelectMode(true);
@@ -1026,6 +1379,8 @@ export default function AccountPage({
                 onRequestCancel={setCancelTargetOrder}
                 onAutoConfirmOrder={onAutoConfirmOrder}
                 onMarkOrderDelivered={onMarkOrderDelivered}
+                onReorderOrder={onReorderOrder}
+                onSubmitReview={onSubmitReview}
               />
             ))}
           </section>
@@ -1422,7 +1777,7 @@ export default function AccountPage({
                     >
                       <div className="relative w-14 h-12 rounded-lg overflow-hidden bg-zinc-100 shrink-0">
                         <ProductVisual
-                          src={item.images[0]}
+                          src={getProductImageUrl(item)}
                           alt={item.name}
                           className="group-hover:scale-105 transition-transform duration-150"
                         />

@@ -3,6 +3,7 @@ import { X, Sparkles, Star, ShoppingCart, Heart, Check } from "lucide-react";
 import { Product } from "../types/store";
 import { formatTaka } from "../utils/formatters";
 import { findSimilarProducts } from "../utils/visualSearchEngine";
+import { getProductImageUrl } from "../lib/supabase";
 import { AppLanguage, getTranslations } from "../utils/i18n";
 import ProductVisual from "./ProductVisual";
 
@@ -93,14 +94,13 @@ export default function SimilarProductsSheet({
         <button
           type="button"
           onClick={() => {
-            onClose();
             onOpenProduct(sourceProduct);
           }}
           className="w-full px-4 sm:px-5 py-2.5 bg-[#fafafa] hover:bg-brand/10 border-b border-zinc-100 flex items-center gap-3 shrink-0 text-left group cursor-pointer transition-colors"
         >
           <div className="w-12 h-10 rounded-md overflow-hidden bg-zinc-100 border border-zinc-200 group-hover:border-brand shrink-0 transition-colors">
             <ProductVisual
-              src={sourceProduct.images[0]}
+              src={getProductImageUrl(sourceProduct)}
               alt={sourceProduct.name}
               className="group-hover:scale-105 transition-transform duration-150"
             />
@@ -141,14 +141,13 @@ export default function SimilarProductsSheet({
                   <button
                     type="button"
                     onClick={() => {
-                      onClose();
                       onOpenProduct(product);
                     }}
                     className="text-left flex-1 flex flex-col group cursor-pointer"
                   >
                     <div className="relative aspect-[4/3] w-full bg-zinc-100 overflow-hidden">
                       <ProductVisual
-                        src={product.images[0]}
+                        src={getProductImageUrl(product)}
                         alt={product.name}
                         className="group-hover:scale-105 transition-transform duration-150"
                       />

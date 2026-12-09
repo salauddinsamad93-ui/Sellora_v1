@@ -1,6 +1,8 @@
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import { DEFAULT_STORE_SETTINGS } from "../config/storeConfig";
 import {
+  CustomerNotificationRecord,
+  CustomerReviewRecord,
   Order,
   OrderItem,
   OrderStatus,
@@ -15,7 +17,7 @@ import {
 
 const DEFAULT_SUBDOMAIN = "deshbajar.vexiso.com";
 const VEXISO_ROOT_SUFFIX = ".vexiso.com";
-const DEFAULT_FALLBACK_THEME_COLOR = "#00E5FF";
+const DEFAULT_FALLBACK_THEME_COLOR = "#18181b";
 
 const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL || "").trim();
 const supabaseAnonKey = (import.meta.env.VITE_SUPABASE_ANON_KEY || "").trim();
@@ -158,6 +160,162 @@ export function extractVexisoSubdomainSlug(hostname: string): string | null {
   const prefix = cleanHost.slice(0, -VEXISO_ROOT_SUFFIX.length).trim();
   if (!prefix || prefix === "www") return null;
   return prefix;
+}
+
+export interface CachedStoreTheme {
+  id: string;
+  slug: string;
+  name: string;
+  logoUrl?: string;
+  primaryColor: string;
+  announcementText?: string;
+}
+
+export function resolveCurrentTenantSlugKey(): string {
+  if (typeof window === "undefined") return "default";
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const storeSlug = params.get("store")?.trim().toLowerCase();
+    if (storeSlug) {
+      return storeSlug.endsWith(VEXISO_ROOT_SUFFIX)
+        ? storeSlug.slice(0, -VEXISO_ROOT_SUFFIX.length)
+        : storeSlug.split(".")[0] || storeSlug;
+    }
+    const storeId = params.get("store_id")?.trim();
+    if (storeId) return storeId;
+    const hostSlug = extractVexisoSubdomainSlug(window.location.hostname);
+    if (hostSlug) return hostSlug;
+  } catch {
+    // ignore URL parse error
+  }
+  return "default";
+}
+
+function getThemeCacheKey(slugKey: string): string {
+  const clean = slugKey.trim().toLowerCase() || "default";
+  return `vexiso_store_theme_${clean}`;
+}
+
+export function readCachedStoreTheme(slugKey?: string): CachedStoreTheme | null {
+  if (typeof window === "undefined") return null;
+  const resolvedKey = slugKey || resolveCurrentTenantSlugKey();
+  try {
+    const raw = localStorage.getItem(getThemeCacheKey(resolvedKey));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CachedStoreTheme>;
+    const validColor = sanitizeThemeColor(parsed.primaryColor);
+    if (!validColor) return null;
+    return {
+      id: typeof parsed.id === "string" ? parsed.id : "",
+      slug: typeof parsed.slug === "string" ? parsed.slug : resolvedKey,
+      name: typeof parsed.name === "string" ? parsed.name : "",
+      logoUrl:
+        typeof parsed.logoUrl === "string" && parsed.logoUrl.trim()
+          ? parsed.logoUrl.trim()
+          : undefined,
+      primaryColor: validColor,
+      announcementText:
+        typeof parsed.announcementText === "string"
+          ? parsed.announcementText
+          : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function writeCachedStoreTheme(
+  store: StoreInfo,
+  extraSlugKeys: (string | null | undefined)[] = []
+): void {
+  if (typeof window === "undefined") return;
+  const validColor = sanitizeThemeColor(store.primaryColor);
+  if (!validColor) return;
+
+  const payload: CachedStoreTheme = {
+    id: store.id,
+    slug: store.slug,
+    name: store.name,
+    logoUrl: store.logoUrl,
+    primaryColor: validColor,
+    announcementText: store.announcementText,
+  };
+
+  const keys = new Set<string>();
+  const addKey = (raw: string | null | undefined) => {
+    const clean = raw?.trim().toLowerCase();
+    if (!clean) return;
+    keys.add(clean);
+  };
+
+  addKey(resolveCurrentTenantSlugKey());
+  addKey(store.slug);
+  addKey(store.id);
+  extraSlugKeys.forEach(addKey);
+
+  try {
+    const serialized = JSON.stringify(payload);
+    keys.forEach((k) => {
+      localStorage.setItem(getThemeCacheKey(k), serialized);
+    });
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function applyStoreThemeCssVariables(
+  primaryColor?: string,
+  storeName?: string
+): void {
+  if (typeof document === "undefined") return;
+  const root = document.documentElement;
+  const validColor = sanitizeThemeColor(primaryColor);
+  if (validColor) {
+    const fgColor = getContrastTextColor(validColor);
+    root.style.setProperty("--store-primary", validColor);
+    root.style.setProperty(
+      "--store-primary-hover",
+      `color-mix(in srgb, ${validColor} 86%, black)`
+    );
+    root.style.setProperty("--store-primary-fg", fgColor);
+
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute("content", validColor);
+    }
+  }
+
+  const displayTitle = storeName?.trim();
+  if (displayTitle) {
+    document.title = displayTitle;
+    const ogTitle = document.querySelector('meta[property="og:title"]');
+    if (ogTitle) {
+      ogTitle.setAttribute("content", displayTitle);
+    }
+  }
+}
+
+export function getProductImageUrl(
+  product:
+    | Pick<Product, "image_url" | "image" | "images">
+    | { image_url?: string; image?: string; images?: string[] }
+    | null
+    | undefined
+): string {
+  if (!product) return "";
+  const direct =
+    (typeof product.image_url === "string" && product.image_url.trim()) ||
+    (typeof product.image === "string" && product.image.trim()) ||
+    "";
+  if (direct) return direct;
+  if (Array.isArray(product.images)) {
+    for (const img of product.images) {
+      if (typeof img === "string" && img.trim().length > 0) {
+        return img.trim();
+      }
+    }
+  }
+  return "";
 }
 
 function dedupeStringsCaseInsensitive(items: string[]): string[] {
@@ -555,22 +713,7 @@ export function normalizeSupabaseStore(
 }
 
 function normalizeImages(row: Record<string, unknown>): string[] {
-  const rawImages = parseJsonIfString<unknown>(row.images, null);
-  if (Array.isArray(rawImages)) {
-    const urls = rawImages
-      .map((img) => {
-        if (typeof img === "string") return img.trim();
-        if (img && typeof img === "object") {
-          const obj = img as Record<string, unknown>;
-          return pickString(obj.url, obj.src, obj.image_url, obj.image);
-        }
-        return "";
-      })
-      .filter((u) => u.length > 0);
-    if (urls.length > 0) return urls;
-  }
-
-  const single = pickString(
+  const primarySingle = pickString(
     row.image_url,
     row.image,
     row.thumbnail_url,
@@ -578,7 +721,33 @@ function normalizeImages(row: Record<string, unknown>): string[] {
     row.main_image,
     row.photo_url
   );
-  return single ? [single] : [];
+
+  const rawImages = parseJsonIfString<unknown>(row.images, null);
+  const arrayUrls = Array.isArray(rawImages)
+    ? rawImages
+        .map((img) => {
+          if (typeof img === "string") return img.trim();
+          if (img && typeof img === "object") {
+            const obj = img as Record<string, unknown>;
+            return pickString(obj.url, obj.src, obj.image_url, obj.image);
+          }
+          return "";
+        })
+        .filter((u) => u.length > 0)
+    : [];
+
+  const merged: string[] = [];
+  const seen = new Set<string>();
+  const addUrl = (url: string) => {
+    const clean = url.trim();
+    if (!clean || seen.has(clean)) return;
+    seen.add(clean);
+    merged.push(clean);
+  };
+
+  if (primarySingle) addUrl(primarySingle);
+  arrayUrls.forEach(addUrl);
+  return merged;
 }
 
 function normalizeCategory(raw: unknown): string {
@@ -693,6 +862,10 @@ export function normalizeSupabaseProduct(row: Record<string, unknown>): Product 
           .replace(/[^a-z0-9]+/g, "-")
           .replace(/^-|-$/g, "") || String(row.id ?? "");
 
+  const images = normalizeImages(row);
+  const resolvedImageUrl =
+    pickString(row.image_url, row.image) || images[0] || undefined;
+
   return {
     id: String(row.id ?? ""),
     store_id: String(row.store_id ?? ""),
@@ -707,7 +880,9 @@ export function normalizeSupabaseProduct(row: Record<string, unknown>): Product 
     sold_count: Number(row.sold_count ?? row.sales_count ?? 0) || 0,
     rating,
     review_count: reviewCount,
-    images: normalizeImages(row),
+    image_url: resolvedImageUrl,
+    image: pickString(row.image) || resolvedImageUrl,
+    images,
     visualKey: typeof row.visual_key === "string" ? row.visual_key : undefined,
     fb_video_url:
       typeof row.fb_video_url === "string"
@@ -1692,5 +1867,380 @@ export async function deleteOrdersInSupabase(
       errorMessage:
         err instanceof Error ? err.message : "Failed to delete orders.",
     };
+  }
+}
+
+export function normalizeSupabaseReviewRecord(
+  row: Record<string, unknown>
+): CustomerReviewRecord {
+  return {
+    id:
+      pickString(row.id) ||
+      `rev-${pickString(row.order_id)}-${pickString(row.product_id)}-${Date.now()}`,
+    store_id: pickString(row.store_id),
+    product_id: pickString(row.product_id),
+    product_name: pickString(row.product_name) || "Product",
+    product_image: pickString(row.product_image, row.image_url, row.image),
+    order_id: pickString(row.order_id),
+    customer_name: pickString(row.customer_name, row.author) || "Customer",
+    customer_phone: pickString(row.customer_phone, row.phone),
+    rating: Math.min(5, Math.max(1, Number(row.rating) || 5)),
+    comment: pickString(row.comment, row.body, row.review_text),
+    seller_reply:
+      pickString(row.seller_reply, row.reply, row.merchant_reply) || undefined,
+    seller_reply_date:
+      pickString(row.seller_reply_date, row.replied_at) || undefined,
+    created_at: pickString(row.created_at) || new Date().toISOString(),
+  };
+}
+
+export async function fetchReviewsFromSupabase(
+  storeId: string
+): Promise<{ reviews: CustomerReviewRecord[]; errorMessage: string | null }> {
+  const cleanStoreId = storeId.trim();
+  if (!cleanStoreId) return { reviews: [], errorMessage: null };
+
+  if (supabase) {
+    try {
+      const { data, error } = await supabase
+        .from("reviews")
+        .select("*")
+        .eq("store_id", cleanStoreId);
+      if (error) {
+        return {
+          reviews: [],
+          errorMessage: formatSupabaseErrorMessage(error),
+        };
+      }
+      const rows = Array.isArray(data) ? (data as Record<string, unknown>[]) : [];
+      return {
+        reviews: sortRowsNewestFirst(rows).map(normalizeSupabaseReviewRecord),
+        errorMessage: null,
+      };
+    } catch (err) {
+      return {
+        reviews: [],
+        errorMessage:
+          err instanceof Error ? err.message : "Failed to fetch reviews.",
+      };
+    }
+  }
+
+  try {
+    const res = await fetch(
+      `/api/reviews?store_id=${encodeURIComponent(cleanStoreId)}&_t=${Date.now()}`,
+      { cache: "no-store" }
+    );
+    const payload = (await res.json()) as {
+      reviews?: Record<string, unknown>[];
+      errorMessage?: string | null;
+    };
+    const rows = Array.isArray(payload.reviews) ? payload.reviews : [];
+    return {
+      reviews: sortRowsNewestFirst(rows).map(normalizeSupabaseReviewRecord),
+      errorMessage: payload.errorMessage || null,
+    };
+  } catch (err) {
+    return {
+      reviews: [],
+      errorMessage:
+        err instanceof Error ? err.message : "Failed to fetch reviews.",
+    };
+  }
+}
+
+export interface CreateReviewInput {
+  store_id: string;
+  product_id: string;
+  product_name: string;
+  product_image: string;
+  order_id: string;
+  customer_name: string;
+  customer_phone: string;
+  rating: number;
+  comment: string;
+}
+
+export async function createReviewInSupabase(
+  input: CreateReviewInput
+): Promise<{
+  ok: boolean;
+  review?: CustomerReviewRecord;
+  errorMessage?: string;
+}> {
+  const insertPayload = {
+    store_id: input.store_id.trim(),
+    product_id: input.product_id.trim(),
+    product_name: input.product_name.trim(),
+    product_image: input.product_image.trim(),
+    order_id: input.order_id.trim(),
+    customer_name: input.customer_name.trim() || "Customer",
+    customer_phone: normalizePhoneForMatch(input.customer_phone),
+    rating: Math.min(5, Math.max(1, Math.round(Number(input.rating) || 5))),
+    comment: input.comment.trim(),
+  };
+
+  if (!insertPayload.store_id || !insertPayload.product_id) {
+    return {
+      ok: false,
+      errorMessage: "Missing store_id or product_id for review.",
+    };
+  }
+
+  if (supabase) {
+    try {
+      const { data, error } = await supabase
+        .from("reviews")
+        .insert([insertPayload])
+        .select("*");
+      if (error) {
+        return { ok: false, errorMessage: formatSupabaseErrorMessage(error) };
+      }
+      const inserted =
+        Array.isArray(data) && data.length > 0
+          ? normalizeSupabaseReviewRecord(data[0] as Record<string, unknown>)
+          : normalizeSupabaseReviewRecord({
+              ...insertPayload,
+              created_at: new Date().toISOString(),
+            });
+      return { ok: true, review: inserted };
+    } catch (err) {
+      return {
+        ok: false,
+        errorMessage:
+          err instanceof Error ? err.message : "Failed to submit review.",
+      };
+    }
+  }
+
+  try {
+    const res = await fetch("/api/reviews", {
+      method: "POST",
+      cache: "no-store",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(insertPayload),
+    });
+    const payload = (await res.json()) as {
+      ok?: boolean;
+      review?: Record<string, unknown>;
+      error?: string;
+    };
+    if (!res.ok || !payload.ok) {
+      return {
+        ok: false,
+        errorMessage: payload.error || "Failed to submit review.",
+      };
+    }
+    return {
+      ok: true,
+      review: payload.review
+        ? normalizeSupabaseReviewRecord(payload.review)
+        : normalizeSupabaseReviewRecord({
+            ...insertPayload,
+            created_at: new Date().toISOString(),
+          }),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      errorMessage:
+        err instanceof Error ? err.message : "Failed to submit review.",
+    };
+  }
+}
+
+function getReadNotifsStorageKey(storeId: string): string {
+  return `vexiso_read_notifs_${storeId.trim() || "default"}`;
+}
+
+function readLocallyReadNotificationIds(storeId: string): Set<string> {
+  if (typeof window === "undefined") return new Set();
+  try {
+    const raw = localStorage.getItem(getReadNotifsStorageKey(storeId));
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return new Set();
+    return new Set(parsed.filter((x): x is string => typeof x === "string"));
+  } catch {
+    return new Set();
+  }
+}
+
+function persistLocallyReadNotificationIds(storeId: string, ids: string[]): void {
+  if (typeof window === "undefined" || ids.length === 0) return;
+  try {
+    const existing = readLocallyReadNotificationIds(storeId);
+    ids.forEach((id) => existing.add(id));
+    localStorage.setItem(
+      getReadNotifsStorageKey(storeId),
+      JSON.stringify(Array.from(existing).slice(-200))
+    );
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function normalizeNotificationType(
+  raw: unknown
+): CustomerNotificationRecord["type"] {
+  const val = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  if (val.includes("review") || val.includes("reply")) return "review";
+  if (val.includes("promo") || val.includes("offer") || val.includes("flash"))
+    return "promo";
+  if (val.includes("announce")) return "announcement";
+  return "order";
+}
+
+function normalizeStoreNotificationRow(
+  row: Record<string, unknown>,
+  localReadSet: Set<string>
+): CustomerNotificationRecord {
+  const id =
+    pickString(row.id) ||
+    `sn-${pickString(row.created_at, row.title)}-${Math.random()
+      .toString(36)
+      .slice(2, 7)}`;
+  const isReadDb = Boolean(row.is_read ?? row.read);
+  return {
+    id,
+    store_id: pickString(row.store_id),
+    title: pickString(row.title, row.subject) || "Store Update",
+    message: pickString(row.message, row.body, row.description),
+    type: normalizeNotificationType(row.type ?? row.category),
+    order_id: pickString(row.order_id, row.order_code) || undefined,
+    product_id: pickString(row.product_id) || undefined,
+    customer_phone:
+      pickString(row.customer_phone, row.phone, row.target_phone) || undefined,
+    read: isReadDb || localReadSet.has(id),
+    created_at: pickString(row.created_at) || new Date().toISOString(),
+  };
+}
+
+function notificationMatchesCustomer(
+  row: Record<string, unknown>,
+  customerPhone?: string
+): boolean {
+  const rawPhone = pickString(row.customer_phone, row.phone, row.target_phone);
+  // Store-wide announcement when no target phone is set or broadcast flag is true
+  if (!rawPhone || row.is_broadcast === true) return true;
+  if (!customerPhone) return false;
+  const targetNorm = normalizePhoneForMatch(customerPhone);
+  const rowNorm = normalizePhoneForMatch(rawPhone);
+  if (!targetNorm || !rowNorm) return false;
+  return rowNorm === targetNorm || rowNorm.slice(-10) === targetNorm.slice(-10);
+}
+
+export async function fetchStoreNotificationsFromSupabase(params: {
+  storeId: string;
+  customerPhone?: string;
+}): Promise<{
+  notifications: CustomerNotificationRecord[];
+  errorMessage: string | null;
+}> {
+  const storeId = params.storeId.trim();
+  if (!storeId) return { notifications: [], errorMessage: null };
+  const localReadSet = readLocallyReadNotificationIds(storeId);
+
+  if (supabase) {
+    try {
+      const { data, error } = await supabase
+        .from("store_notifications")
+        .select("*")
+        .eq("store_id", storeId);
+
+      if (error) {
+        return {
+          notifications: [],
+          errorMessage: formatSupabaseErrorMessage(error),
+        };
+      }
+
+      const rows = Array.isArray(data) ? (data as Record<string, unknown>[]) : [];
+      const matched = rows.filter((row) =>
+        notificationMatchesCustomer(row, params.customerPhone)
+      );
+      return {
+        notifications: sortRowsNewestFirst(matched).map((row) =>
+          normalizeStoreNotificationRow(row, localReadSet)
+        ),
+        errorMessage: null,
+      };
+    } catch (err) {
+      return {
+        notifications: [],
+        errorMessage:
+          err instanceof Error
+            ? err.message
+            : "Failed to fetch store notifications.",
+      };
+    }
+  }
+
+  try {
+    const query = new URLSearchParams({
+      store_id: storeId,
+      _t: String(Date.now()),
+    });
+    if (params.customerPhone?.trim()) {
+      query.set("customer_phone", params.customerPhone.trim());
+    }
+    const res = await fetch(`/api/notifications?${query.toString()}`, {
+      cache: "no-store",
+    });
+    const payload = (await res.json()) as {
+      notifications?: Record<string, unknown>[];
+      errorMessage?: string | null;
+    };
+    const rows = Array.isArray(payload.notifications)
+      ? payload.notifications
+      : [];
+    return {
+      notifications: sortRowsNewestFirst(rows).map((row) =>
+        normalizeStoreNotificationRow(row, localReadSet)
+      ),
+      errorMessage: payload.errorMessage || null,
+    };
+  } catch (err) {
+    return {
+      notifications: [],
+      errorMessage:
+        err instanceof Error
+          ? err.message
+          : "Failed to fetch store notifications.",
+    };
+  }
+}
+
+export async function markStoreNotificationsReadInSupabase(
+  storeId: string,
+  notificationIds: string[]
+): Promise<void> {
+  const cleanStoreId = storeId.trim();
+  const ids = notificationIds.filter((id) => typeof id === "string" && id.trim());
+  if (!cleanStoreId || ids.length === 0) return;
+
+  persistLocallyReadNotificationIds(cleanStoreId, ids);
+
+  if (supabase) {
+    try {
+      await supabase
+        .from("store_notifications")
+        .update({ is_read: true })
+        .in("id", ids);
+    } catch {
+      // local read state already persisted
+    }
+    return;
+  }
+
+  try {
+    await fetch("/api/notifications", {
+      method: "PATCH",
+      cache: "no-store",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids }),
+    });
+  } catch {
+    // local read state already persisted
   }
 }

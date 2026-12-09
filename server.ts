@@ -707,6 +707,191 @@ async function startServer() {
     }
   });
 
+  // Live Supabase Reviews Endpoints
+  app.get("/api/reviews", async (req, res) => {
+    setNoCacheHeaders(res);
+    const supabase = getServerSupabase();
+    const storeId =
+      typeof req.query.store_id === "string" ? req.query.store_id.trim() : "";
+    if (!supabase || !storeId) {
+      res.json({ reviews: [], connected: Boolean(supabase), errorMessage: null });
+      return;
+    }
+    try {
+      const { data, error } = await supabase
+        .from("reviews")
+        .select("*")
+        .eq("store_id", storeId);
+      if (error) {
+        res.json({ reviews: [], connected: true, errorMessage: error.message });
+        return;
+      }
+      const rows = Array.isArray(data) ? (data as Record<string, unknown>[]) : [];
+      res.json({
+        reviews: sortServerRowsNewestFirst(rows),
+        connected: true,
+        errorMessage: null,
+      });
+    } catch (err) {
+      res.json({
+        reviews: [],
+        connected: false,
+        errorMessage: err instanceof Error ? err.message : "Failed to fetch reviews.",
+      });
+    }
+  });
+
+  app.post("/api/reviews", async (req, res) => {
+    const supabase = getServerSupabase();
+    if (!supabase) {
+      res.status(503).json({
+        ok: false,
+        error: "Supabase credentials are not configured.",
+      });
+      return;
+    }
+    const body = req.body as Record<string, unknown> | undefined;
+    if (
+      !body ||
+      typeof body.store_id !== "string" ||
+      !body.store_id.trim() ||
+      typeof body.product_id !== "string" ||
+      !body.product_id.trim()
+    ) {
+      res.status(400).json({
+        ok: false,
+        error: "Missing store_id or product_id in review payload.",
+      });
+      return;
+    }
+
+    const insertRow = {
+      store_id: body.store_id.trim(),
+      product_id: body.product_id.trim(),
+      product_name:
+        typeof body.product_name === "string" ? body.product_name.trim() : "Product",
+      product_image:
+        typeof body.product_image === "string" ? body.product_image.trim() : "",
+      order_id: typeof body.order_id === "string" ? body.order_id.trim() : "",
+      customer_name:
+        typeof body.customer_name === "string"
+          ? body.customer_name.trim()
+          : "Customer",
+      customer_phone:
+        typeof body.customer_phone === "string"
+          ? normalizeServerPhone(body.customer_phone)
+          : "",
+      rating: Math.min(5, Math.max(1, Number(body.rating) || 5)),
+      comment: typeof body.comment === "string" ? body.comment.trim() : "",
+    };
+
+    try {
+      const { data, error } = await supabase
+        .from("reviews")
+        .insert([insertRow])
+        .select("*");
+      if (error) {
+        res.status(400).json({ ok: false, error: error.message });
+        return;
+      }
+      res.json({
+        ok: true,
+        review: Array.isArray(data) && data.length > 0 ? data[0] : insertRow,
+      });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : "Failed to submit review.",
+      });
+    }
+  });
+
+  // Live Supabase Store Notifications Endpoints
+  app.get("/api/notifications", async (req, res) => {
+    setNoCacheHeaders(res);
+    const supabase = getServerSupabase();
+    const storeId =
+      typeof req.query.store_id === "string" ? req.query.store_id.trim() : "";
+    const customerPhone =
+      typeof req.query.customer_phone === "string"
+        ? normalizeServerPhone(req.query.customer_phone)
+        : "";
+
+    if (!supabase || !storeId) {
+      res.json({
+        notifications: [],
+        connected: Boolean(supabase),
+        errorMessage: null,
+      });
+      return;
+    }
+
+    try {
+      const { data, error } = await supabase
+        .from("store_notifications")
+        .select("*")
+        .eq("store_id", storeId);
+
+      if (error) {
+        res.json({
+          notifications: [],
+          connected: true,
+          errorMessage: error.message,
+        });
+        return;
+      }
+
+      const rows = Array.isArray(data) ? (data as Record<string, unknown>[]) : [];
+      const matched = rows.filter((row) => {
+        const rawPhone =
+          (typeof row.customer_phone === "string" && row.customer_phone) ||
+          (typeof row.phone === "string" && row.phone) ||
+          (typeof row.target_phone === "string" && row.target_phone) ||
+          "";
+        if (!rawPhone.trim() || row.is_broadcast === true) return true;
+        if (!customerPhone) return false;
+        const norm = normalizeServerPhone(rawPhone);
+        return (
+          Boolean(norm) &&
+          (norm === customerPhone || norm.slice(-10) === customerPhone.slice(-10))
+        );
+      });
+
+      res.json({
+        notifications: sortServerRowsNewestFirst(matched),
+        connected: true,
+        errorMessage: null,
+      });
+    } catch (err) {
+      res.json({
+        notifications: [],
+        connected: false,
+        errorMessage:
+          err instanceof Error ? err.message : "Failed to fetch notifications.",
+      });
+    }
+  });
+
+  app.patch("/api/notifications", async (req, res) => {
+    const supabase = getServerSupabase();
+    const ids = Array.isArray(req.body?.ids)
+      ? req.body.ids.filter((id: unknown): id is string => typeof id === "string")
+      : [];
+    if (!supabase || ids.length === 0) {
+      res.json({ ok: false });
+      return;
+    }
+    try {
+      const { error } = await supabase
+        .from("store_notifications")
+        .update({ is_read: true })
+        .in("id", ids);
+      res.json({ ok: !error });
+    } catch {
+      res.json({ ok: false });
+    }
+  });
+
   // Server-side Honest Visual Image Search endpoint using Gemini Vision
   app.post("/api/image-search", async (req, res) => {
     try {
