@@ -27,6 +27,7 @@ import {
   StoreBanner,
   StoreInfo,
   StoreMessageRecord,
+  StorePolicyKey,
 } from "./types/store";
 import {
   applyStoreThemeCssVariables,
@@ -80,6 +81,7 @@ import StorefrontSkeleton from "./components/StorefrontSkeleton";
 import BottomNav, { BottomNavTab } from "./components/BottomNav";
 import ImageSearchModal from "./components/ImageSearchModal";
 import SimilarProductsSheet from "./components/SimilarProductsSheet";
+import PolicyModal from "./components/PolicyModal";
 
 type ViewState =
   | "home"
@@ -261,6 +263,9 @@ export default function App() {
   );
   const [cartOpen, setCartOpen] = useState(false);
   const [imageSearchOpen, setImageSearchOpen] = useState(false);
+  const [activePolicyKey, setActivePolicyKey] = useState<StorePolicyKey | null>(
+    null
+  );
   const [cartDistrict, setCartDistrict] = useState("Dhaka");
   const [advancePaymentEnabled, setAdvancePaymentEnabled] = useState(false);
 
@@ -638,7 +643,33 @@ export default function App() {
     similarSourceProductId: similarSourceProduct?.id || null,
   };
 
+  const ROOT_BASE_SNAPSHOT: NavSnapshot = useMemo(
+    () => ({
+      view: "home",
+      previousView: "home",
+      searchPageOpen: false,
+      searchQuery: "",
+      selectedCategory: null,
+      collectionMode: null,
+      searchInitialSort: "recommended",
+      activeProductId: null,
+      accountInitialOrderFilter: null,
+      expandedOrderId: null,
+      cartOpen: false,
+      notificationsOpen: false,
+      imageSearchOpen: false,
+      similarSourceProductId: null,
+    }),
+    []
+  );
+
+  const navStackRef = useRef<NavSnapshot[]>([currentSnapshotRef.current]);
   const historyDepthRef = useRef<number>(0);
+  const pendingRootRedirectRef = useRef<{
+    snapshot: NavSnapshot;
+    scrollTop?: boolean;
+  } | null>(null);
+  const rootRedirectTimerRef = useRef<number | null>(null);
 
   const applyNavSnapshot = useCallback((snap: NavSnapshot) => {
     currentSnapshotRef.current = snap;
@@ -666,6 +697,30 @@ export default function App() {
     );
   }, []);
 
+  const commitRootAtDepthZero = useCallback(
+    (rootSnap: NavSnapshot, scrollTop?: boolean) => {
+      navStackRef.current = [rootSnap];
+      historyDepthRef.current = 0;
+      applyNavSnapshot(rootSnap);
+      try {
+        window.history.replaceState(
+          {
+            __vexisoStorefront: true,
+            depth: 0,
+            snapshot: rootSnap,
+          },
+          ""
+        );
+      } catch {
+        // ignore history API errors in restricted frames
+      }
+      if (scrollTop) {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+    },
+    [applyNavSnapshot]
+  );
+
   const pushNavState = useCallback(
     (
       overrides: Partial<NavSnapshot>,
@@ -678,9 +733,10 @@ export default function App() {
       if (areSnapshotsEqual(currentSnapshotRef.current, next)) {
         return;
       }
-      applyNavSnapshot(next);
-      const nextDepth = historyDepthRef.current + 1;
+      navStackRef.current = [...navStackRef.current, next];
+      const nextDepth = navStackRef.current.length - 1;
       historyDepthRef.current = nextDepth;
+      applyNavSnapshot(next);
       try {
         window.history.pushState(
           {
@@ -700,6 +756,84 @@ export default function App() {
     [applyNavSnapshot]
   );
 
+  const replaceNavState = useCallback(
+    (
+      overrides: Partial<NavSnapshot>,
+      options?: { scrollTop?: boolean }
+    ) => {
+      const next: NavSnapshot = {
+        ...currentSnapshotRef.current,
+        ...overrides,
+      };
+      const stack = [...navStackRef.current];
+      stack[Math.max(0, stack.length - 1)] = next;
+      navStackRef.current = stack;
+      applyNavSnapshot(next);
+      try {
+        window.history.replaceState(
+          {
+            __vexisoStorefront: true,
+            depth: historyDepthRef.current,
+            snapshot: next,
+          },
+          ""
+        );
+      } catch {
+        // ignore history API errors in restricted frames
+      }
+      if (options?.scrollTop) {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+    },
+    [applyNavSnapshot]
+  );
+
+  const clearStackToRoot = useCallback(
+    (
+      overrides: Partial<NavSnapshot>,
+      options?: { scrollTop?: boolean }
+    ) => {
+      setActivePolicyKey(null);
+      const targetRoot: NavSnapshot = {
+        ...ROOT_BASE_SNAPSHOT,
+        ...overrides,
+      };
+
+      const depth = historyDepthRef.current;
+      if (depth > 0) {
+        pendingRootRedirectRef.current = {
+          snapshot: targetRoot,
+          scrollTop: options?.scrollTop,
+        };
+        if (rootRedirectTimerRef.current) {
+          window.clearTimeout(rootRedirectTimerRef.current);
+        }
+        // Fallback in case sandboxed iframe suppresses popstate
+        rootRedirectTimerRef.current = window.setTimeout(() => {
+          const pending = pendingRootRedirectRef.current;
+          if (!pending) return;
+          pendingRootRedirectRef.current = null;
+          rootRedirectTimerRef.current = null;
+          commitRootAtDepthZero(pending.snapshot, pending.scrollTop);
+        }, 180);
+        try {
+          window.history.go(-depth);
+          return;
+        } catch {
+          // fall through to direct commit
+          if (rootRedirectTimerRef.current) {
+            window.clearTimeout(rootRedirectTimerRef.current);
+            rootRedirectTimerRef.current = null;
+          }
+          pendingRootRedirectRef.current = null;
+        }
+      }
+
+      commitRootAtDepthZero(targetRoot, options?.scrollTop);
+    },
+    [ROOT_BASE_SNAPSHOT, commitRootAtDepthZero]
+  );
+
   const stepBack = useCallback(() => {
     if (historyDepthRef.current > 0) {
       window.history.back();
@@ -707,40 +841,38 @@ export default function App() {
     }
     const curr = currentSnapshotRef.current;
     if (curr.imageSearchOpen) {
-      applyNavSnapshot({ ...curr, imageSearchOpen: false });
+      replaceNavState({ imageSearchOpen: false });
       return;
     }
     if (curr.similarSourceProductId) {
-      applyNavSnapshot({ ...curr, similarSourceProductId: null });
+      replaceNavState({ similarSourceProductId: null });
       return;
     }
     if (curr.notificationsOpen) {
-      applyNavSnapshot({ ...curr, notificationsOpen: false });
+      replaceNavState({ notificationsOpen: false });
       return;
     }
     if (curr.cartOpen) {
-      applyNavSnapshot({ ...curr, cartOpen: false });
+      replaceNavState({ cartOpen: false });
       return;
     }
     if (curr.searchPageOpen) {
-      applyNavSnapshot({ ...curr, searchPageOpen: false });
+      replaceNavState({ searchPageOpen: false });
       return;
     }
     if (curr.expandedOrderId) {
-      applyNavSnapshot({ ...curr, expandedOrderId: null });
+      replaceNavState({ expandedOrderId: null });
       return;
     }
     if (curr.accountInitialOrderFilter !== null) {
-      applyNavSnapshot({
-        ...curr,
+      replaceNavState({
         accountInitialOrderFilter: null,
         expandedOrderId: null,
       });
       return;
     }
     if (curr.view === "recently_viewed" || curr.view === "settings") {
-      applyNavSnapshot({
-        ...curr,
+      replaceNavState({
         view: "account",
         accountInitialOrderFilter: null,
         expandedOrderId: null,
@@ -748,26 +880,30 @@ export default function App() {
       return;
     }
     if (curr.view !== "home") {
-      applyNavSnapshot({
-        ...curr,
-        view: "home",
-        searchQuery: "",
-        selectedCategory: null,
-        collectionMode: null,
-        searchInitialSort: "recommended",
-        activeProductId: null,
-        accountInitialOrderFilter: null,
-        expandedOrderId: null,
-      });
+      commitRootAtDepthZero(ROOT_BASE_SNAPSHOT, true);
     }
-  }, [applyNavSnapshot]);
+  }, [replaceNavState, commitRootAtDepthZero, ROOT_BASE_SNAPSHOT]);
+
+  const closeOverlayCleanly = useCallback(() => {
+    if (historyDepthRef.current > 0) {
+      window.history.back();
+      return;
+    }
+    replaceNavState({
+      cartOpen: false,
+      notificationsOpen: false,
+      imageSearchOpen: false,
+      similarSourceProductId: null,
+    });
+  }, [replaceNavState]);
 
   useEffect(() => {
     try {
       const existing = window.history.state;
       if (existing && existing.__vexisoStorefront === true && existing.snapshot) {
-        historyDepthRef.current =
-          typeof existing.depth === "number" ? existing.depth : 0;
+        const d = typeof existing.depth === "number" ? Math.max(0, existing.depth) : 0;
+        historyDepthRef.current = d;
+        navStackRef.current = [existing.snapshot as NavSnapshot];
         applyNavSnapshot(existing.snapshot as NavSnapshot);
       } else {
         window.history.replaceState(
@@ -778,6 +914,7 @@ export default function App() {
           },
           ""
         );
+        navStackRef.current = [currentSnapshotRef.current];
         historyDepthRef.current = 0;
       }
     } catch {
@@ -786,16 +923,45 @@ export default function App() {
 
     const handlePopState = (event: PopStateEvent) => {
       const state = event.state;
+      const pending = pendingRootRedirectRef.current;
+
+      if (pending) {
+        const depth =
+          state && typeof state.depth === "number" ? state.depth : 0;
+        if (depth === 0) {
+          pendingRootRedirectRef.current = null;
+          if (rootRedirectTimerRef.current) {
+            window.clearTimeout(rootRedirectTimerRef.current);
+            rootRedirectTimerRef.current = null;
+          }
+          commitRootAtDepthZero(pending.snapshot, pending.scrollTop);
+          return;
+        }
+      }
+
       if (state && state.__vexisoStorefront === true && state.snapshot) {
-        historyDepthRef.current =
-          typeof state.depth === "number" ? state.depth : 0;
-        applyNavSnapshot(state.snapshot as NavSnapshot);
+        const d = typeof state.depth === "number" ? Math.max(0, state.depth) : 0;
+        historyDepthRef.current = d;
+        const snap = state.snapshot as NavSnapshot;
+        if (navStackRef.current.length > d + 1) {
+          navStackRef.current = navStackRef.current.slice(0, d + 1);
+        } else if (navStackRef.current.length <= d) {
+          navStackRef.current = [...navStackRef.current, snap];
+        } else {
+          navStackRef.current[d] = snap;
+        }
+        applyNavSnapshot(snap);
       }
     };
 
     window.addEventListener("popstate", handlePopState);
-    return () => window.removeEventListener("popstate", handlePopState);
-  }, [applyNavSnapshot]);
+    return () => {
+      window.removeEventListener("popstate", handlePopState);
+      if (rootRedirectTimerRef.current) {
+        window.clearTimeout(rootRedirectTimerRef.current);
+      }
+    };
+  }, [applyNavSnapshot, commitRootAtDepthZero]);
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [activeTopBanner, setActiveTopBanner] =
@@ -1245,25 +1411,8 @@ export default function App() {
   };
 
   const goHome = useCallback(() => {
-    pushNavState(
-      {
-        view: "home",
-        searchPageOpen: false,
-        searchQuery: "",
-        selectedCategory: null,
-        collectionMode: null,
-        searchInitialSort: "recommended",
-        activeProductId: null,
-        accountInitialOrderFilter: null,
-        expandedOrderId: null,
-        cartOpen: false,
-        notificationsOpen: false,
-        imageSearchOpen: false,
-        similarSourceProductId: null,
-      },
-      { scrollTop: true }
-    );
-  }, [pushNavState]);
+    clearStackToRoot({}, { scrollTop: true });
+  }, [clearStackToRoot]);
 
   const handleOpenSearchPage = useCallback(() => {
     pushNavState({
@@ -1989,11 +2138,7 @@ export default function App() {
   const handleLogout = () => {
     setActiveUserId(null);
     setPendingCheckoutIntent(false);
-    pushNavState({
-      view: "home",
-      accountInitialOrderFilter: null,
-      expandedOrderId: null,
-    });
+    clearStackToRoot({}, { scrollTop: true });
     showToast(
       language === "bn" ? "সফলভাবে লগ আউট হয়েছে" : "Logged out successfully"
     );
@@ -2073,16 +2218,16 @@ export default function App() {
     activeStore.deliveryOutsideDhaka !== null;
 
   const footerColCount =
-    1 +
+    2 +
     (dynamicCategories.length > 0 ? 1 : 0) +
     (hasFooterContactOrDelivery ? 1 : 0);
 
   const footerGridClass =
-    footerColCount >= 3
+    footerColCount >= 4
+      ? "sm:grid-cols-2 lg:grid-cols-4"
+      : footerColCount === 3
       ? "sm:grid-cols-2 lg:grid-cols-3"
-      : footerColCount === 2
-      ? "sm:grid-cols-2"
-      : "grid-cols-1";
+      : "sm:grid-cols-2";
 
   const mergedMessages = useMemo<StoreNotification[]>(() => {
     const readSet = new Set(readDbMessageIds);
@@ -2311,7 +2456,7 @@ export default function App() {
             onOpenProductById={handleOpenProductById}
             onBackHome={stepBack}
             onOpenAccountOrders={() => {
-              pushNavState(
+              clearStackToRoot(
                 {
                   view: "account",
                   accountInitialOrderFilter: "all",
@@ -2366,6 +2511,7 @@ export default function App() {
           <AccountPage
             storeId={activeStore.id}
             storeName={activeStore.name}
+            primaryColor={activeStore.primaryColor}
             currentUser={currentUser}
             avatarUrl={activeAvatarUrl}
             language={language}
@@ -2379,9 +2525,13 @@ export default function App() {
             wishlistProducts={wishlistProducts}
             initialOrderFilter={accountInitialOrderFilter}
             expandedOrderId={expandedOrderId}
-            onToggleExpandOrder={(nextId) =>
-              pushNavState({ expandedOrderId: nextId })
-            }
+            onToggleExpandOrder={(nextId) => {
+              if (nextId) {
+                pushNavState({ expandedOrderId: nextId });
+              } else if (expandedOrderId) {
+                stepBack();
+              }
+            }}
             onReorderOrder={handleReorderOrder}
             onSubmitReview={handleSubmitOrderReview}
             onUpdateReview={handleUpdateOrderReview}
@@ -2401,13 +2551,26 @@ export default function App() {
             onOpenRecentlyViewed={() => {
               pushNavState({ view: "recently_viewed" }, { scrollTop: true });
             }}
-            onOrdersFilterChange={(nextFilter) =>
-              pushNavState({
-                view: "account",
-                accountInitialOrderFilter: nextFilter,
-                expandedOrderId: nextFilter === null ? null : expandedOrderId,
-              })
-            }
+            onOrdersFilterChange={(nextFilter) => {
+              if (nextFilter === null) {
+                stepBack();
+                return;
+              }
+              if (accountInitialOrderFilter === null) {
+                pushNavState({
+                  view: "account",
+                  accountInitialOrderFilter: nextFilter,
+                  expandedOrderId: null,
+                });
+              } else {
+                replaceNavState({
+                  view: "account",
+                  accountInitialOrderFilter: nextFilter,
+                  expandedOrderId: null,
+                });
+              }
+            }}
+            onBackOrders={stepBack}
             onRemoveWishlist={handleRemoveWishlist}
             onFindSimilar={(p) =>
               pushNavState({ similarSourceProductId: p.id })
@@ -2556,6 +2719,51 @@ export default function App() {
               )}
             </div>
           )}
+
+          {/* Legal & Store Policies Links (Dynamic Seller Policy or Auto-Defaulted for Every Store) */}
+          <div className="space-y-2">
+            <p className="font-semibold text-zinc-900 text-xs">
+              {t.legalPoliciesHeading}
+            </p>
+            <ul className="space-y-1.5 text-xs text-zinc-600">
+              <li>
+                <button
+                  type="button"
+                  onClick={() => setActivePolicyKey("terms")}
+                  className="hover:text-brand transition-colors text-left"
+                >
+                  {t.termsAndConditions}
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => setActivePolicyKey("privacy")}
+                  className="hover:text-brand transition-colors text-left"
+                >
+                  {t.privacyPolicy}
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => setActivePolicyKey("refund")}
+                  className="hover:text-brand transition-colors text-left"
+                >
+                  {t.returnRefundPolicy}
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => setActivePolicyKey("shipping")}
+                  className="hover:text-brand transition-colors text-left"
+                >
+                  {t.shippingDeliveryPolicy}
+                </button>
+              </li>
+            </ul>
+          </div>
         </div>
         <div className="border-t border-zinc-100 py-3.5 px-4 sm:px-5 text-center text-xs text-zinc-500">
           © {new Date().getFullYear()}
@@ -2573,35 +2781,15 @@ export default function App() {
           language={language}
           onSelectHome={goHome}
           onSelectMessages={() => {
-            pushNavState(
-              {
-                view: "messages",
-                searchPageOpen: false,
-                cartOpen: false,
-                notificationsOpen: false,
-              },
-              { scrollTop: true }
-            );
+            clearStackToRoot({ view: "messages" }, { scrollTop: true });
           }}
-          onSelectCart={() =>
-            pushNavState({
-              cartOpen: true,
-              notificationsOpen: false,
-              searchPageOpen: false,
-            })
-          }
+          onSelectCart={() => {
+            const rootBaseView =
+              view === "messages" || view === "account" ? view : "home";
+            clearStackToRoot({ view: rootBaseView, cartOpen: true });
+          }}
           onSelectAccount={() => {
-            pushNavState(
-              {
-                view: "account",
-                accountInitialOrderFilter: null,
-                expandedOrderId: null,
-                searchPageOpen: false,
-                cartOpen: false,
-                notificationsOpen: false,
-              },
-              { scrollTop: true }
-            );
+            clearStackToRoot({ view: "account" }, { scrollTop: true });
           }}
         />
       )}
@@ -2627,12 +2815,12 @@ export default function App() {
         notifications={storeNotifications}
         isLoading={isLoadingStoreNotifications}
         language={language}
-        onClose={stepBack}
+        onClose={closeOverlayCleanly}
         onRefresh={() => void loadStoreNotifications()}
         onMarkRead={handleMarkStoreNotificationRead}
         onMarkAllRead={handleMarkAllStoreNotificationsRead}
         onOpenOrderNotification={(orderId) => {
-          pushNavState(
+          replaceNavState(
             {
               notificationsOpen: false,
               searchPageOpen: false,
@@ -2650,11 +2838,24 @@ export default function App() {
               products.find((p) => p.id === productId) ||
               productCacheRef.current.get(productId);
             if (found) {
-              handleOpenProduct(found);
+              productCacheRef.current.set(found.id, found);
+              replaceNavState(
+                {
+                  view: "product",
+                  previousView: view === "product" ? previousView : view,
+                  activeProductId: found.id,
+                  notificationsOpen: false,
+                  searchPageOpen: false,
+                  cartOpen: false,
+                  imageSearchOpen: false,
+                  similarSourceProductId: null,
+                },
+                { scrollTop: true }
+              );
               return;
             }
           }
-          pushNavState({ notificationsOpen: false });
+          closeOverlayCleanly();
         }}
       />
 
@@ -2664,7 +2865,7 @@ export default function App() {
         products={products}
         wishlistIds={wishlistIds}
         language={language}
-        onClose={stepBack}
+        onClose={closeOverlayCleanly}
         onOpenProduct={handleOpenProduct}
         onQuickAdd={(product) => addItemToCart(product, null, 1, false)}
         onToggleWishlist={handleToggleWishlist}
@@ -2677,7 +2878,7 @@ export default function App() {
         allProducts={products}
         wishlistIds={wishlistIds}
         language={language}
-        onClose={stepBack}
+        onClose={closeOverlayCleanly}
         onOpenProduct={handleOpenProduct}
         onQuickAdd={(product) => addItemToCart(product, null, 1, false)}
         onToggleWishlist={handleToggleWishlist}
@@ -2696,8 +2897,17 @@ export default function App() {
         onUpdateQty={handleUpdateCartQty}
         onRemoveItem={handleRemoveCartItem}
         onOpenProductById={handleOpenProductById}
-        onClose={stepBack}
+        onClose={closeOverlayCleanly}
         onProceedCheckout={requireAuthOrProceedCheckout}
+      />
+
+      {/* Storefront Footer Legal Policy Modal */}
+      <PolicyModal
+        isOpen={activePolicyKey !== null}
+        policyKey={activePolicyKey}
+        store={activeStore}
+        language={language}
+        onClose={() => setActivePolicyKey(null)}
       />
 
       {/* Mandatory Login / Registration Modal */}
@@ -2732,8 +2942,7 @@ export default function App() {
                 )
               );
               setActiveTopBanner(null);
-              setView("messages");
-              window.scrollTo({ top: 0, behavior: "smooth" });
+              clearStackToRoot({ view: "messages" }, { scrollTop: true });
             }}
             className="flex-1 min-w-0 flex items-start gap-2.5 text-left"
           >

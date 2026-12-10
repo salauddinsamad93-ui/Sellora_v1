@@ -44,7 +44,6 @@ export default function BottomNav({
     label: string;
     icon: React.FC<{ className?: string }>;
     badge?: number;
-    badgeTone?: "red" | "orange";
     onClick: () => void;
   }[] = [
     {
@@ -58,7 +57,6 @@ export default function BottomNav({
       label: labels.messages,
       icon: MessageSquare,
       badge: unreadMessagesCount,
-      badgeTone: "red",
       onClick: onSelectMessages,
     },
     {
@@ -66,7 +64,6 @@ export default function BottomNav({
       label: labels.cart,
       icon: ShoppingCart,
       badge: cartCount,
-      badgeTone: "orange",
       onClick: onSelectCart,
     },
     {
@@ -105,13 +102,7 @@ export default function BottomNav({
                   }`}
                 />
                 {tab.badge !== undefined && tab.badge > 0 && (
-                  <span
-                    className={`absolute -top-1.5 -right-2.5 min-w-[17px] h-[17px] px-1 rounded-full text-[10px] font-bold flex items-center justify-center tabular-nums ring-2 ring-white ${
-                      tab.badgeTone === "red"
-                        ? "bg-[#EF4444] text-white"
-                        : "bg-brand text-brand-fg"
-                    }`}
-                  >
+                  <span className="absolute -top-1.5 -right-2.5 min-w-[17px] h-[17px] px-1 rounded-full text-[10px] font-bold flex items-center justify-center tabular-nums ring-2 ring-white bg-[#EF4444] text-white">
                     {tab.badge > 99 ? "99+" : tab.badge}
                   </span>
                 )}

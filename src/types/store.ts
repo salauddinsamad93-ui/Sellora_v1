@@ -221,6 +221,15 @@ export interface StoreBanner {
   gradient?: string;
 }
 
+export type StorePolicyKey = "terms" | "privacy" | "refund" | "shipping";
+
+export interface StorePolicies {
+  terms?: string;
+  privacy?: string;
+  refund?: string;
+  shipping?: string;
+}
+
 export interface StoreInfo {
   id: string;
   slug: string;
@@ -250,6 +259,7 @@ export interface StoreInfo {
   };
   advancePaymentDiscount: number;
   primaryColor?: string;
+  storePolicies?: StorePolicies;
   createdAt?: string;
   updatedAt?: string;
 }

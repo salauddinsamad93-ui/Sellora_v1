@@ -137,6 +137,110 @@ export function getContrastTextColor(color: string): "#0f172a" | "#ffffff" {
 }
 
 /**
+ * Computes the exact 180-degree opposite (complementary) color via Hex -> HSL -> +180deg -> Hex,
+ * and returns a high-contrast foreground (`#FFFFFF` or `#0F172A`) based on luminance.
+ */
+export function getComplementaryColor(hex: string): {
+  backgroundColor: string;
+  color: "#FFFFFF" | "#0F172A";
+} {
+  const clean = (hex || "").trim();
+  let r = 24;
+  let g = 24;
+  let b = 27;
+
+  const shortHex = /^#([0-9a-fA-F]{3})$/.exec(clean);
+  const fullHex = /^#([0-9a-fA-F]{6})([0-9a-fA-F]{2})?$/.exec(clean);
+  const rgbMatch = /^rgba?\(\s*(\d+)\s*[,\s]\s*(\d+)\s*[,\s]\s*(\d+)/i.exec(clean);
+
+  if (shortHex) {
+    r = parseInt(shortHex[1][0] + shortHex[1][0], 16);
+    g = parseInt(shortHex[1][1] + shortHex[1][1], 16);
+    b = parseInt(shortHex[1][2] + shortHex[1][2], 16);
+  } else if (fullHex) {
+    r = parseInt(fullHex[1].slice(0, 2), 16);
+    g = parseInt(fullHex[1].slice(2, 4), 16);
+    b = parseInt(fullHex[1].slice(4, 6), 16);
+  } else if (rgbMatch) {
+    r = Math.min(255, Math.max(0, Number(rgbMatch[1])));
+    g = Math.min(255, Math.max(0, Number(rgbMatch[2])));
+    b = Math.min(255, Math.max(0, Number(rgbMatch[3])));
+  }
+
+  const rNorm = r / 255;
+  const gNorm = g / 255;
+  const bNorm = b / 255;
+
+  const max = Math.max(rNorm, gNorm, bNorm);
+  const min = Math.min(rNorm, gNorm, bNorm);
+  const delta = max - min;
+
+  let h = 0;
+  const l = (max + min) / 2;
+  const s = delta === 0 ? 0 : delta / (1 - Math.abs(2 * l - 1));
+
+  if (delta !== 0) {
+    if (max === rNorm) {
+      h = 60 * (((gNorm - bNorm) / delta) % 6);
+    } else if (max === gNorm) {
+      h = 60 * ((bNorm - rNorm) / delta + 2);
+    } else {
+      h = 60 * ((rNorm - gNorm) / delta + 4);
+    }
+  }
+  if (h < 0) h += 360;
+
+  // Rotate Hue 180 degrees to find exact complementary hue
+  const compHue = (h + 180) % 360;
+  // For pure grayscale store colors (s === 0), invert lightness so the bar clearly stands out
+  const compS = s;
+  const compL = s === 0 ? (l < 0.5 ? 0.94 : 0.16) : l;
+
+  const c = (1 - Math.abs(2 * compL - 1)) * compS;
+  const x = c * (1 - Math.abs(((compHue / 60) % 2) - 1));
+  const m = compL - c / 2;
+
+  let rPrime = 0;
+  let gPrime = 0;
+  let bPrime = 0;
+
+  if (compHue < 60) {
+    rPrime = c;
+    gPrime = x;
+  } else if (compHue < 120) {
+    rPrime = x;
+    gPrime = c;
+  } else if (compHue < 180) {
+    gPrime = c;
+    bPrime = x;
+  } else if (compHue < 240) {
+    gPrime = x;
+    bPrime = c;
+  } else if (compHue < 300) {
+    rPrime = x;
+    bPrime = c;
+  } else {
+    rPrime = c;
+    bPrime = x;
+  }
+
+  const outR = Math.round((rPrime + m) * 255);
+  const outG = Math.round((gPrime + m) * 255);
+  const outB = Math.round((bPrime + m) * 255);
+
+  const toHex = (val: number) =>
+    Math.min(255, Math.max(0, val)).toString(16).padStart(2, "0");
+
+  const compHex = `#${toHex(outR)}${toHex(outG)}${toHex(outB)}`.toUpperCase();
+  const luminance = (0.299 * outR + 0.587 * outG + 0.114 * outB) / 255;
+
+  return {
+    backgroundColor: compHex,
+    color: luminance >= 0.58 ? "#0F172A" : "#FFFFFF",
+  };
+}
+
+/**
  * Formats the prefix of `store.subdomain` (before the first `.`) in Title Case.
  * Example: "deshbajar.vexiso.com" -> "Deshbajar", "dhaka-mart.vexiso.com" -> "Dhaka Mart".
  */
@@ -678,6 +782,41 @@ export function normalizeSupabaseStore(
       )
     ) || DEFAULT_FALLBACK_THEME_COLOR;
 
+  const rawPolicies = parseJsonIfString<Record<string, unknown>>(
+    row.store_policies ?? settingsObj?.store_policies,
+    {}
+  );
+  const parsedPolicies = {
+    terms:
+      pickString(
+        rawPolicies?.terms,
+        rawPolicies?.terms_and_conditions,
+        rawPolicies?.termsConditions
+      ) || undefined,
+    privacy:
+      pickString(rawPolicies?.privacy, rawPolicies?.privacy_policy) || undefined,
+    refund:
+      pickString(
+        rawPolicies?.refund,
+        rawPolicies?.return_refund_policy,
+        rawPolicies?.refund_policy,
+        rawPolicies?.returns
+      ) || undefined,
+    shipping:
+      pickString(
+        rawPolicies?.shipping,
+        rawPolicies?.shipping_delivery_policy,
+        rawPolicies?.shipping_policy,
+        rawPolicies?.delivery_policy
+      ) || undefined,
+  };
+  const hasAnyPolicy = Boolean(
+    parsedPolicies.terms ||
+      parsedPolicies.privacy ||
+      parsedPolicies.refund ||
+      parsedPolicies.shipping
+  );
+
   return {
     id,
     slug,
@@ -709,6 +848,7 @@ export function normalizeSupabaseStore(
     },
     advancePaymentDiscount,
     primaryColor,
+    storePolicies: hasAnyPolicy ? parsedPolicies : undefined,
     createdAt: typeof row.created_at === "string" ? row.created_at : undefined,
     updatedAt: typeof row.updated_at === "string" ? row.updated_at : undefined,
   };
@@ -1965,7 +2105,7 @@ function parseMediaUrls(raw: unknown): string[] {
 export function isVideoMediaUrl(url: string): boolean {
   const clean = url.trim().toLowerCase();
   if (!clean) return false;
-  if (clean.startsWith("data:video/")) return true;
+  if (clean.startsWith("data:video/") || clean.includes("video/")) return true;
   return /\.(mp4|webm|mov|m4v|ogv|ogg)(\?|#|$)/i.test(clean);
 }
 
@@ -2009,10 +2149,10 @@ export async function uploadReviewMediaToSupabase(
     };
   }
 
-  if (isVideo && file.size > 25 * 1024 * 1024) {
+  if (isVideo && file.size > 15 * 1024 * 1024) {
     return {
       ok: false,
-      errorMessage: "Video file must be under 25MB.",
+      errorMessage: "Video file must be under 15MB.",
     };
   }
 

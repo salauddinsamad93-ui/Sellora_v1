@@ -48,6 +48,9 @@ export interface TranslationDictionary {
   reviewSubmitted: string;
   reviewUpdated: string;
   addPhotosVideo: string;
+  addPhotosOnly: string;
+  maxOneVideoError: string;
+  videoSize15MbError: string;
   uploadingMedia: string;
   selectStarRatingPrompt: string;
   editedLabel: string;
@@ -209,10 +212,16 @@ export interface TranslationDictionary {
   testAlert: string;
   toggleOffSuppressed: string;
 
-  // Footer
+  // Footer & Legal Policies
   categoriesHeading: string;
   moreDepartments: string;
   customerCare: string;
+  legalPoliciesHeading: string;
+  termsAndConditions: string;
+  privacyPolicy: string;
+  returnRefundPolicy: string;
+  shippingDeliveryPolicy: string;
+  close: string;
   allRightsReserved: string;
 }
 
@@ -260,6 +269,9 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
     reviewSubmitted: "Review submitted! Thank you.",
     reviewUpdated: "Review updated! Thank you.",
     addPhotosVideo: "Add Photos / Video",
+    addPhotosOnly: "Add Photos",
+    maxOneVideoError: "Maximum 1 video per review (15MB max).",
+    videoSize15MbError: "Video file must be under 15MB.",
     uploadingMedia: "Uploading media...",
     selectStarRatingPrompt: "Select a star rating (1–5)",
     editedLabel: "Edited",
@@ -421,6 +433,12 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
     categoriesHeading: "Categories",
     moreDepartments: "More Departments",
     customerCare: "Customer Care",
+    legalPoliciesHeading: "Legal & Policies",
+    termsAndConditions: "Terms & Conditions",
+    privacyPolicy: "Privacy Policy",
+    returnRefundPolicy: "Return & Refund Policy",
+    shippingDeliveryPolicy: "Shipping & Delivery Policy",
+    close: "Close",
     allRightsReserved: "All rights reserved.",
   },
 
@@ -467,6 +485,9 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
     reviewSubmitted: "রিভিউ সফলভাবে জমা হয়েছে! ধন্যবাদ।",
     reviewUpdated: "রিভিউ সফলভাবে আপডেট হয়েছে! ধন্যবাদ।",
     addPhotosVideo: "ছবি বা ভিডিও যুক্ত করুন",
+    addPhotosOnly: "ছবি যুক্ত করুন",
+    maxOneVideoError: "প্রতি রিভিউতে সর্বোচ্চ ১টি ভিডিও দেওয়া যাবে (সর্বোচ্চ ১৫MB)।",
+    videoSize15MbError: "ভিডিও ফাইল সর্বোচ্চ ১৫MB-এর মধ্যে হতে হবে।",
     uploadingMedia: "মিডিয়া আপলোড হচ্ছে...",
     selectStarRatingPrompt: "অনুগ্রহ করে স্টার রেটিং দিন (১–৫)",
     editedLabel: "সম্পাদিত",
@@ -628,6 +649,12 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
     categoriesHeading: "ক্যাটাগরি",
     moreDepartments: "আরও বিভাগ",
     customerCare: "কাস্টমার কেয়ার",
+    legalPoliciesHeading: "নীতিমালা ও শর্তাবলী",
+    termsAndConditions: "শর্তাবলী (Terms & Conditions)",
+    privacyPolicy: "গোপনীয়তা নীতি (Privacy Policy)",
+    returnRefundPolicy: "রিটার্ন ও রিফান্ড নীতি",
+    shippingDeliveryPolicy: "শিপিং ও ডেলিভারি নীতি",
+    close: "বন্ধ করুন",
     allRightsReserved: "সর্বস্বত্ব সংরক্ষিত।",
   },
 };

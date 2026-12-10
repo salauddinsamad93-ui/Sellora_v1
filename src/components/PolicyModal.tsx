@@ -1,0 +1,324 @@
+import React, { useEffect } from "react";
+import { X, FileText, Shield, RotateCcw, Truck } from "lucide-react";
+import { StoreInfo, StorePolicyKey } from "../types/store";
+import { formatTaka } from "../utils/formatters";
+import { AppLanguage, getTranslations } from "../utils/i18n";
+
+interface PolicyModalProps {
+  isOpen: boolean;
+  policyKey: StorePolicyKey | null;
+  store: StoreInfo;
+  language: AppLanguage;
+  onClose: () => void;
+}
+
+interface PolicySection {
+  heading: string;
+  body: string;
+}
+
+function buildDefaultPolicySections(
+  policyKey: StorePolicyKey,
+  store: StoreInfo,
+  language: AppLanguage
+): PolicySection[] {
+  const storeName = store.name?.trim() || (language === "bn" ? "আমাদের স্টোর" : "Our Store");
+  const insideFee = formatTaka(store.deliveryFees.insideDhaka);
+  const outsideFee = formatTaka(store.deliveryFees.outsideDhaka);
+  const contactLines = [
+    store.supportEmail ? `Email: ${store.supportEmail}` : null,
+    store.whatsappNumber || store.supportPhone
+      ? `WhatsApp / Phone: ${store.whatsappNumber || store.supportPhone}`
+      : null,
+    store.address ? `Address: ${store.address}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  if (language === "bn") {
+    switch (policyKey) {
+      case "terms":
+        return [
+          {
+            heading: "১. সাধারণ শর্তাবলী",
+            body: `${storeName} থেকে অর্ডার করার মাধ্যমে আপনি আমাদের স্টোরের ক্রয়, মূল্য এবং ডেলিভারি সংক্রান্ত শর্তাবলীতে সম্মতি প্রদান করছেন। পণ্যের প্রাপ্যতা ও স্টক অনুযায়ী অর্ডার প্রক্রিয়াকরণ করা হয়।`,
+          },
+          {
+            heading: "২. অর্ডার কনফার্মেশন ও ১২ ঘণ্টা উইন্ডো",
+            body: `অর্ডার প্লেস করার পর ১২ ঘণ্টা পর্যন্ত অর্ডারটি পেন্ডিং অবস্থায় থাকে—এই সময়ের মধ্যে আপনি "আমার অর্ডার" থেকে নিজেই অর্ডার বাতিল করতে পারবেন। ১২ ঘণ্টা অতিক্রম হলে অর্ডারটি স্বয়ংক্রিয়ভাবে কনফার্ম হয়ে প্যাকিংয়ের জন্য প্রেরিত হয়।`,
+          },
+          {
+            heading: "৩. মূল্য ও পেমেন্ট",
+            body: `সকল পণ্যের মূল্য বাংলাদেশী টাকায় (৳) প্রদর্শিত হয়। আপনি ক্যাশ অন ডেলিভারি (COD) অথবা বিকাশ / নগদ অগ্রিম পেমেন্টের মাধ্যমে মূল্য পরিশোধ করতে পারবেন।`,
+          },
+          {
+            heading: "৪. যোগাযোগ",
+            body:
+              contactLines ||
+              `${storeName}-এর কাস্টমার কেয়ার টিমের সাথে মেসেজ বা সাপোর্ট চ্যানেলের মাধ্যমে যোগাযোগ করুন।`,
+          },
+        ];
+
+      case "privacy":
+        return [
+          {
+            heading: "১. সংগৃহীত তথ্য",
+            body: `${storeName} শুধুমাত্র আপনার অর্ডার সম্পন্ন ও ডেলিভারি নিশ্চিত করার জন্য আপনার নাম, মোবাইল নম্বর, ডেলিভারি ঠিকানা এবং ঐচ্ছিক ইমেইল তথ্য সংগ্রহ করে।`,
+          },
+          {
+            heading: "২. তথ্যের ব্যবহার ও সুরক্ষা",
+            body: `আপনার ব্যক্তিগত তথ্য কুরিয়ার ডেলিভারি, অর্ডার স্ট্যাটাস আপডেট এবং কাস্টমার সাপোর্টের কাজে ব্যবহৃত হয়। কোনো তৃতীয় পক্ষের কাছে আপনার ব্যক্তিগত তথ্য বিক্রয় বা অপ্রয়োজনে শেয়ার করা হয় না।`,
+          },
+          {
+            heading: "৩. ক্রেতা রিভিউ ও মিডিয়া",
+            body: `পণ্য গ্রহণের পর আপনি যে রিভিউ, ছবি বা ভিডিও শেয়ার করেন তা স্টোরের অন্যান্য ক্রেতাদের সহায়তার জন্য পণ্যের পেজে প্রদর্শিত হয়।`,
+          },
+          {
+            heading: "৪. গোপনীয়তা সংক্রান্ত যোগাযোগ",
+            body:
+              contactLines ||
+              `আপনার তথ্য সংশোধন বা গোপনীয়তা সংক্রান্ত প্রশ্নের জন্য ${storeName} সাপোর্টে যোগাযোগ করুন।`,
+          },
+        ];
+
+      case "refund":
+        return [
+          {
+            heading: "১. ১২ ঘণ্টা ফ্রি বাতিল সুবিধা",
+            body: `অর্ডার প্লেস করার ১২ ঘণ্টার মধ্যে কোনো চার্জ ছাড়াই আপনি "আমার অর্ডার" বিভাগ থেকে অর্ডারটি বাতিল করতে পারবেন।`,
+          },
+          {
+            heading: "২. পণ্য রিটার্ন ও প্রতিস্থাপনের শর্ত",
+            body: `ডেলিভারির সময় ক্ষতিগ্রস্ত, ত্রুটিপূর্ণ বা ভুল পণ্য পেলে অনুগ্রহ করে ডেলিভারি রাইডারের সামনে অথবা পণ্য গ্রহণের ৪৮ ঘণ্টার মধ্যে ছবি/ভিডিও প্রমাণসহ ${storeName}-এ জানান। ব্যবহৃত বা সিল-খোলা পণ্য রিটার্নযোগ্য নয় (ত্রুটিপূর্ণ না হলে)।`,
+          },
+          {
+            heading: "৩. রিফান্ড প্রক্রিয়া",
+            body: `অগ্রিম পেমেন্টকৃত অর্ডার বাতিল বা যাচাইকৃত রিটার্নের ক্ষেত্রে ৩–৫ কার্যদিবসের মধ্যে আপনার ব্যবহৃত বিকাশ/নগদ নম্বরে রিফান্ড সম্পন্ন করা হবে।`,
+          },
+          {
+            heading: "৪. রিটার্ন সাপোর্ট",
+            body:
+              contactLines ||
+              `রিটার্ন বা রিফান্ড অনুরোধের জন্য আপনার অর্ডার কোডসহ ${storeName} কাস্টমার কেয়ারে যোগাযোগ করুন।`,
+          },
+        ];
+
+      case "shipping":
+        return [
+          {
+            heading: "১. ডেলিভারি চার্জ",
+            body: `${storeName}-এ ঢাকার ভেতরে ডেলিভারি চার্জ ${insideFee} এবং ঢাকার বাইরে সারাদেশে ডেলিভারি চার্জ ${outsideFee}।`,
+          },
+          {
+            heading: "২. ডেলিভারির সময়সীমা",
+            body: `অর্ডার কনফার্ম হওয়ার পর সাধারণত ঢাকার ভেতরে ১–২ কার্যদিবস এবং ঢাকার বাইরে ২–৪ কার্যদিবসের মধ্যে ডেলিভারি সম্পন্ন হয়।`,
+          },
+          {
+            heading: "৩. অর্ডার ট্র্যাকিং ও গ্রহণ",
+            body: `শিপিং আপডেট "আমার অর্ডার" এবং ইন-অ্যাপ নোটিফিকেশনের মাধ্যমে পাওয়া যাবে। পার্সেল গ্রহণের সময় প্যাকেজিং যাচাই করে নেওয়ার অনুরোধ রইল।`,
+          },
+          {
+            heading: "৪. ডেলিভারি সহায়তা",
+            body:
+              contactLines ||
+              `ডেলিভারি সংক্রান্ত যেকোনো প্রশ্নে ${storeName} সাপোর্ট টিমের সাথে যোগাযোগ করুন।`,
+          },
+        ];
+    }
+  }
+
+  switch (policyKey) {
+    case "terms":
+      return [
+        {
+          heading: "1. Acceptance of Terms",
+          body: `By browsing or placing an order with ${storeName}, you agree to these Terms & Conditions governing product availability, pricing, order processing, and delivery across Bangladesh.`,
+        },
+        {
+          heading: "2. 12-Hour Order Window & Auto-Confirmation",
+          body: `Every new order remains in a 12-hour Pending Window during which you may self-cancel free of charge from My Orders. After 12 hours, the order auto-confirms for packing and dispatch.`,
+        },
+        {
+          heading: "3. Pricing & Payments",
+          body: `All prices are listed in Bangladeshi Taka (৳). ${storeName} accepts Cash on Delivery (COD) as well as advance payment via bKash or Nagad where available.`,
+        },
+        {
+          heading: "4. Store Contact Information",
+          body:
+            contactLines ||
+            `For order inquiries, please reach out through ${storeName}'s customer care channels.`,
+        },
+      ];
+
+    case "privacy":
+      return [
+        {
+          heading: "1. Information We Collect",
+          body: `${storeName} collects only the details required to fulfill your order—such as your full name, mobile number, delivery address, and optional email address.`,
+        },
+        {
+          heading: "2. How Your Data Is Used",
+          body: `Your details are used strictly to process orders, coordinate courier delivery, send order status notifications, and assist with customer care. ${storeName} never sells your personal information to third parties.`,
+        },
+        {
+          heading: "3. Verified Reviews & Media",
+          body: `Product ratings, written comments, photos, and videos you submit on delivered orders are displayed publicly on product pages to help fellow shoppers make informed decisions.`,
+        },
+        {
+          heading: "4. Privacy Inquiries",
+          body:
+            contactLines ||
+            `If you wish to update your account information or have privacy questions, please contact ${storeName} support.`,
+        },
+      ];
+
+    case "refund":
+      return [
+        {
+          heading: "1. Free 12-Hour Cancellation",
+          body: `You may cancel any pending order within 12 hours of placement at no cost directly from the My Orders section.`,
+        },
+        {
+          heading: "2. Eligible Returns & Exchanges",
+          body: `If you receive a damaged, defective, or incorrect item, notify ${storeName} within 48 hours of delivery with photos or unboxing video proof. Returned items must include original packaging and accessories.`,
+        },
+        {
+          heading: "3. Refund Timeline",
+          body: `Approved refunds for cancelled advance-paid orders or verified returns are processed within 3–5 business days back to your original bKash or Nagad account.`,
+        },
+        {
+          heading: "4. Return Support Desk",
+          body:
+            contactLines ||
+            `Please include your order code when contacting ${storeName} customer care for returns.`,
+        },
+      ];
+
+    case "shipping":
+      return [
+        {
+          heading: "1. Standard Delivery Charges",
+          body: `${storeName} offers nationwide delivery across all 64 districts: Inside Dhaka is ${insideFee}, and Outside Dhaka is ${outsideFee}.`,
+        },
+        {
+          heading: "2. Estimated Delivery Time",
+          body: `Once your order confirms after the 12-hour window, delivery typically takes 1–2 business days inside Dhaka and 2–4 business days outside Dhaka.`,
+        },
+        {
+          heading: "3. Order Tracking & Inspection",
+          body: `Track live order milestones anytime under My Orders and in-app notifications. Please inspect your parcel packaging upon arrival.`,
+        },
+        {
+          heading: "4. Shipping Support",
+          body:
+            contactLines ||
+            `For urgent delivery updates, please contact ${storeName} customer support.`,
+        },
+      ];
+  }
+}
+
+export default function PolicyModal({
+  isOpen,
+  policyKey,
+  store,
+  language,
+  onClose,
+}: PolicyModalProps) {
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handleKey);
+    return () => window.removeEventListener("keydown", handleKey);
+  }, [isOpen, onClose]);
+
+  if (!isOpen || !policyKey) return null;
+
+  const t = getTranslations(language);
+
+  const metaMap: Record<
+    StorePolicyKey,
+    { title: string; icon: React.FC<{ className?: string }> }
+  > = {
+    terms: { title: t.termsAndConditions, icon: FileText },
+    privacy: { title: t.privacyPolicy, icon: Shield },
+    refund: { title: t.returnRefundPolicy, icon: RotateCcw },
+    shipping: { title: t.shippingDeliveryPolicy, icon: Truck },
+  };
+
+  const { title, icon: Icon } = metaMap[policyKey];
+  const customPolicyText = store.storePolicies?.[policyKey]?.trim();
+  const defaultSections = buildDefaultPolicySections(policyKey, store, language);
+
+  return (
+    <div
+      className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-0 sm:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+    >
+      <div
+        className="fixed inset-0 bg-zinc-950/60 backdrop-blur-[2px]"
+        onClick={onClose}
+      />
+
+      <div className="relative w-full max-w-lg bg-white rounded-t-2xl sm:rounded-2xl border border-zinc-200 shadow-2xl max-h-[85vh] flex flex-col overflow-hidden">
+        <div className="px-4 sm:px-5 py-3.5 border-b border-zinc-200 flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="w-8 h-8 rounded-lg bg-brand/10 text-brand flex items-center justify-center shrink-0">
+              <Icon className="w-4 h-4" />
+            </span>
+            <div className="min-w-0">
+              <h2 className="text-sm sm:text-base font-bold text-zinc-950 truncate">
+                {title}
+              </h2>
+              {store.name && (
+                <p className="text-[11px] text-zinc-500 truncate">{store.name}</p>
+              )}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={t.close}
+            className="w-8 h-8 rounded-lg hover:bg-zinc-100 text-zinc-500 hover:text-zinc-900 flex items-center justify-center shrink-0 transition-colors"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
+          {customPolicyText ? (
+            <div className="text-xs sm:text-sm text-zinc-700 leading-relaxed whitespace-pre-line break-words">
+              {customPolicyText}
+            </div>
+          ) : (
+            defaultSections.map((section) => (
+              <section key={section.heading} className="space-y-1">
+                <h3 className="text-xs sm:text-sm font-bold text-zinc-900">
+                  {section.heading}
+                </h3>
+                <p className="text-xs sm:text-sm text-zinc-600 leading-relaxed break-words">
+                  {section.body}
+                </p>
+              </section>
+            ))
+          )}
+        </div>
+
+        <div className="px-4 sm:px-5 py-3 border-t border-zinc-200 bg-[#fafafa] flex justify-end shrink-0">
+          <button
+            type="button"
+            onClick={onClose}
+            className="h-9 px-4 rounded-lg bg-brand hover:bg-brand-hover text-brand-fg text-xs sm:text-sm font-semibold transition-colors"
+          >
+            {t.close}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

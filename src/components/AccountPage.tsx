@@ -39,6 +39,7 @@ import {
 } from "../types/store";
 import { formatTaka, normalizeBDPhone } from "../utils/formatters";
 import {
+  getComplementaryColor,
   getProductImageUrl,
   isVideoMediaUrl,
   uploadReviewMediaToSupabase,
@@ -77,6 +78,7 @@ export interface UpdateOrderReviewPayload {
 interface AccountPageProps {
   storeId: string;
   storeName: string;
+  primaryColor?: string;
   currentUser: CustomerUser | null;
   avatarUrl: string | null;
   language: AppLanguage;
@@ -106,6 +108,7 @@ interface AccountPageProps {
   onOpenProduct: (product: Product) => void;
   onOpenRecentlyViewed: () => void;
   onOrdersFilterChange?: (filter: OrderBucketFilter | null) => void;
+  onBackOrders?: () => void;
   onRemoveWishlist: (productId: string) => void;
   onFindSimilar: (product: Product) => void;
   onBackHome: () => void;
@@ -611,6 +614,25 @@ function OrderHistoryCard({
               const existingReview = isDelivered
                 ? findExistingReview(resolvedProductId, item.name)
                 : undefined;
+              const existingMediaUrls = Array.isArray(existingReview?.media_urls)
+                ? existingReview.media_urls
+                : [];
+              const productVideoCount = customerReviews.filter((r) => {
+                const matchesProd = resolvedProductId
+                  ? r.product_id === resolvedProductId
+                  : r.product_name.trim().toLowerCase() ===
+                    item.name.trim().toLowerCase();
+                return (
+                  matchesProd &&
+                  Array.isArray(r.media_urls) &&
+                  r.media_urls.some(isVideoMediaUrl)
+                );
+              }).length;
+              const editingReviewHasVideo = Boolean(
+                editingReviewId && existingMediaUrls.some(isVideoMediaUrl)
+              );
+              const canIncludeVideoForProduct =
+                productVideoCount < 10 || editingReviewHasVideo;
               const isWritingThisReview = openReviewKey === itemReviewKey;
 
               const handleOpenItem = () => {
@@ -627,14 +649,36 @@ function OrderHistoryCard({
 
                 setReviewError(null);
                 setIsUploadingMedia(true);
+                let draftHasVideo = reviewMediaUrls.some(isVideoMediaUrl);
                 try {
                   const uploaded: string[] = [];
                   for (const file of files) {
+                    const isVideoFile = file.type.startsWith("video/");
+                    if (isVideoFile) {
+                      if (!canIncludeVideoForProduct) {
+                        setReviewError(
+                          language === "bn"
+                            ? "এই পণ্যে সর্বোচ্চ ১০টি রিভিউ ভিডিওর সীমা পূর্ণ হয়েছে। আপনি ছবি যুক্ত করতে পারবেন।"
+                            : "This product has reached the 10 review video limit. You can still upload photos."
+                        );
+                        continue;
+                      }
+                      if (draftHasVideo) {
+                        setReviewError(t.maxOneVideoError);
+                        continue;
+                      }
+                      if (file.size > 15 * 1024 * 1024) {
+                        setReviewError(t.videoSize15MbError);
+                        continue;
+                      }
+                    }
+
                     const res = await uploadReviewMediaToSupabase(
                       file,
                       storeId
                     );
                     if (res.ok && res.url) {
+                      if (isVideoFile) draftHasVideo = true;
                       uploaded.push(res.url);
                     } else if (res.errorMessage) {
                       setReviewError(res.errorMessage);
@@ -703,9 +747,6 @@ function OrderHistoryCard({
                 }
               };
 
-              const existingMediaUrls = Array.isArray(existingReview?.media_urls)
-                ? existingReview.media_urls
-                : [];
               const wasEdited = Boolean(
                 existingReview?.updated_at &&
                   existingReview.updated_at !== existingReview.created_at
@@ -840,12 +881,16 @@ function OrderHistoryCard({
                             className="w-full p-2.5 rounded-lg border border-zinc-300 bg-white text-xs sm:text-sm text-zinc-900 focus:border-brand outline-none resize-none"
                           />
 
-                          {/* Photo & Video Upload + Removable Thumbnails */}
+                          {/* Photo / Video Upload + Removable Thumbnails */}
                           <div className="space-y-2">
                             <input
                               ref={mediaInputRef}
                               type="file"
-                              accept="image/*,video/*"
+                              accept={
+                                canIncludeVideoForProduct
+                                  ? "image/*,video/*"
+                                  : "image/*"
+                              }
                               multiple
                               onChange={handleReviewMediaSelect}
                               className="hidden"
@@ -867,7 +912,9 @@ function OrderHistoryCard({
                                 <span>
                                   {isUploadingMedia
                                     ? t.uploadingMedia
-                                    : t.addPhotosVideo}
+                                    : canIncludeVideoForProduct
+                                    ? t.addPhotosVideo
+                                    : t.addPhotosOnly}
                                 </span>
                               </button>
                             </div>
@@ -895,10 +942,10 @@ function OrderHistoryCard({
                                           </span>
                                         </>
                                       ) : (
-                                        <img
+                                        <ProductVisual
                                           src={url}
                                           alt={`Review attachment ${mIdx + 1}`}
-                                          className="w-full h-full object-cover bg-white"
+                                          className="bg-white"
                                         />
                                       )}
                                       <button
@@ -1161,6 +1208,7 @@ function OrderHistoryCard({
 export default function AccountPage({
   storeId,
   storeName,
+  primaryColor = "#18181b",
   currentUser,
   avatarUrl,
   language,
@@ -1186,6 +1234,7 @@ export default function AccountPage({
   onOpenProduct,
   onOpenRecentlyViewed,
   onOrdersFilterChange,
+  onBackOrders,
   onRemoveWishlist,
   onFindSimilar,
   onBackHome,
@@ -1202,6 +1251,10 @@ export default function AccountPage({
     string | null
   >(null);
 
+  useEffect(() => {
+    setOrdersViewFilterState(initialOrderFilter);
+  }, [initialOrderFilter]);
+
   const activeExpandedOrderId =
     controlledExpandedOrderId !== undefined
       ? controlledExpandedOrderId
@@ -1216,7 +1269,7 @@ export default function AccountPage({
     setOrdersViewFilterState(next);
     onOrdersFilterChange?.(next);
     if (next === null) {
-      setExpandedOrder(null);
+      setInternalExpandedOrderId(null);
     }
   };
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -1341,7 +1394,7 @@ export default function AccountPage({
       icon: Clock,
       count: bucketCounts.pending_12h,
       circleTone: "bg-amber-50 text-amber-600 group-hover:bg-amber-100",
-      badgeTone: "bg-amber-500 text-white",
+      badgeTone: "bg-[#EF4444] text-white",
       labelHoverTone: "group-hover:text-amber-700",
     },
     {
@@ -1350,7 +1403,7 @@ export default function AccountPage({
       icon: Package,
       count: bucketCounts.to_ship,
       circleTone: "bg-sky-50 text-sky-600 group-hover:bg-sky-100",
-      badgeTone: "bg-sky-500 text-white",
+      badgeTone: "bg-[#EF4444] text-white",
       labelHoverTone: "group-hover:text-sky-700",
     },
     {
@@ -1359,7 +1412,7 @@ export default function AccountPage({
       icon: Truck,
       count: bucketCounts.to_receive,
       circleTone: "bg-indigo-50 text-indigo-600 group-hover:bg-indigo-100",
-      badgeTone: "bg-indigo-500 text-white",
+      badgeTone: "bg-[#EF4444] text-white",
       labelHoverTone: "group-hover:text-indigo-700",
     },
     {
@@ -1368,7 +1421,7 @@ export default function AccountPage({
       icon: Star,
       count: bucketCounts.to_review,
       circleTone: "bg-emerald-50 text-emerald-600 group-hover:bg-emerald-100",
-      badgeTone: "bg-emerald-500 text-white",
+      badgeTone: "bg-[#EF4444] text-white",
       labelHoverTone: "group-hover:text-emerald-700",
     },
     {
@@ -1377,7 +1430,7 @@ export default function AccountPage({
       icon: RotateCcw,
       count: bucketCounts.returns_cancellations,
       circleTone: "bg-rose-50 text-rose-600 group-hover:bg-rose-100",
-      badgeTone: "bg-rose-500 text-white",
+      badgeTone: "bg-[#EF4444] text-white",
       labelHoverTone: "group-hover:text-rose-700",
     },
   ];
@@ -1482,7 +1535,11 @@ export default function AccountPage({
                   type="button"
                   onClick={() => {
                     exitOrderSelectMode();
-                    setOrdersViewFilter(null);
+                    if (onBackOrders) {
+                      onBackOrders();
+                    } else {
+                      setOrdersViewFilter(null);
+                    }
                   }}
                   aria-label="Back to Account Profile Hub"
                   className="w-9 h-9 rounded-lg hover:bg-zinc-100 text-zinc-800 flex items-center justify-center shrink-0 transition-colors"
@@ -1858,20 +1915,21 @@ export default function AccountPage({
           </button>
         </div>
 
-        {/* Clean Single Quick Link: Wishlist (Vouchers completely removed) */}
+        {/* Complementary-Color Quick Link Bar: Wishlist */}
         <div className="pt-1">
           <button
             type="button"
             onClick={() => setWishlistOpen(true)}
-            className="w-full sm:w-auto sm:min-w-[220px] bg-brand-fg/10 hover:bg-brand-fg/15 rounded-xl px-4 py-2.5 flex items-center justify-between gap-4 transition-colors text-left"
+            style={getComplementaryColor(primaryColor || "#18181b")}
+            className="w-full sm:w-auto sm:min-w-[220px] rounded-xl px-4 py-2.5 flex items-center justify-between gap-4 shadow-sm hover:opacity-95 active:scale-[0.99] transition-all text-left"
           >
             <div className="flex items-center gap-2 min-w-0">
-              <Heart className="w-4 h-4 text-brand-fg shrink-0" />
-              <span className="text-xs sm:text-sm font-semibold text-brand-fg truncate">
+              <Heart className="w-4 h-4 shrink-0" />
+              <span className="text-xs sm:text-sm font-semibold truncate">
                 {t.wishlist}
               </span>
             </div>
-            <span className="text-sm font-extrabold text-brand-fg tabular-nums">
+            <span className="text-sm font-extrabold tabular-nums">
               {wishlistProducts.length}
             </span>
           </button>

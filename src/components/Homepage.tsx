@@ -348,11 +348,9 @@ export default function Homepage({
             !currentSlide.category &&
             !currentSlide.searchQuery ? (
               <div className="relative rounded-xl overflow-hidden bg-zinc-900 h-[156px] sm:h-[230px] md:h-[260px] shadow-xs">
-                <img
+                <ProductVisual
                   src={currentSlide.image}
                   alt={currentSlide.title || "Store banner"}
-                  referrerPolicy="no-referrer"
-                  loading="lazy"
                   className="w-full h-full object-cover"
                 />
                 {(currentSlide.title || currentSlide.subtitle) && (
