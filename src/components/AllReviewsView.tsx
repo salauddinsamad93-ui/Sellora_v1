@@ -470,7 +470,7 @@ export default function AllReviewsView({
                     </div>
                   )}
 
-                  {/* Read-Only Daraz-Style Seller Response Box */}
+                  {/* Read-Only Seller Response Box */}
                   {review.seller_reply && (
                     <div className="mt-2 ml-2 sm:ml-4 bg-[#f8f9fa] border-l-[3px] border-brand rounded-r-lg p-3 sm:p-3.5 space-y-1.5">
                       <div className="flex items-center justify-between gap-2 flex-wrap">

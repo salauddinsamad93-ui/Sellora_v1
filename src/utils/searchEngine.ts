@@ -223,7 +223,7 @@ export function searchProducts(
 }
 
 /**
- * Generates clean Daraz-style vertical text search phrase suggestions
+ * Generates clean vertical text search phrase suggestions
  * (no product cards/prices in dropdown).
  */
 export function getSearchSuggestions(

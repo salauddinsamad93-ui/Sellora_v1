@@ -1,5 +1,12 @@
 import React, { useEffect } from "react";
-import { X, FileText, Shield, RotateCcw, Truck } from "lucide-react";
+import {
+  X,
+  FileText,
+  Shield,
+  RotateCcw,
+  Truck,
+  Wallet,
+} from "lucide-react";
 import { StoreInfo, StorePolicyKey } from "../types/store";
 import { formatTaka } from "../utils/formatters";
 import { AppLanguage, getTranslations } from "../utils/i18n";
@@ -17,14 +24,19 @@ interface PolicySection {
   body: string;
 }
 
-function buildDefaultPolicySections(
+function buildDynamicPolicySections(
   policyKey: StorePolicyKey,
   store: StoreInfo,
   language: AppLanguage
 ): PolicySection[] {
-  const storeName = store.name?.trim() || (language === "bn" ? "আমাদের স্টোর" : "Our Store");
+  const storeName =
+    store.name?.trim() || (language === "bn" ? "আমাদের স্টোর" : "Our Store");
   const insideFee = formatTaka(store.deliveryFees.insideDhaka);
   const outsideFee = formatTaka(store.deliveryFees.outsideDhaka);
+  const insideTime = store.deliveryTimeInside?.trim();
+  const outsideTime = store.deliveryTimeOutside?.trim();
+  const customAreas = store.customDeliveryAreas || [];
+
   const contactLines = [
     store.supportEmail ? `Email: ${store.supportEmail}` : null,
     store.whatsappNumber || store.supportPhone
@@ -41,7 +53,7 @@ function buildDefaultPolicySections(
         return [
           {
             heading: "১. সাধারণ শর্তাবলী",
-            body: `${storeName} থেকে অর্ডার করার মাধ্যমে আপনি আমাদের স্টোরের ক্রয়, মূল্য এবং ডেলিভারি সংক্রান্ত শর্তাবলীতে সম্মতি প্রদান করছেন। পণ্যের প্রাপ্যতা ও স্টক অনুযায়ী অর্ডার প্রক্রিয়াকরণ করা হয়।`,
+            body: `${storeName} থেকে অর্ডার করার মাধ্যমে আপনি ${storeName}-এর ক্রয়, মূল্য এবং ডেলিভারি সংক্রান্ত শর্তাবলীতে সম্মতি প্রদান করছেন। পণ্যের প্রাপ্যতা ও স্টক অনুযায়ী অর্ডার প্রক্রিয়াকরণ করা হয়।`,
           },
           {
             heading: "২. অর্ডার কনফার্মেশন ও ১২ ঘণ্টা উইন্ডো",
@@ -49,13 +61,13 @@ function buildDefaultPolicySections(
           },
           {
             heading: "৩. মূল্য ও পেমেন্ট",
-            body: `সকল পণ্যের মূল্য বাংলাদেশী টাকায় (৳) প্রদর্শিত হয়। আপনি ক্যাশ অন ডেলিভারি (COD) অথবা বিকাশ / নগদ অগ্রিম পেমেন্টের মাধ্যমে মূল্য পরিশোধ করতে পারবেন।`,
+            body: `${storeName}-এ সকল পণ্যের মূল্য বাংলাদেশী টাকায় (৳) প্রদর্শিত হয়। আপনি ক্যাশ অন ডেলিভারি (COD) অথবা বিকাশ / নগদ অগ্রিম পেমেন্টের মাধ্যমে মূল্য পরিশোধ করতে পারবেন।`,
           },
           {
             heading: "৪. যোগাযোগ",
             body:
               contactLines ||
-              `${storeName}-এর কাস্টমার কেয়ার টিমের সাথে মেসেজ বা সাপোর্ট চ্যানেলের মাধ্যমে যোগাযোগ করুন।`,
+              `${storeName}-এর কাস্টমার সাপোর্ট চ্যানেলের মাধ্যমে যোগাযোগ করুন।`,
           },
         ];
 
@@ -71,7 +83,7 @@ function buildDefaultPolicySections(
           },
           {
             heading: "৩. ক্রেতা রিভিউ ও মিডিয়া",
-            body: `পণ্য গ্রহণের পর আপনি যে রিভিউ, ছবি বা ভিডিও শেয়ার করেন তা স্টোরের অন্যান্য ক্রেতাদের সহায়তার জন্য পণ্যের পেজে প্রদর্শিত হয়।`,
+            body: `পণ্য গ্রহণের পর আপনি যে রিভিউ, ছবি বা ভিডিও শেয়ার করেন তা ${storeName}-এর অন্যান্য ক্রেতাদের সহায়তার জন্য পণ্যের পেজে প্রদর্শিত হয়।`,
           },
           {
             heading: "৪. গোপনীয়তা সংক্রান্ত যোগাযোগ",
@@ -81,47 +93,69 @@ function buildDefaultPolicySections(
           },
         ];
 
-      case "refund":
+      case "shipping": {
+        const areaLines =
+          customAreas.length > 0
+            ? customAreas
+                .map((a) => `${a.name}: ${formatTaka(a.charge)}`)
+                .join(" · ")
+            : "";
         return [
           {
-            heading: "১. ১২ ঘণ্টা ফ্রি বাতিল সুবিধা",
-            body: `অর্ডার প্লেস করার ১২ ঘণ্টার মধ্যে কোনো চার্জ ছাড়াই আপনি "আমার অর্ডার" বিভাগ থেকে অর্ডারটি বাতিল করতে পারবেন।`,
+            heading: "১. স্ট্যান্ডার্ড ডেলিভারি চার্জ",
+            body: `${storeName}-এ ঢাকার ভেতরে ডেলিভারি চার্জ ${insideFee} এবং ঢাকার বাইরে ডেলিভারি চার্জ ${outsideFee}।`,
           },
+          ...(areaLines
+            ? [
+                {
+                  heading: "২. নির্ধারিত এলাকা অনুযায়ী ডেলিভারি চার্জ",
+                  body: `${storeName}-এর কাস্টম ডেলিভারি জোন চার্জ: ${areaLines}। চেকআউট পেজে আপনি আপনার এলাকা নির্বাচন করতে পারবেন।`,
+                },
+              ]
+            : []),
           {
-            heading: "২. পণ্য রিটার্ন ও প্রতিস্থাপনের শর্ত",
-            body: `ডেলিভারির সময় ক্ষতিগ্রস্ত, ত্রুটিপূর্ণ বা ভুল পণ্য পেলে অনুগ্রহ করে ডেলিভারি রাইডারের সামনে অথবা পণ্য গ্রহণের ৪৮ ঘণ্টার মধ্যে ছবি/ভিডিও প্রমাণসহ ${storeName}-এ জানান। ব্যবহৃত বা সিল-খোলা পণ্য রিটার্নযোগ্য নয় (ত্রুটিপূর্ণ না হলে)।`,
-          },
-          {
-            heading: "৩. রিফান্ড প্রক্রিয়া",
-            body: `অগ্রিম পেমেন্টকৃত অর্ডার বাতিল বা যাচাইকৃত রিটার্নের ক্ষেত্রে ৩–৫ কার্যদিবসের মধ্যে আপনার ব্যবহৃত বিকাশ/নগদ নম্বরে রিফান্ড সম্পন্ন করা হবে।`,
-          },
-          {
-            heading: "৪. রিটার্ন সাপোর্ট",
+            heading:
+              areaLines.length > 0
+                ? "৩. আনুমানিক ডেলিভারি সময়সীমা"
+                : "২. আনুমানিক ডেলিভারি সময়সীমা",
             body:
-              contactLines ||
-              `রিটার্ন বা রিফান্ড অনুরোধের জন্য আপনার অর্ডার কোডসহ ${storeName} কাস্টমার কেয়ারে যোগাযোগ করুন।`,
-          },
-        ];
-
-      case "shipping":
-        return [
-          {
-            heading: "১. ডেলিভারি চার্জ",
-            body: `${storeName}-এ ঢাকার ভেতরে ডেলিভারি চার্জ ${insideFee} এবং ঢাকার বাইরে সারাদেশে ডেলিভারি চার্জ ${outsideFee}।`,
+              insideTime || outsideTime
+                ? `${
+                    insideTime ? `ঢাকার ভেতরে: ${insideTime}` : ""
+                  }${insideTime && outsideTime ? " · " : ""}${
+                    outsideTime ? `ঢাকার বাইরে: ${outsideTime}` : ""
+                  }`
+                : `${storeName} অর্ডার কনফার্ম হওয়ার পর দ্রুততম সময়ে ডেলিভারি সম্পন্ন করে।`,
           },
           {
-            heading: "২. ডেলিভারির সময়সীমা",
-            body: `অর্ডার কনফার্ম হওয়ার পর সাধারণত ঢাকার ভেতরে ১–২ কার্যদিবস এবং ঢাকার বাইরে ২–৪ কার্যদিবসের মধ্যে ডেলিভারি সম্পন্ন হয়।`,
-          },
-          {
-            heading: "৩. অর্ডার ট্র্যাকিং ও গ্রহণ",
-            body: `শিপিং আপডেট "আমার অর্ডার" এবং ইন-অ্যাপ নোটিফিকেশনের মাধ্যমে পাওয়া যাবে। পার্সেল গ্রহণের সময় প্যাকেজিং যাচাই করে নেওয়ার অনুরোধ রইল।`,
-          },
-          {
-            heading: "৪. ডেলিভারি সহায়তা",
+            heading:
+              areaLines.length > 0 ? "৪. ডেলিভারি সহায়তা" : "৩. ডেলিভারি সহায়তা",
             body:
               contactLines ||
               `ডেলিভারি সংক্রান্ত যেকোনো প্রশ্নে ${storeName} সাপোর্ট টিমের সাথে যোগাযোগ করুন।`,
+          },
+        ];
+      }
+
+      case "return":
+        return [
+          {
+            heading: `${storeName} রিটার্ন নীতিমালা`,
+            body:
+              !store.returnPolicyEnabled || !store.customReturnPolicy?.trim()
+                ? `${storeName}-এর কাস্টম রিটার্ন নীতিমালা বিক্রেতার নির্ধারিত শর্ত অনুযায়ী প্রযোজ্য। বিস্তারিত জানতে ${storeName} কাস্টমার সাপোর্টে যোগাযোগ করুন।`
+                : store.customReturnPolicy.trim(),
+          },
+        ];
+
+      case "refund":
+        return [
+          {
+            heading: `${storeName} রিফান্ড নীতিমালা`,
+            body:
+              !store.customRefundPolicy?.trim()
+                ? `${storeName}-এর কাস্টম রিফান্ড নীতিমালা বিক্রেতার নির্ধারিত শর্ত অনুযায়ী প্রযোজ্য। বিস্তারিত জানতে ${storeName} কাস্টমার সাপোর্টে যোগাযোগ করুন।`
+                : store.customRefundPolicy.trim(),
           },
         ];
     }
@@ -132,7 +166,7 @@ function buildDefaultPolicySections(
       return [
         {
           heading: "1. Acceptance of Terms",
-          body: `By browsing or placing an order with ${storeName}, you agree to these Terms & Conditions governing product availability, pricing, order processing, and delivery across Bangladesh.`,
+          body: `By browsing or placing an order with ${storeName}, you agree to ${storeName}'s Terms & Conditions governing product availability, pricing, order processing, and delivery.`,
         },
         {
           heading: "2. 12-Hour Order Window & Auto-Confirmation",
@@ -146,7 +180,7 @@ function buildDefaultPolicySections(
           heading: "4. Store Contact Information",
           body:
             contactLines ||
-            `For order inquiries, please reach out through ${storeName}'s customer care channels.`,
+            `For order inquiries, please reach out through ${storeName}'s customer support channels.`,
         },
       ];
 
@@ -162,7 +196,7 @@ function buildDefaultPolicySections(
         },
         {
           heading: "3. Verified Reviews & Media",
-          body: `Product ratings, written comments, photos, and videos you submit on delivered orders are displayed publicly on product pages to help fellow shoppers make informed decisions.`,
+          body: `Product ratings, written comments, photos, and videos you submit on delivered orders are displayed on ${storeName} product pages to help fellow shoppers make informed decisions.`,
         },
         {
           heading: "4. Privacy Inquiries",
@@ -172,47 +206,69 @@ function buildDefaultPolicySections(
         },
       ];
 
-    case "refund":
-      return [
-        {
-          heading: "1. Free 12-Hour Cancellation",
-          body: `You may cancel any pending order within 12 hours of placement at no cost directly from the My Orders section.`,
-        },
-        {
-          heading: "2. Eligible Returns & Exchanges",
-          body: `If you receive a damaged, defective, or incorrect item, notify ${storeName} within 48 hours of delivery with photos or unboxing video proof. Returned items must include original packaging and accessories.`,
-        },
-        {
-          heading: "3. Refund Timeline",
-          body: `Approved refunds for cancelled advance-paid orders or verified returns are processed within 3–5 business days back to your original bKash or Nagad account.`,
-        },
-        {
-          heading: "4. Return Support Desk",
-          body:
-            contactLines ||
-            `Please include your order code when contacting ${storeName} customer care for returns.`,
-        },
-      ];
-
-    case "shipping":
+    case "shipping": {
+      const areaLines =
+        customAreas.length > 0
+          ? customAreas
+              .map((a) => `${a.name}: ${formatTaka(a.charge)}`)
+              .join(" · ")
+          : "";
       return [
         {
           heading: "1. Standard Delivery Charges",
-          body: `${storeName} offers nationwide delivery across all 64 districts: Inside Dhaka is ${insideFee}, and Outside Dhaka is ${outsideFee}.`,
+          body: `${storeName} offers delivery with standard charges of ${insideFee} Inside Dhaka and ${outsideFee} Outside Dhaka.`,
+        },
+        ...(areaLines
+          ? [
+              {
+                heading: "2. Custom Delivery Area Rates",
+                body: `${storeName} offers specific area delivery charges: ${areaLines}. You can choose your specific delivery area during checkout.`,
+              },
+            ]
+          : []),
+        {
+          heading:
+            areaLines.length > 0
+              ? "3. Estimated Delivery Time"
+              : "2. Estimated Delivery Time",
+          body:
+            insideTime || outsideTime
+              ? `${insideTime ? `Inside Dhaka: ${insideTime}` : ""}${
+                  insideTime && outsideTime ? " · " : ""
+                }${outsideTime ? `Outside Dhaka: ${outsideTime}` : ""}`
+              : `${storeName} dispatches confirmed orders promptly as per courier schedule.`,
         },
         {
-          heading: "2. Estimated Delivery Time",
-          body: `Once your order confirms after the 12-hour window, delivery typically takes 1–2 business days inside Dhaka and 2–4 business days outside Dhaka.`,
-        },
-        {
-          heading: "3. Order Tracking & Inspection",
-          body: `Track live order milestones anytime under My Orders and in-app notifications. Please inspect your parcel packaging upon arrival.`,
-        },
-        {
-          heading: "4. Shipping Support",
+          heading:
+            areaLines.length > 0
+              ? "4. Shipping Support"
+              : "3. Shipping Support",
           body:
             contactLines ||
-            `For urgent delivery updates, please contact ${storeName} customer support.`,
+            `For delivery updates, please contact ${storeName} customer support.`,
+        },
+      ];
+    }
+
+    case "return":
+      return [
+        {
+          heading: `${storeName} Return Policy`,
+          body:
+            !store.returnPolicyEnabled || !store.customReturnPolicy?.trim()
+              ? `Custom return terms apply per ${storeName}'s seller policy. Please contact ${storeName} customer support for return eligibility details.`
+              : store.customReturnPolicy.trim(),
+        },
+      ];
+
+    case "refund":
+      return [
+        {
+          heading: `${storeName} Refund Policy`,
+          body:
+            !store.customRefundPolicy?.trim()
+              ? `Custom refund terms apply per ${storeName}'s seller policy. Please contact ${storeName} customer support for refund details.`
+              : store.customRefundPolicy.trim(),
         },
       ];
   }
@@ -244,13 +300,25 @@ export default function PolicyModal({
   > = {
     terms: { title: t.termsAndConditions, icon: FileText },
     privacy: { title: t.privacyPolicy, icon: Shield },
-    refund: { title: t.returnRefundPolicy, icon: RotateCcw },
     shipping: { title: t.shippingDeliveryPolicy, icon: Truck },
+    return: { title: t.returnPolicy, icon: RotateCcw },
+    refund: { title: t.refundPolicy, icon: Wallet },
   };
 
   const { title, icon: Icon } = metaMap[policyKey];
-  const customPolicyText = store.storePolicies?.[policyKey]?.trim();
-  const defaultSections = buildDefaultPolicySections(policyKey, store, language);
+
+  // For Return & Refund policies: render ONLY seller's custom written text (or clean seller-policy notice)
+  const isSellerWrittenOnly = policyKey === "return" || policyKey === "refund";
+  const sellerWrittenText =
+    policyKey === "return"
+      ? store.returnPolicyEnabled
+        ? store.customReturnPolicy?.trim()
+        : undefined
+      : policyKey === "refund"
+      ? store.customRefundPolicy?.trim()
+      : store.storePolicies?.[policyKey]?.trim();
+
+  const sections = buildDynamicPolicySections(policyKey, store, language);
 
   return (
     <div
@@ -291,17 +359,40 @@ export default function PolicyModal({
         </div>
 
         <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
-          {customPolicyText ? (
+          {sellerWrittenText && !isSellerWrittenOnly ? (
+            <>
+              <div className="text-xs sm:text-sm text-zinc-700 leading-relaxed whitespace-pre-line break-words">
+                {sellerWrittenText}
+              </div>
+              {policyKey === "shipping" &&
+                (store.customDeliveryAreas.length > 0 ||
+                  store.deliveryTimeInside ||
+                  store.deliveryTimeOutside) && (
+                  <div className="pt-3 border-t border-zinc-200 space-y-2.5">
+                    {sections.map((section) => (
+                      <section key={section.heading} className="space-y-1">
+                        <h3 className="text-xs sm:text-sm font-bold text-zinc-900">
+                          {section.heading}
+                        </h3>
+                        <p className="text-xs sm:text-sm text-zinc-600 leading-relaxed break-words">
+                          {section.body}
+                        </p>
+                      </section>
+                    ))}
+                  </div>
+                )}
+            </>
+          ) : isSellerWrittenOnly && sellerWrittenText ? (
             <div className="text-xs sm:text-sm text-zinc-700 leading-relaxed whitespace-pre-line break-words">
-              {customPolicyText}
+              {sellerWrittenText}
             </div>
           ) : (
-            defaultSections.map((section) => (
+            sections.map((section) => (
               <section key={section.heading} className="space-y-1">
                 <h3 className="text-xs sm:text-sm font-bold text-zinc-900">
                   {section.heading}
                 </h3>
-                <p className="text-xs sm:text-sm text-zinc-600 leading-relaxed break-words">
+                <p className="text-xs sm:text-sm text-zinc-600 leading-relaxed whitespace-pre-line break-words">
                   {section.body}
                 </p>
               </section>

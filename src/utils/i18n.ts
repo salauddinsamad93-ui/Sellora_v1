@@ -212,15 +212,58 @@ export interface TranslationDictionary {
   testAlert: string;
   toggleOffSuppressed: string;
 
-  // Footer & Legal Policies
+  // Checkout Custom Delivery Areas
+  deliveryZoneLabel: string;
+  standardDistrictRate: string;
+
+  // Return & Refund Request Modal
+  returnAndRefundBtn: string;
+  returnRequestedBadge: string;
+  returnModalTitle: string;
+  returnRulesHeading: string;
+  returnReasonLabel: string;
+  returnReasonPlaceholder: string;
+  returnPhotosLabel: string;
+  returnPhotosHelp: string;
+  returnPhotosCountError: string;
+  returnReasonError: string;
+  submitReturnRequest: string;
+  submittingReturnRequest: string;
+  returnRequestSuccess: string;
+
+  // Live Chat (Messenger-style)
+  liveChatTab: string;
+  alertsTab: string;
+  liveChatWithStore: (store: string) => string;
+  liveChatOnlineSub: string;
+  liveChatPlaceholder: string;
+  liveChatSend: string;
+  liveChatEmptyTitle: string;
+  liveChatEmptyDesc: string;
+  liveChatGuestPrompt: string;
+  liveChatYourName: string;
+  liveChatYourPhone: string;
+  liveChatStartChat: string;
+
+  // Footer & Legal Policies & Customer Support
   categoriesHeading: string;
   moreDepartments: string;
   customerCare: string;
+  customerSupportHeading: string;
+  customerCareBtn: string;
+  whatsappBtn: string;
+  facebookPageBtn: string;
+  messengerBtn: string;
+  emailSupportBtn: string;
+  telegramBtn: string;
+  liveChatBtn: string;
   legalPoliciesHeading: string;
   termsAndConditions: string;
   privacyPolicy: string;
-  returnRefundPolicy: string;
   shippingDeliveryPolicy: string;
+  returnPolicy: string;
+  refundPolicy: string;
+  returnRefundPolicy: string;
   close: string;
   allRightsReserved: string;
 }
@@ -430,14 +473,58 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
     testAlert: "Test Alert",
     toggleOffSuppressed: "Turn this switch ON to receive live alerts",
 
+    deliveryZoneLabel: "Delivery Zone / Area",
+    standardDistrictRate: "Standard District Delivery",
+
+    returnAndRefundBtn: "Return & Refund",
+    returnRequestedBadge: "Return Requested",
+    returnModalTitle: "Return & Refund Request",
+    returnRulesHeading: "Seller Return & Refund Policy",
+    returnReasonLabel: "Reason for Return / Refund *",
+    returnReasonPlaceholder:
+      "Describe the issue clearly (e.g., damaged item, wrong size, defective product)...",
+    returnPhotosLabel: "Verification Photos (2 to 4 photos required) *",
+    returnPhotosHelp:
+      "Upload 2–4 clear photos from different angles showing the product & issue. Photos are compressed automatically.",
+    returnPhotosCountError:
+      "Please upload between 2 and 4 verification photos before submitting.",
+    returnReasonError: "Please explain the reason for your return request.",
+    submitReturnRequest: "Submit Return Request",
+    submittingReturnRequest: "Submitting Request...",
+    returnRequestSuccess: "Return & refund request sent to seller!",
+
+    liveChatTab: "Live Chat",
+    alertsTab: "Alerts & Updates",
+    liveChatWithStore: (store) => `Chat with ${store}`,
+    liveChatOnlineSub: "Live Store Support · Auto-updates every 4s",
+    liveChatPlaceholder: "Write a message to seller...",
+    liveChatSend: "Send",
+    liveChatEmptyTitle: "Start a conversation",
+    liveChatEmptyDesc:
+      "Ask about product details, sizes, stock, or your order. Seller replies appear here automatically.",
+    liveChatGuestPrompt: "Enter your name & mobile number so the seller can reply:",
+    liveChatYourName: "Your Name",
+    liveChatYourPhone: "Mobile (01XXXXXXXXX)",
+    liveChatStartChat: "Save",
+
     categoriesHeading: "Categories",
     moreDepartments: "More Departments",
     customerCare: "Customer Care",
+    customerSupportHeading: "Customer Support",
+    customerCareBtn: "Customer Care",
+    whatsappBtn: "WhatsApp",
+    facebookPageBtn: "Facebook Page",
+    messengerBtn: "Messenger",
+    emailSupportBtn: "Email Support",
+    telegramBtn: "Telegram",
+    liveChatBtn: "Live Chat",
     legalPoliciesHeading: "Legal & Policies",
     termsAndConditions: "Terms & Conditions",
     privacyPolicy: "Privacy Policy",
-    returnRefundPolicy: "Return & Refund Policy",
     shippingDeliveryPolicy: "Shipping & Delivery Policy",
+    returnPolicy: "Return Policy",
+    refundPolicy: "Refund Policy",
+    returnRefundPolicy: "Return & Refund Policy",
     close: "Close",
     allRightsReserved: "All rights reserved.",
   },
@@ -646,14 +733,58 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
     testAlert: "টেস্ট অ্যালার্ট",
     toggleOffSuppressed: "লাইভ অ্যালার্ট পেতে এই সুইচটি চালু করুন",
 
+    deliveryZoneLabel: "ডেলিভারি জোন / এলাকা",
+    standardDistrictRate: "সাধারণ জেলা ডেলিভারি রেট",
+
+    returnAndRefundBtn: "রিটার্ন ও রিফান্ড",
+    returnRequestedBadge: "রিটার্ন অনুরোধকৃত",
+    returnModalTitle: "রিটার্ন ও রিফান্ড অনুরোধ",
+    returnRulesHeading: "বিক্রেতার রিটার্ন ও রিফান্ড নীতিমালা",
+    returnReasonLabel: "রিটার্ন / রিফান্ডের কারণ *",
+    returnReasonPlaceholder:
+      "সমস্যাটি স্পষ্টভাবে লিখুন (যেমন: ভাঙা পণ্য, ভুল সাইজ, ত্রুটিপূর্ণ পণ্য)...",
+    returnPhotosLabel: "যাচাইকরণ ছবি (সর্বনিম্ন ২টি, সর্বোচ্চ ৪টি ছবি বাধ্যতামূলক) *",
+    returnPhotosHelp:
+      "পণ্যের সমস্যা ও একাধিক কোণ থেকে ২–৪টি স্পষ্ট ছবি আপলোড করুন। ছবিগুলো স্বয়ংক্রিয়ভাবে অপ্টিমাইজ হবে।",
+    returnPhotosCountError:
+      "জমা দেওয়ার আগে অনুগ্রহ করে কমপক্ষে ২টি এবং সর্বোচ্চ ৪টি যাচাইকরণ ছবি আপলোড করুন।",
+    returnReasonError: "অনুগ্রহ করে রিটার্নের কারণ বিস্তারিত লিখুন।",
+    submitReturnRequest: "রিটার্ন অনুরোধ জমা দিন",
+    submittingReturnRequest: "জমা হচ্ছে...",
+    returnRequestSuccess: "রিটার্ন ও রিফান্ড অনুরোধ বিক্রেতার কাছে পাঠানো হয়েছে!",
+
+    liveChatTab: "লাইভ চ্যাট",
+    alertsTab: "অ্যালার্ট ও আপডেট",
+    liveChatWithStore: (store) => `${store}-এর সাথে চ্যাট`,
+    liveChatOnlineSub: "লাইভ স্টোর সাপোর্ট · প্রতি ৪ সেকেন্ডে আপডেট",
+    liveChatPlaceholder: "বিক্রেতাকে মেসেজ লিখুন...",
+    liveChatSend: "পাঠান",
+    liveChatEmptyTitle: "কথোপকথন শুরু করুন",
+    liveChatEmptyDesc:
+      "পণ্যের তথ্য, সাইজ, স্টক বা অর্ডার সম্পর্কে প্রশ্ন করুন। বিক্রেতার উত্তর স্বয়ংক্রিয়ভাবে এখানে দেখা যাবে।",
+    liveChatGuestPrompt: "বিক্রেতা উত্তর দিতে আপনার নাম ও মোবাইল নম্বর দিন:",
+    liveChatYourName: "আপনার নাম",
+    liveChatYourPhone: "মোবাইল (01XXXXXXXXX)",
+    liveChatStartChat: "সেভ করুন",
+
     categoriesHeading: "ক্যাটাগরি",
     moreDepartments: "আরও বিভাগ",
     customerCare: "কাস্টমার কেয়ার",
+    customerSupportHeading: "কাস্টমার সাপোর্ট",
+    customerCareBtn: "কাস্টমার কেয়ার",
+    whatsappBtn: "হোয়াটসঅ্যাপ",
+    facebookPageBtn: "ফেসবুক পেজ",
+    messengerBtn: "মেসেঞ্জার",
+    emailSupportBtn: "ইমেইল সাপোর্ট",
+    telegramBtn: "টেলিগ্রাম",
+    liveChatBtn: "লাইভ চ্যাট",
     legalPoliciesHeading: "নীতিমালা ও শর্তাবলী",
     termsAndConditions: "শর্তাবলী (Terms & Conditions)",
     privacyPolicy: "গোপনীয়তা নীতি (Privacy Policy)",
-    returnRefundPolicy: "রিটার্ন ও রিফান্ড নীতি",
     shippingDeliveryPolicy: "শিপিং ও ডেলিভারি নীতি",
+    returnPolicy: "রিটার্ন নীতি",
+    refundPolicy: "রিফান্ড নীতি",
+    returnRefundPolicy: "রিটার্ন ও রিফান্ড নীতি",
     close: "বন্ধ করুন",
     allRightsReserved: "সর্বস্বত্ব সংরক্ষিত।",
   },

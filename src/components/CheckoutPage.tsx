@@ -6,6 +6,7 @@ import {
   AlertCircle,
   Edit3,
   Loader2,
+  Truck,
 } from "lucide-react";
 import { BD_DIVISIONS, BD_LOCATIONS } from "../data/bdLocations";
 import {
@@ -62,6 +63,7 @@ export default function CheckoutPage({
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(
     initialAdvancePayment ? "bKash" : "COD"
   );
+  const [selectedCustomAreaId, setSelectedCustomAreaId] = useState<string>("");
   const [senderPhone, setSenderPhone] = useState(currentUser.mobile);
   const [trxId, setTrxId] = useState("");
   const [error, setError] = useState("");
@@ -103,10 +105,21 @@ export default function CheckoutPage({
     (sum, item) => sum + item.final_agreed_price * item.quantity,
     0
   );
-  const deliveryCharge = calculateDeliveryFee(
+  const customAreas = store.customDeliveryAreas || [];
+  const selectedCustomArea =
+    customAreas.find((a) => a.id === selectedCustomAreaId) || null;
+  const standardDeliveryCharge = calculateDeliveryFee(
     address.district,
     store.deliveryFees
   );
+  const deliveryCharge = selectedCustomArea
+    ? selectedCustomArea.charge
+    : standardDeliveryCharge;
+  const deliveryZoneLabel = selectedCustomArea
+    ? selectedCustomArea.name
+    : isInsideDhaka(address.district)
+    ? "Inside Dhaka"
+    : address.district || "Outside Dhaka";
   const isAdvance = paymentMethod !== "COD";
   const advanceDiscount = isAdvance ? store.advancePaymentDiscount : 0;
   const grandTotal = Math.max(0, subtotal + deliveryCharge - advanceDiscount);
@@ -195,6 +208,10 @@ export default function CheckoutPage({
         phone: normalizedCustomerPhone,
         city: address.district,
         address: address.exactAddress.trim(),
+        delivery_area: selectedCustomArea ? selectedCustomArea.name : undefined,
+        delivery_zone_charge: selectedCustomArea
+          ? selectedCustomArea.charge
+          : undefined,
         trx_id: isAdvance ? trxId.trim().toUpperCase() : undefined,
         customer_id: currentUser.id,
       },
@@ -512,6 +529,91 @@ export default function CheckoutPage({
             )}
           </section>
 
+          {/* Custom Delivery Zones (Rendered when seller configured custom_delivery_areas) */}
+          {customAreas.length > 0 && (
+            <section className="bg-white rounded-xl border border-zinc-200/80 p-4 sm:p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-2">
+                  <Truck className="w-4 h-4 text-brand" />
+                  <h2 className="text-base font-bold text-zinc-950">
+                    {t.deliveryZoneLabel}
+                  </h2>
+                </div>
+                {(store.deliveryTimeInside || store.deliveryTimeOutside) && (
+                  <span className="text-[11px] text-zinc-500">
+                    {isInsideDhaka(address.district)
+                      ? store.deliveryTimeInside
+                      : store.deliveryTimeOutside}
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <label
+                  className={`flex items-center justify-between gap-2 p-3 rounded-lg border cursor-pointer transition-colors ${
+                    !selectedCustomArea
+                      ? "border-brand bg-brand/10"
+                      : "border-zinc-200 hover:border-zinc-300"
+                  }`}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <input
+                      type="radio"
+                      name="deliveryAreaZone"
+                      checked={!selectedCustomArea}
+                      onChange={() => setSelectedCustomAreaId("")}
+                      className="w-4 h-4 accent-brand shrink-0"
+                    />
+                    <span className="text-xs sm:text-sm font-semibold text-zinc-900 truncate">
+                      {t.standardDistrictRate} (
+                      {isInsideDhaka(address.district)
+                        ? language === "bn"
+                          ? "ঢাকার ভেতরে"
+                          : "Inside Dhaka"
+                        : language === "bn"
+                        ? "ঢাকার বাইরে"
+                        : "Outside Dhaka"}
+                      )
+                    </span>
+                  </div>
+                  <span className="text-xs sm:text-sm font-bold text-[#F85606] tabular-nums shrink-0">
+                    {formatTaka(standardDeliveryCharge)}
+                  </span>
+                </label>
+
+                {customAreas.map((area) => {
+                  const isActive = selectedCustomAreaId === area.id;
+                  return (
+                    <label
+                      key={area.id}
+                      className={`flex items-center justify-between gap-2 p-3 rounded-lg border cursor-pointer transition-colors ${
+                        isActive
+                          ? "border-brand bg-brand/10"
+                          : "border-zinc-200 hover:border-zinc-300"
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <input
+                          type="radio"
+                          name="deliveryAreaZone"
+                          checked={isActive}
+                          onChange={() => setSelectedCustomAreaId(area.id)}
+                          className="w-4 h-4 accent-brand shrink-0"
+                        />
+                        <span className="text-xs sm:text-sm font-semibold text-zinc-900 truncate">
+                          {area.name}
+                        </span>
+                      </div>
+                      <span className="text-xs sm:text-sm font-bold text-[#F85606] tabular-nums shrink-0">
+                        {formatTaka(area.charge)}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
           {/* 2. Payment Method & Advance Payment Discount */}
           <section className="bg-white rounded-xl border border-zinc-200/80 p-4 sm:p-5 space-y-3.5">
             <h2 className="text-base font-bold text-zinc-950">
@@ -714,11 +816,7 @@ export default function CheckoutPage({
             </div>
             <div className="flex justify-between text-zinc-600">
               <span>
-                {t.deliveryCharge} (
-                {isInsideDhaka(address.district)
-                  ? "Inside Dhaka"
-                  : address.district}
-                )
+                {t.deliveryCharge} ({deliveryZoneLabel})
               </span>
               <span className="font-semibold text-zinc-900 tabular-nums">
                 {formatTaka(deliveryCharge)}

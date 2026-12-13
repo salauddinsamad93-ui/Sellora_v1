@@ -178,7 +178,7 @@ export default function ProductDetailPage({
     return Number((sum / mergedProductReviews.length).toFixed(1));
   }, [mergedProductReviews, product.rating]);
 
-  // Count reviews that include photos or videos for the Daraz filter chip
+  // Count reviews that include photos or videos for the media filter chip
   const reviewsWithMediaCount = useMemo(
     () =>
       mergedProductReviews.filter(
@@ -307,7 +307,7 @@ export default function ProductDetailPage({
         </span>
       </div>
 
-      {/* TOP MODULE: Daraz-Style Photo + Video Gallery + Purchase Controls + Delivery Panel */}
+      {/* TOP MODULE: Photo + Video Gallery + Purchase Controls + Delivery Panel */}
       <section className="bg-white rounded-xl border border-zinc-200/80 p-3.5 sm:p-6">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-8 items-start">
           {/* Left: Unified Photos + Playable Product Video Gallery */}
@@ -371,7 +371,7 @@ export default function ProductDetailPage({
               </button>
             </div>
 
-            {/* Daraz-Style Thumbnail Strip (Video Thumbnail with Play Badge + Product Photos) */}
+            {/* Thumbnail Strip (Video Thumbnail with Play Badge + Product Photos) */}
             <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
               {hasProductVideo && (
                 <button
@@ -595,7 +595,7 @@ export default function ProductDetailPage({
             )}
           </div>
 
-          {/* Right: Daraz-style Delivery & Assurance Box */}
+          {/* Right: Delivery & Assurance Box */}
           <div className="lg:col-span-3 bg-[#fafafa] rounded-lg border border-zinc-200/80 p-4 space-y-3.5 text-xs min-w-0">
             <p className="font-bold text-zinc-900 text-sm">
               {t.deliveryAndPayment}
@@ -678,7 +678,7 @@ export default function ProductDetailPage({
         </div>
       </section>
 
-      {/* SECTION B: Step 1 — Daraz-Style Compact Ratings & Verified Customer Reviews Preview */}
+      {/* SECTION B: Step 1 — Compact Ratings & Verified Customer Reviews Preview */}
       <section className="bg-white rounded-xl border border-zinc-200/80 overflow-hidden">
         {/* Clickable Header with Rating Summary (e.g. 4.9 ★ (112)) & Right Arrow */}
         <button
@@ -835,7 +835,7 @@ export default function ProductDetailPage({
                     </div>
                   )}
 
-                  {/* Read-Only Daraz-Style Seller Response Box */}
+                  {/* Read-Only Seller Response Box */}
                   {review.seller_reply && (
                     <div className="mt-2 ml-2 sm:ml-4 bg-[#f8f9fa] border-l-[3px] border-brand rounded-r-lg p-3 space-y-1">
                       <div className="flex items-center justify-between gap-2 flex-wrap">

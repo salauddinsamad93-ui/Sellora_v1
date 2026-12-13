@@ -36,12 +36,15 @@ import {
   Order,
   OrderStatus,
   Product,
+  ReturnRequestRecord,
 } from "../types/store";
 import { formatTaka, normalizeBDPhone } from "../utils/formatters";
 import {
+  createReturnRequestInSupabase,
   getComplementaryColor,
   getProductImageUrl,
   isVideoMediaUrl,
+  uploadReturnProofImageToSupabase,
   uploadReviewMediaToSupabase,
 } from "../lib/supabase";
 import { processImageFile } from "../utils/imageUpload";
@@ -112,6 +115,11 @@ interface AccountPageProps {
   onRemoveWishlist: (productId: string) => void;
   onFindSimilar: (product: Product) => void;
   onBackHome: () => void;
+  returnPolicyEnabled?: boolean;
+  customReturnPolicy?: string;
+  customRefundPolicy?: string;
+  submittedReturnOrderCodes?: Set<string>;
+  onReturnSubmitted?: (request: ReturnRequestRecord) => void;
 }
 
 const TRACKING_STEPS: {
@@ -258,6 +266,9 @@ function OrderHistoryCard({
   onLongPressDeletable,
   onOpenProduct,
   onRequestCancel,
+  returnPolicyEnabled,
+  hasReturnRequested,
+  onRequestReturn,
   onReorderOrder,
   onSubmitReview,
   onUpdateReview,
@@ -278,6 +289,9 @@ function OrderHistoryCard({
   onLongPressDeletable: () => void;
   onOpenProduct: (product: Product) => void;
   onRequestCancel: (order: Order) => void;
+  returnPolicyEnabled?: boolean;
+  hasReturnRequested?: boolean;
+  onRequestReturn?: (order: Order) => void;
   onReorderOrder?: (order: Order) => void;
   onSubmitReview?: (
     payload: SubmitOrderReviewPayload
@@ -1187,16 +1201,38 @@ function OrderHistoryCard({
                 </p>
               </div>
 
-              {onReorderOrder && order.items.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => onReorderOrder(order)}
-                  className="h-9 px-3.5 rounded-lg bg-brand hover:bg-brand-hover text-brand-fg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 shadow-xs"
-                >
-                  <ShoppingBag className="w-3.5 h-3.5" />
-                  <span>{t.reorder}</span>
-                </button>
-              )}
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {isDelivered && returnPolicyEnabled === true && (
+                  hasReturnRequested ? (
+                    <span className="h-9 px-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap">
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>{t.returnRequestedBadge}</span>
+                    </span>
+                  ) : (
+                    onRequestReturn && (
+                      <button
+                        type="button"
+                        onClick={() => onRequestReturn(order)}
+                        className="h-9 px-3 rounded-lg border border-rose-300 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>{t.returnAndRefundBtn}</span>
+                      </button>
+                    )
+                  )
+                )}
+
+                {onReorderOrder && order.items.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => onReorderOrder(order)}
+                    className="h-9 px-3.5 rounded-lg bg-brand hover:bg-brand-hover text-brand-fg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 shadow-xs"
+                  >
+                    <ShoppingBag className="w-3.5 h-3.5" />
+                    <span>{t.reorder}</span>
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </div>
@@ -1238,9 +1274,15 @@ export default function AccountPage({
   onRemoveWishlist,
   onFindSimilar,
   onBackHome,
+  returnPolicyEnabled = false,
+  customReturnPolicy,
+  customRefundPolicy,
+  submittedReturnOrderCodes,
+  onReturnSubmitted,
 }: AccountPageProps) {
   const t = getTranslations(language);
   const avatarInputRef = useRef<HTMLInputElement>(null);
+  const returnProofInputRef = useRef<HTMLInputElement>(null);
   const [reviewLightbox, setReviewLightbox] = useState<{
     items: LightboxMediaItem[];
     index: number;
@@ -1275,6 +1317,14 @@ export default function AccountPage({
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [cancelTargetOrder, setCancelTargetOrder] = useState<Order | null>(null);
   const [wishlistOpen, setWishlistOpen] = useState(false);
+
+  // Return & Refund Modal State
+  const [returnTargetOrder, setReturnTargetOrder] = useState<Order | null>(null);
+  const [returnReason, setReturnReason] = useState("");
+  const [returnProofPhotos, setReturnProofPhotos] = useState<string[]>([]);
+  const [isUploadingReturnProof, setIsUploadingReturnProof] = useState(false);
+  const [isSubmittingReturn, setIsSubmittingReturn] = useState(false);
+  const [returnModalError, setReturnModalError] = useState<string | null>(null);
 
   // Delivered / Cancelled / Returned multi-select deletion state
   const [orderSelectMode, setOrderSelectMode] = useState(false);
@@ -1683,45 +1733,61 @@ export default function AccountPage({
           </div>
         ) : (
           <section className="space-y-2.5">
-            {filteredOrders.map((order) => (
-              <OrderHistoryCard
-                key={order.order_id}
-                storeId={storeId}
-                order={order}
-                nowMs={nowMs}
-                language={language}
-                selectMode={orderSelectMode}
-                selected={selectedOrderIds.has(order.order_id)}
-                isExpanded={activeExpandedOrderId === order.order_id}
-                productMap={productMap}
-                productByNameMap={productByNameMap}
-                customerReviews={customerReviews}
-                onToggleExpand={() =>
-                  setExpandedOrder(
-                    activeExpandedOrderId === order.order_id
-                      ? null
-                      : order.order_id
-                  )
-                }
-                onToggleSelect={() => toggleSelectOrder(order.order_id)}
-                onLongPressDeletable={() => {
-                  setOrderSelectMode(true);
-                  setSelectedOrderIds((prev) => {
-                    const next = new Set(prev);
-                    next.add(order.order_id);
-                    return next;
-                  });
-                }}
-                onOpenProduct={onOpenProduct}
-                onRequestCancel={setCancelTargetOrder}
-                onReorderOrder={onReorderOrder}
-                onSubmitReview={onSubmitReview}
-                onUpdateReview={onUpdateReview}
-                onOpenReviewLightbox={(items, index) =>
-                  setReviewLightbox({ items, index })
-                }
-              />
-            ))}
+            {filteredOrders.map((order) => {
+              const orderKey = (order.order_code || order.order_id).trim();
+              const hasReturnReq = Boolean(
+                submittedReturnOrderCodes?.has(orderKey) ||
+                  submittedReturnOrderCodes?.has(order.order_id) ||
+                  order.status === "Returned"
+              );
+              return (
+                <OrderHistoryCard
+                  key={order.order_id}
+                  storeId={storeId}
+                  order={order}
+                  nowMs={nowMs}
+                  language={language}
+                  selectMode={orderSelectMode}
+                  selected={selectedOrderIds.has(order.order_id)}
+                  isExpanded={activeExpandedOrderId === order.order_id}
+                  productMap={productMap}
+                  productByNameMap={productByNameMap}
+                  customerReviews={customerReviews}
+                  returnPolicyEnabled={returnPolicyEnabled}
+                  hasReturnRequested={hasReturnReq}
+                  onRequestReturn={(targetOrder) => {
+                    setReturnTargetOrder(targetOrder);
+                    setReturnReason("");
+                    setReturnProofPhotos([]);
+                    setReturnModalError(null);
+                  }}
+                  onToggleExpand={() =>
+                    setExpandedOrder(
+                      activeExpandedOrderId === order.order_id
+                        ? null
+                        : order.order_id
+                    )
+                  }
+                  onToggleSelect={() => toggleSelectOrder(order.order_id)}
+                  onLongPressDeletable={() => {
+                    setOrderSelectMode(true);
+                    setSelectedOrderIds((prev) => {
+                      const next = new Set(prev);
+                      next.add(order.order_id);
+                      return next;
+                    });
+                  }}
+                  onOpenProduct={onOpenProduct}
+                  onRequestCancel={setCancelTargetOrder}
+                  onReorderOrder={onReorderOrder}
+                  onSubmitReview={onSubmitReview}
+                  onUpdateReview={onUpdateReview}
+                  onOpenReviewLightbox={(items, index) =>
+                    setReviewLightbox({ items, index })
+                  }
+                />
+              );
+            })}
           </section>
         )}
 
@@ -1818,6 +1884,287 @@ export default function AccountPage({
             </div>
           </div>
         )}
+        {/* Return & Refund Request Modal (Mandatory Reason + 2-4 Compressed Photos) */}
+        {returnTargetOrder && (
+          <div
+            className="fixed inset-0 z-[75] flex items-end sm:items-center justify-center p-0 sm:p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label={t.returnModalTitle}
+          >
+            <div
+              className="fixed inset-0 bg-zinc-950/60 backdrop-blur-[2px]"
+              onClick={() => {
+                if (!isSubmittingReturn) setReturnTargetOrder(null);
+              }}
+            />
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (isSubmittingReturn || isUploadingReturnProof) return;
+                if (!returnReason.trim()) {
+                  setReturnModalError(t.returnReasonError);
+                  return;
+                }
+                if (
+                  returnProofPhotos.length < 2 ||
+                  returnProofPhotos.length > 4
+                ) {
+                  setReturnModalError(t.returnPhotosCountError);
+                  return;
+                }
+
+                setReturnModalError(null);
+                setIsSubmittingReturn(true);
+                try {
+                  const res = await createReturnRequestInSupabase({
+                    store_id: storeId,
+                    order_id:
+                      returnTargetOrder.db_id || returnTargetOrder.order_id,
+                    order_code:
+                      returnTargetOrder.order_code ||
+                      returnTargetOrder.order_id,
+                    customer_name:
+                      returnTargetOrder.customer_name ||
+                      currentUser?.fullName ||
+                      "Customer",
+                    customer_phone:
+                      returnTargetOrder.customer_mobile ||
+                      currentUser?.mobile ||
+                      "",
+                    product_name:
+                      returnTargetOrder.items.map((i) => i.name).join(", ") ||
+                      "Order Item",
+                    reason: returnReason.trim(),
+                    proof_images: returnProofPhotos,
+                  });
+
+                  if (!res.ok) {
+                    setReturnModalError(
+                      res.errorMessage || "Failed to submit return request."
+                    );
+                    return;
+                  }
+
+                  if (res.request) {
+                    onReturnSubmitted?.(res.request);
+                  }
+                  setReturnTargetOrder(null);
+                  setReturnReason("");
+                  setReturnProofPhotos([]);
+                } finally {
+                  setIsSubmittingReturn(false);
+                }
+              }}
+              className="relative w-full max-w-lg bg-white rounded-t-2xl sm:rounded-2xl border border-zinc-200 shadow-2xl max-h-[90vh] flex flex-col overflow-hidden"
+            >
+              <div className="px-4 sm:px-5 py-3.5 border-b border-zinc-200 flex items-center justify-between gap-3 shrink-0">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+                    <RotateCcw className="w-4 h-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <h3 className="text-sm sm:text-base font-bold text-zinc-950 truncate">
+                      {t.returnModalTitle}
+                    </h3>
+                    <p className="text-[11px] font-mono text-zinc-500 truncate">
+                      #{returnTargetOrder.order_code || returnTargetOrder.order_id}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={isSubmittingReturn}
+                  onClick={() => setReturnTargetOrder(null)}
+                  aria-label={t.close}
+                  className="w-8 h-8 rounded-lg hover:bg-zinc-100 text-zinc-500 flex items-center justify-center shrink-0"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
+                {(customReturnPolicy?.trim() || customRefundPolicy?.trim()) && (
+                  <div className="rounded-xl bg-[#fafafa] border border-zinc-200 p-3 space-y-1.5 text-xs">
+                    <p className="font-bold text-zinc-900">
+                      {t.returnRulesHeading}
+                    </p>
+                    {customReturnPolicy?.trim() && (
+                      <p className="text-zinc-600 whitespace-pre-line leading-relaxed">
+                        {customReturnPolicy.trim()}
+                      </p>
+                    )}
+                    {customRefundPolicy?.trim() && (
+                      <p className="text-zinc-600 whitespace-pre-line leading-relaxed pt-1 border-t border-zinc-200/70">
+                        {customRefundPolicy.trim()}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-zinc-900 block">
+                    {t.returnReasonLabel}
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={returnReason}
+                    onChange={(e) => setReturnReason(e.target.value)}
+                    placeholder={t.returnReasonPlaceholder}
+                    required
+                    className="w-full p-3 rounded-xl border border-zinc-300 bg-white text-xs sm:text-sm text-zinc-900 focus:border-brand outline-none resize-none"
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-xs font-bold text-zinc-900">
+                      {t.returnPhotosLabel}
+                    </label>
+                    <span
+                      className={`text-[11px] font-bold tabular-nums px-2 py-0.5 rounded-full ${
+                        returnProofPhotos.length >= 2
+                          ? "bg-emerald-50 text-emerald-700"
+                          : "bg-amber-50 text-amber-700"
+                      }`}
+                    >
+                      {returnProofPhotos.length} / 4
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-zinc-500 leading-snug">
+                    {t.returnPhotosHelp}
+                  </p>
+
+                  <input
+                    ref={returnProofInputRef}
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    onChange={async (e) => {
+                      const files = Array.from(e.target.files || []);
+                      e.target.value = "";
+                      if (files.length === 0) return;
+
+                      const remainingSlots = Math.max(
+                        0,
+                        4 - returnProofPhotos.length
+                      );
+                      const pickedFiles = files.slice(0, remainingSlots);
+                      if (pickedFiles.length === 0) return;
+
+                      setReturnModalError(null);
+                      setIsUploadingReturnProof(true);
+                      try {
+                        const urls: string[] = [];
+                        for (const file of pickedFiles) {
+                          const res = await uploadReturnProofImageToSupabase(
+                            file,
+                            storeId
+                          );
+                          if (res.ok && res.url) {
+                            urls.push(res.url);
+                          } else if (res.errorMessage) {
+                            setReturnModalError(res.errorMessage);
+                          }
+                        }
+                        if (urls.length > 0) {
+                          setReturnProofPhotos((prev) =>
+                            [...prev, ...urls].slice(0, 4)
+                          );
+                        }
+                      } finally {
+                        setIsUploadingReturnProof(false);
+                      }
+                    }}
+                    className="hidden"
+                  />
+
+                  <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
+                    {returnProofPhotos.map((photoUrl, pIdx) => (
+                      <div
+                        key={`rp-${pIdx}`}
+                        className="relative w-20 h-20 rounded-xl overflow-hidden border border-zinc-200 bg-zinc-100 shrink-0"
+                      >
+                        <ProductVisual
+                          src={photoUrl}
+                          alt={`Return verification photo ${pIdx + 1}`}
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setReturnProofPhotos((prev) =>
+                              prev.filter((_, i) => i !== pIdx)
+                            )
+                          }
+                          aria-label="Remove proof photo"
+                          className="absolute top-1 right-1 w-5 h-5 rounded-full bg-zinc-950/80 hover:bg-rose-600 text-white flex items-center justify-center transition-colors"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ))}
+
+                    {returnProofPhotos.length < 4 && (
+                      <button
+                        type="button"
+                        disabled={isUploadingReturnProof}
+                        onClick={() => returnProofInputRef.current?.click()}
+                        className="w-20 h-20 rounded-xl border-2 border-dashed border-zinc-300 hover:border-brand bg-[#fafafa] hover:bg-brand/5 text-zinc-600 hover:text-brand flex flex-col items-center justify-center gap-1 transition-colors disabled:opacity-50 shrink-0"
+                      >
+                        {isUploadingReturnProof ? (
+                          <Loader2 className="w-5 h-5 animate-spin" />
+                        ) : (
+                          <ImagePlus className="w-5 h-5" />
+                        )}
+                        <span className="text-[10px] font-semibold">
+                          {isUploadingReturnProof ? "..." : t.addPhotosOnly}
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {returnModalError && (
+                  <p className="text-xs font-mono text-rose-600 break-words bg-rose-50 border border-rose-200 rounded-lg p-2.5">
+                    {returnModalError}
+                  </p>
+                )}
+              </div>
+
+              <div className="px-4 sm:px-5 py-3 border-t border-zinc-200 bg-[#fafafa] flex items-center justify-end gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={isSubmittingReturn}
+                  onClick={() => setReturnTargetOrder(null)}
+                  className="h-9 px-3.5 rounded-lg border border-zinc-300 text-xs sm:text-sm font-semibold text-zinc-700 hover:bg-zinc-100"
+                >
+                  {t.cancel}
+                </button>
+                <button
+                  type="submit"
+                  disabled={
+                    isSubmittingReturn ||
+                    isUploadingReturnProof ||
+                    !returnReason.trim() ||
+                    returnProofPhotos.length < 2 ||
+                    returnProofPhotos.length > 4
+                  }
+                  className="h-9 px-4 rounded-lg bg-brand hover:bg-brand-hover text-brand-fg text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 disabled:opacity-45"
+                >
+                  {isSubmittingReturn && (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  )}
+                  <span>
+                    {isSubmittingReturn
+                      ? t.submittingReturnRequest
+                      : t.submitReturnRequest}
+                  </span>
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
+
         {/* Review Photo & Video Lightbox */}
         <ReviewMediaLightbox
           items={reviewLightbox?.items || []}
@@ -1833,7 +2180,7 @@ export default function AccountPage({
     );
   }
 
-  // MAIN VIEW: Daraz-Style Account Profile Hub (Zero Vouchers, Zero Game Widgets, Working Avatar Upload)
+  // MAIN VIEW: Account Profile Hub (Zero Vouchers, Zero Game Widgets, Working Avatar Upload)
   return (
     <main className="w-full max-w-4xl mx-auto px-3 sm:px-5 py-4 sm:py-6 space-y-4 overflow-x-hidden">
       {/* Hidden File Input for Profile Picture Upload */}
@@ -1936,7 +2283,7 @@ export default function AccountPage({
         </div>
       </section>
 
-      {/* 2. Daraz-Style "My Orders" Card with 5-Icon Status Row */}
+      {/* 2. "My Orders" Card with 5-Icon Status Row */}
       <section className="bg-white rounded-xl border border-zinc-200/80 p-4 space-y-3.5">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-sm sm:text-base font-bold text-zinc-950">

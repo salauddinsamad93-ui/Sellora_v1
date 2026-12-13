@@ -23,10 +23,18 @@ export const DEFAULT_STORE_SETTINGS: StoreInfo = {
   nagadMerchant: "",
   deliveryInsideDhaka: null,
   deliveryOutsideDhaka: null,
+  deliveryTimeInside: undefined,
+  deliveryTimeOutside: undefined,
+  customDeliveryAreas: [],
   deliveryFees: {
     insideDhaka: 60,
     outsideDhaka: 120,
   },
   advancePaymentDiscount: 30,
   primaryColor: "",
+  returnPolicyEnabled: false,
+  customReturnPolicy: undefined,
+  customRefundPolicy: undefined,
+  supportLinks: {},
+  storePolicies: undefined,
 };

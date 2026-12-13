@@ -132,6 +132,8 @@ export interface CustomerAddress {
   phone?: string;
   city?: string;
   address?: string;
+  delivery_area?: string;
+  delivery_zone_charge?: number;
   trx_id?: string;
   customer_id?: string;
 }
@@ -221,13 +223,49 @@ export interface StoreBanner {
   gradient?: string;
 }
 
-export type StorePolicyKey = "terms" | "privacy" | "refund" | "shipping";
+export type StorePolicyKey =
+  | "terms"
+  | "privacy"
+  | "shipping"
+  | "return"
+  | "refund";
 
 export interface StorePolicies {
   terms?: string;
   privacy?: string;
-  refund?: string;
   shipping?: string;
+  return?: string;
+  refund?: string;
+}
+
+export interface CustomDeliveryArea {
+  id: string;
+  name: string;
+  charge: number;
+}
+
+export interface SupportLinks {
+  customerCare?: string;
+  whatsapp?: string;
+  facebook?: string;
+  messenger?: string;
+  email?: string;
+  telegram?: string;
+  liveChat?: boolean;
+}
+
+export interface ReturnRequestRecord {
+  id?: string;
+  store_id: string;
+  order_id: string;
+  order_code: string;
+  customer_name: string;
+  customer_phone: string;
+  product_name: string;
+  reason: string;
+  proof_images: string[];
+  status?: string;
+  created_at?: string;
 }
 
 export interface StoreInfo {
@@ -253,12 +291,19 @@ export interface StoreInfo {
   nagadMerchant: string;
   deliveryInsideDhaka: number | null;
   deliveryOutsideDhaka: number | null;
+  deliveryTimeInside?: string;
+  deliveryTimeOutside?: string;
+  customDeliveryAreas: CustomDeliveryArea[];
   deliveryFees: {
     insideDhaka: number;
     outsideDhaka: number;
   };
   advancePaymentDiscount: number;
   primaryColor?: string;
+  returnPolicyEnabled: boolean;
+  customReturnPolicy?: string;
+  customRefundPolicy?: string;
+  supportLinks: SupportLinks;
   storePolicies?: StorePolicies;
   createdAt?: string;
   updatedAt?: string;

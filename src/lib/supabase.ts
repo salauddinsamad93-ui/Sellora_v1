@@ -1,6 +1,7 @@
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import { DEFAULT_STORE_SETTINGS } from "../config/storeConfig";
 import {
+  CustomDeliveryArea,
   CustomerNotificationRecord,
   CustomerReviewRecord,
   Order,
@@ -11,9 +12,11 @@ import {
   ProductReview,
   ProductSpecs,
   ProductVariant,
+  ReturnRequestRecord,
   StoreBanner,
   StoreInfo,
   StoreMessageRecord,
+  SupportLinks,
 } from "../types/store";
 import { processImageFile } from "../utils/imageUpload";
 
@@ -758,6 +761,80 @@ export function normalizeSupabaseStore(
     settingsObj?.delivery_outside_dhaka
   );
 
+  const deliveryTimeInside =
+    pickString(
+      row.delivery_time_inside,
+      row.inside_dhaka_time,
+      row.delivery_inside_time,
+      deliveryObj?.time_inside,
+      deliveryObj?.inside_time,
+      deliveryObj?.delivery_time_inside,
+      settingsObj?.delivery_time_inside
+    ) || undefined;
+
+  const deliveryTimeOutside =
+    pickString(
+      row.delivery_time_outside,
+      row.outside_dhaka_time,
+      row.delivery_outside_time,
+      deliveryObj?.time_outside,
+      deliveryObj?.outside_time,
+      deliveryObj?.delivery_time_outside,
+      settingsObj?.delivery_time_outside
+    ) || undefined;
+
+  const rawCustomAreas = parseJsonIfString<unknown>(
+    row.custom_delivery_areas ??
+      row.delivery_areas ??
+      deliveryObj?.custom_delivery_areas ??
+      deliveryObj?.custom_areas ??
+      settingsObj?.custom_delivery_areas,
+    []
+  );
+  const customDeliveryAreas: CustomDeliveryArea[] = [];
+  if (Array.isArray(rawCustomAreas)) {
+    rawCustomAreas.forEach((item, idx) => {
+      if (!item || typeof item !== "object") return;
+      const obj = item as Record<string, unknown>;
+      const areaName = pickString(
+        obj.name,
+        obj.area,
+        obj.area_name,
+        obj.zone,
+        obj.title,
+        obj.label
+      );
+      const areaCharge = pickOptionalNumber(
+        obj.charge,
+        obj.fee,
+        obj.delivery_charge,
+        obj.delivery_fee,
+        obj.price,
+        obj.amount
+      );
+      if (areaName && areaCharge !== null && areaCharge >= 0) {
+        customDeliveryAreas.push({
+          id: pickString(obj.id) || `area-${idx + 1}`,
+          name: areaName,
+          charge: areaCharge,
+        });
+      }
+    });
+  } else if (rawCustomAreas && typeof rawCustomAreas === "object") {
+    Object.entries(rawCustomAreas as Record<string, unknown>).forEach(
+      ([areaName, rawFee], idx) => {
+        const fee = pickOptionalNumber(rawFee);
+        if (areaName.trim() && fee !== null && fee >= 0) {
+          customDeliveryAreas.push({
+            id: `area-${idx + 1}`,
+            name: areaName.trim(),
+            charge: fee,
+          });
+        }
+      }
+    );
+  }
+
   const advancePaymentDiscount = pickNumber(
     DEFAULT_STORE_SETTINGS.advancePaymentDiscount,
     row.advance_payment_discount,
@@ -786,36 +863,132 @@ export function normalizeSupabaseStore(
     row.store_policies ?? settingsObj?.store_policies,
     {}
   );
+
+  const rawReturnEnabled =
+    row.return_policy_enabled ??
+    row.returnPolicyEnabled ??
+    settingsObj?.return_policy_enabled ??
+    settingsObj?.returnPolicyEnabled;
+  const returnPolicyEnabled =
+    rawReturnEnabled === true ||
+    (typeof rawReturnEnabled === "string" &&
+      rawReturnEnabled.trim().toLowerCase() === "true");
+
+  const customReturnPolicy =
+    pickString(
+      row.custom_return_policy,
+      row.return_policy,
+      settingsObj?.custom_return_policy,
+      rawPolicies?.return,
+      rawPolicies?.return_policy
+    ) || undefined;
+
+  const customRefundPolicy =
+    pickString(
+      row.custom_refund_policy,
+      row.refund_policy,
+      settingsObj?.custom_refund_policy,
+      rawPolicies?.refund,
+      rawPolicies?.refund_policy,
+      rawPolicies?.return_refund_policy
+    ) || undefined;
+
   const parsedPolicies = {
     terms:
       pickString(
+        row.custom_terms_policy,
         rawPolicies?.terms,
         rawPolicies?.terms_and_conditions,
         rawPolicies?.termsConditions
       ) || undefined,
     privacy:
-      pickString(rawPolicies?.privacy, rawPolicies?.privacy_policy) || undefined,
-    refund:
       pickString(
-        rawPolicies?.refund,
-        rawPolicies?.return_refund_policy,
-        rawPolicies?.refund_policy,
-        rawPolicies?.returns
+        row.custom_privacy_policy,
+        rawPolicies?.privacy,
+        rawPolicies?.privacy_policy
       ) || undefined,
     shipping:
       pickString(
+        row.custom_shipping_policy,
         rawPolicies?.shipping,
         rawPolicies?.shipping_delivery_policy,
         rawPolicies?.shipping_policy,
         rawPolicies?.delivery_policy
       ) || undefined,
+    return: customReturnPolicy,
+    refund: customRefundPolicy,
   };
   const hasAnyPolicy = Boolean(
     parsedPolicies.terms ||
       parsedPolicies.privacy ||
-      parsedPolicies.refund ||
-      parsedPolicies.shipping
+      parsedPolicies.shipping ||
+      parsedPolicies.return ||
+      parsedPolicies.refund
   );
+
+  const rawSupportLinks = parseJsonIfString<Record<string, unknown>>(
+    row.support_links ?? settingsObj?.support_links,
+    {}
+  );
+  const rawLiveChatVal =
+    rawSupportLinks?.live_chat ??
+    rawSupportLinks?.liveChat ??
+    rawSupportLinks?.chat ??
+    row.live_chat_enabled ??
+    settingsObj?.live_chat_enabled;
+  const liveChatEnabled =
+    rawLiveChatVal === true ||
+    (typeof rawLiveChatVal === "string" &&
+      rawLiveChatVal.trim().length > 0 &&
+      rawLiveChatVal.trim().toLowerCase() !== "false" &&
+      rawLiveChatVal.trim().toLowerCase() !== "0");
+
+  const supportLinks: SupportLinks = {
+    customerCare:
+      pickString(
+        rawSupportLinks?.customer_care,
+        rawSupportLinks?.customerCare,
+        rawSupportLinks?.phone,
+        rawSupportLinks?.care,
+        row.support_phone
+      ) || undefined,
+    whatsapp:
+      pickString(
+        rawSupportLinks?.whatsapp,
+        rawSupportLinks?.wa,
+        rawSupportLinks?.whatsapp_url,
+        whatsappNumber
+      ) || undefined,
+    facebook:
+      pickString(
+        rawSupportLinks?.facebook,
+        rawSupportLinks?.facebook_page,
+        rawSupportLinks?.facebookPage,
+        rawSupportLinks?.fb,
+        row.facebook_url
+      ) || undefined,
+    messenger:
+      pickString(
+        rawSupportLinks?.messenger,
+        rawSupportLinks?.fb_messenger,
+        rawSupportLinks?.messenger_url,
+        row.messenger_url
+      ) || undefined,
+    email:
+      pickString(
+        rawSupportLinks?.email,
+        rawSupportLinks?.support_email,
+        rawSupportLinks?.email_support,
+        supportEmail
+      ) || undefined,
+    telegram:
+      pickString(
+        rawSupportLinks?.telegram,
+        rawSupportLinks?.tg,
+        rawSupportLinks?.telegram_url
+      ) || undefined,
+    liveChat: liveChatEnabled || undefined,
+  };
 
   return {
     id,
@@ -840,6 +1013,9 @@ export function normalizeSupabaseStore(
     nagadMerchant,
     deliveryInsideDhaka,
     deliveryOutsideDhaka,
+    deliveryTimeInside,
+    deliveryTimeOutside,
+    customDeliveryAreas,
     deliveryFees: {
       insideDhaka:
         deliveryInsideDhaka ?? DEFAULT_STORE_SETTINGS.deliveryFees.insideDhaka,
@@ -848,6 +1024,10 @@ export function normalizeSupabaseStore(
     },
     advancePaymentDiscount,
     primaryColor,
+    returnPolicyEnabled,
+    customReturnPolicy,
+    customRefundPolicy,
+    supportLinks,
     storePolicies: hasAnyPolicy ? parsedPolicies : undefined,
     createdAt: typeof row.created_at === "string" ? row.created_at : undefined,
     updatedAt: typeof row.updated_at === "string" ? row.updated_at : undefined,
@@ -2798,7 +2978,7 @@ export async function createStoreMessageInSupabase(input: {
   customer_phone: string;
   sender_role: "seller" | "customer" | "system";
   message: string;
-}): Promise<{ ok: boolean; errorMessage?: string }> {
+}): Promise<{ ok: boolean; createdMessage?: StoreMessageRecord; errorMessage?: string }> {
   const payload = {
     store_id: input.store_id.trim(),
     customer_name: input.customer_name.trim() || "Customer",
@@ -2812,11 +2992,20 @@ export async function createStoreMessageInSupabase(input: {
 
   if (supabase) {
     try {
-      const { error } = await supabase.from("store_messages").insert([payload]);
+      const { data, error } = await supabase
+        .from("store_messages")
+        .insert([payload])
+        .select("*");
       if (error) {
         return { ok: false, errorMessage: formatSupabaseErrorMessage(error) };
       }
-      return { ok: true };
+      const row = Array.isArray(data) && data.length > 0
+        ? (data[0] as Record<string, unknown>)
+        : null;
+      return {
+        ok: true,
+        createdMessage: row ? normalizeStoreMessageRow(row) : undefined,
+      };
     } catch (err) {
       return {
         ok: false,
@@ -2833,8 +3022,262 @@ export async function createStoreMessageInSupabase(input: {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
-    return { ok: res.ok };
+    const body = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      message?: Record<string, unknown>;
+      error?: string;
+    };
+    return {
+      ok: res.ok && body.ok !== false,
+      createdMessage: body.message
+        ? normalizeStoreMessageRow(body.message)
+        : undefined,
+      errorMessage: body.error,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      errorMessage:
+        err instanceof Error ? err.message : "Failed to send message.",
+    };
+  }
+}
+
+export async function uploadReturnProofImageToSupabase(
+  file: File,
+  storeId: string
+): Promise<{ ok: boolean; url?: string; errorMessage?: string }> {
+  if (!file.type.startsWith("image/")) {
+    return {
+      ok: false,
+      errorMessage: "Only image files are allowed for return verification.",
+    };
+  }
+
+  let processed: { dataUrl: string; base64: string; mimeType: string };
+  try {
+    processed = await processImageFile(file, 800, 0.65);
+  } catch (err) {
+    return {
+      ok: false,
+      errorMessage:
+        err instanceof Error ? err.message : "Failed to compress photo.",
+    };
+  }
+
+  if (supabase) {
+    try {
+      const blobRes = await fetch(processed.dataUrl);
+      const compressedBlob = await blobRes.blob();
+      const safeStore = (storeId || "store").replace(/[^a-zA-Z0-9_-]/g, "");
+      const path = `${safeStore}/return-${Date.now()}-${Math.random()
+        .toString(36)
+        .slice(2, 8)}.jpg`;
+
+      for (const bucket of ["return-proofs", "review-media"]) {
+        const { error: uploadError } = await supabase.storage
+          .from(bucket)
+          .upload(path, compressedBlob, {
+            cacheControl: "3600",
+            upsert: false,
+            contentType: "image/jpeg",
+          });
+        if (!uploadError) {
+          const { data } = supabase.storage.from(bucket).getPublicUrl(path);
+          if (data?.publicUrl) {
+            return { ok: true, url: data.publicUrl };
+          }
+        }
+      }
+    } catch {
+      // fall back cleanly to compressed 800px / 0.65 JPEG data URL
+    }
+  }
+
+  return { ok: true, url: processed.dataUrl };
+}
+
+export async function createReturnRequestInSupabase(
+  input: ReturnRequestRecord
+): Promise<{ ok: boolean; request?: ReturnRequestRecord; errorMessage?: string }> {
+  const payload = {
+    store_id: input.store_id.trim(),
+    order_id: input.order_id.trim(),
+    order_code: input.order_code.trim(),
+    customer_name: input.customer_name.trim() || "Customer",
+    customer_phone: normalizePhoneForMatch(input.customer_phone),
+    product_name: input.product_name.trim() || "Order Item",
+    reason: input.reason.trim(),
+    proof_images: Array.isArray(input.proof_images) ? input.proof_images : [],
+  };
+
+  if (!payload.store_id || !payload.order_code || !payload.reason) {
+    return { ok: false, errorMessage: "Missing required return request details." };
+  }
+
+  if (payload.proof_images.length < 2 || payload.proof_images.length > 4) {
+    return {
+      ok: false,
+      errorMessage: "Between 2 and 4 verification photos are required.",
+    };
+  }
+
+  let saved: ReturnRequestRecord | undefined;
+  let errorMsg: string | undefined;
+
+  if (supabase) {
+    try {
+      const { data, error } = await supabase
+        .from("return_requests")
+        .insert([payload])
+        .select("*");
+      if (error) {
+        errorMsg = formatSupabaseErrorMessage(error);
+      } else {
+        const row =
+          Array.isArray(data) && data.length > 0
+            ? (data[0] as Record<string, unknown>)
+            : null;
+        saved = row
+          ? {
+              id: pickString(row.id) || undefined,
+              store_id: pickString(row.store_id) || payload.store_id,
+              order_id: pickString(row.order_id) || payload.order_id,
+              order_code: pickString(row.order_code) || payload.order_code,
+              customer_name:
+                pickString(row.customer_name) || payload.customer_name,
+              customer_phone:
+                pickString(row.customer_phone) || payload.customer_phone,
+              product_name:
+                pickString(row.product_name) || payload.product_name,
+              reason: pickString(row.reason) || payload.reason,
+              proof_images: Array.isArray(row.proof_images)
+                ? (row.proof_images as string[])
+                : payload.proof_images,
+              status: pickString(row.status) || "pending",
+              created_at:
+                pickString(row.created_at) || new Date().toISOString(),
+            }
+          : payload;
+      }
+    } catch (err) {
+      errorMsg =
+        err instanceof Error
+          ? err.message
+          : "Failed to submit return request.";
+    }
+  } else {
+    try {
+      const res = await fetch("/api/return-requests", {
+        method: "POST",
+        cache: "no-store",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const body = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        request?: ReturnRequestRecord;
+        error?: string;
+      };
+      if (!res.ok || body.ok === false) {
+        errorMsg = body.error || "Failed to submit return request.";
+      } else {
+        saved = body.request || payload;
+      }
+    } catch (err) {
+      errorMsg =
+        err instanceof Error
+          ? err.message
+          : "Failed to submit return request.";
+    }
+  }
+
+  if (errorMsg) {
+    return { ok: false, errorMessage: errorMsg };
+  }
+
+  // Notify seller / customer notification log of the new return request
+  void createStoreNotificationInSupabase({
+    store_id: payload.store_id,
+    customer_phone: payload.customer_phone,
+    title: `Return & Refund Request · #${payload.order_code}`,
+    message: `${payload.customer_name} requested a return for ${payload.product_name}: ${payload.reason}`,
+    type: "order",
+    order_id: payload.order_code,
+  });
+
+  return { ok: true, request: saved || payload };
+}
+
+export async function fetchReturnRequestsFromSupabase(params: {
+  storeId: string;
+  customerPhone?: string;
+}): Promise<{ requests: ReturnRequestRecord[]; errorMessage: string | null }> {
+  const storeId = params.storeId.trim();
+  if (!storeId) return { requests: [], errorMessage: null };
+
+  const mapRows = (rows: Record<string, unknown>[]): ReturnRequestRecord[] =>
+    sortRowsNewestFirst(rows)
+      .filter((row) => notificationMatchesCustomer(row, params.customerPhone))
+      .map((row) => ({
+        id: pickString(row.id) || undefined,
+        store_id: pickString(row.store_id),
+        order_id: pickString(row.order_id),
+        order_code: pickString(row.order_code),
+        customer_name: pickString(row.customer_name),
+        customer_phone: pickString(row.customer_phone),
+        product_name: pickString(row.product_name),
+        reason: pickString(row.reason),
+        proof_images: Array.isArray(row.proof_images)
+          ? (row.proof_images as string[])
+          : [],
+        status: pickString(row.status) || "pending",
+        created_at: pickString(row.created_at) || undefined,
+      }));
+
+  if (supabase) {
+    try {
+      const { data, error } = await supabase
+        .from("return_requests")
+        .select("*")
+        .eq("store_id", storeId);
+      if (error) {
+        return { requests: [], errorMessage: formatSupabaseErrorMessage(error) };
+      }
+      const rows = Array.isArray(data) ? (data as Record<string, unknown>[]) : [];
+      return { requests: mapRows(rows), errorMessage: null };
+    } catch (err) {
+      return {
+        requests: [],
+        errorMessage:
+          err instanceof Error
+            ? err.message
+            : "Failed to fetch return requests.",
+      };
+    }
+  }
+
+  try {
+    const query = new URLSearchParams({
+      store_id: storeId,
+      _t: String(Date.now()),
+    });
+    if (params.customerPhone?.trim()) {
+      query.set("customer_phone", params.customerPhone.trim());
+    }
+    const res = await fetch(`/api/return-requests?${query.toString()}`, {
+      cache: "no-store",
+    });
+    const payload = (await res.json()) as {
+      requests?: Record<string, unknown>[];
+      errorMessage?: string | null;
+    };
+    const rows = Array.isArray(payload.requests) ? payload.requests : [];
+    return {
+      requests: mapRows(rows),
+      errorMessage: payload.errorMessage || null,
+    };
   } catch {
-    return { ok: false };
+    return { requests: [], errorMessage: null };
   }
 }

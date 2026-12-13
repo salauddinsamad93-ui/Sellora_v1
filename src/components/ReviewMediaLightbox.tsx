@@ -178,7 +178,7 @@ export default function ReviewMediaLightbox({
         )}
       </div>
 
-      {/* Bottom Daraz-Style Reviewer Info & Comment Overlay */}
+      {/* Bottom Storefront Reviewer Info & Comment Overlay */}
       <div className="relative z-30 bg-gradient-to-t from-black via-black/90 to-black/40 px-4 sm:px-8 pt-5 pb-5 sm:pb-6 shrink-0">
         <div className="max-w-3xl mx-auto space-y-2">
           <div className="flex items-center justify-between gap-2 flex-wrap">

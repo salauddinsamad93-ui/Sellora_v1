@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import {
   Bell,
   Package,
@@ -12,7 +12,13 @@ import {
   Check,
   X,
   CheckSquare,
+  MessageCircle,
+  Send,
+  Store,
+  Loader2,
+  Pencil,
 } from "lucide-react";
+import { CustomerUser, StoreInfo, StoreMessageRecord } from "../types/store";
 import { AppLanguage, getTranslations } from "../utils/i18n";
 import { useLongPress } from "../hooks/useLongPress";
 
@@ -33,6 +39,16 @@ export interface StoreNotification {
 }
 
 interface MessagesPageProps {
+  store: StoreInfo;
+  currentUser: CustomerUser | null;
+  chatMessages: StoreMessageRecord[];
+  guestChatPhone?: string;
+  onUpdateGuestChatIdentity?: (identity: { name: string; phone: string }) => void;
+  onSendChatMessage: (payload: {
+    customerName: string;
+    customerPhone: string;
+    message: string;
+  }) => Promise<{ ok: boolean; errorMessage?: string }>;
   notifications: StoreNotification[];
   language: AppLanguage;
   onMarkRead: (id: string) => void;
@@ -83,7 +99,6 @@ function NotificationItemCard({
           : "bg-brand/10 border-brand/25 hover:border-brand"
       }`}
     >
-      {/* Circular Checkbox at Top-Right Corner in Select Mode */}
       {selectMode && (
         <span
           aria-hidden="true"
@@ -171,6 +186,12 @@ function NotificationItemCard({
 }
 
 export default function MessagesPage({
+  store,
+  currentUser,
+  chatMessages,
+  guestChatPhone = "",
+  onUpdateGuestChatIdentity,
+  onSendChatMessage,
   notifications,
   language,
   onMarkRead,
@@ -180,9 +201,115 @@ export default function MessagesPage({
   onOpenFlashSale,
 }: MessagesPageProps) {
   const t = getTranslations(language);
+  const [activeSurface, setActiveSurface] = useState<"chat" | "alerts">("chat");
+
+  // Guest identity fallback if user is not signed in
+  const guestStorageKey = `vexiso_chat_guest_${store.slug || store.id || "default"}`;
+  const [guestName, setGuestName] = useState(() => {
+    try {
+      const raw = localStorage.getItem(guestStorageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { name?: string };
+        return parsed.name || "";
+      }
+    } catch {
+      // ignore
+    }
+    return "";
+  });
+  const [guestPhone, setGuestPhone] = useState(() => {
+    if (guestChatPhone) return guestChatPhone;
+    try {
+      const raw = localStorage.getItem(guestStorageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { phone?: string };
+        return parsed.phone || "";
+      }
+    } catch {
+      // ignore
+    }
+    return "";
+  });
+  const [editingGuest, setEditingGuest] = useState(false);
+
+  const [draftText, setDraftText] = useState("");
+  const [isSending, setIsSending] = useState(false);
+  const [sendError, setSendError] = useState<string | null>(null);
+  const chatEndRef = useRef<HTMLDivElement>(null);
+
+  // Notifications view state
   const [filter, setFilter] = useState<"all" | "order" | "promo">("all");
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+
+  const effectiveCustomerName = currentUser?.fullName || guestName.trim();
+  const effectiveCustomerPhone = currentUser?.mobile || guestPhone.trim();
+  const needsGuestIdentity =
+    !currentUser &&
+    (editingGuest || !effectiveCustomerName || effectiveCustomerPhone.length < 10);
+
+  const sortedChatMessages = useMemo(() => {
+    return [...chatMessages].sort((a, b) => {
+      const ta = new Date(a.created_at).getTime();
+      const tb = new Date(b.created_at).getTime();
+      if (!Number.isNaN(ta) && !Number.isNaN(tb) && ta !== tb) {
+        return ta - tb;
+      }
+      return 0;
+    });
+  }, [chatMessages]);
+
+  useEffect(() => {
+    if (activeSurface === "chat") {
+      chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    }
+  }, [sortedChatMessages.length, activeSurface]);
+
+  const handleSaveGuestIdentity = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanName = guestName.trim();
+    const cleanPhone = guestPhone.replace(/[^\d]/g, "");
+    if (!cleanName || cleanPhone.length < 10) return;
+    setGuestName(cleanName);
+    setGuestPhone(cleanPhone);
+    setEditingGuest(false);
+    try {
+      localStorage.setItem(
+        guestStorageKey,
+        JSON.stringify({ name: cleanName, phone: cleanPhone })
+      );
+    } catch {
+      // ignore
+    }
+    onUpdateGuestChatIdentity?.({ name: cleanName, phone: cleanPhone });
+  };
+
+  const handleSend = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const text = draftText.trim();
+    if (!text || isSending) return;
+    if (!effectiveCustomerName || !effectiveCustomerPhone) {
+      setEditingGuest(true);
+      return;
+    }
+
+    setSendError(null);
+    setIsSending(true);
+    try {
+      const res = await onSendChatMessage({
+        customerName: effectiveCustomerName,
+        customerPhone: effectiveCustomerPhone,
+        message: text,
+      });
+      if (!res.ok) {
+        setSendError(res.errorMessage || "Failed to send message.");
+        return;
+      }
+      setDraftText("");
+    } finally {
+      setIsSending(false);
+    }
+  };
 
   const unreadCount = notifications.filter((n) => !n.read).length;
   const filtered = notifications.filter((n) =>
@@ -214,7 +341,6 @@ export default function MessagesPage({
     }
   };
 
-  // Immediate deletion WITHOUT confirmation popup
   const handleImmediateDelete = () => {
     const ids = Array.from(selectedIds);
     if (ids.length > 0) {
@@ -223,164 +349,389 @@ export default function MessagesPage({
     exitSelectMode();
   };
 
+  const storeDisplayName =
+    store.name?.trim() || (language === "bn" ? "বিক্রেতা" : "Seller");
+
   return (
-    <main className="w-full max-w-4xl mx-auto px-3 sm:px-5 py-4 sm:py-6 space-y-4 overflow-x-clip">
-      {/* Header (Normal OR Multi-Select Action Bar) */}
-      <div className="bg-white rounded-xl border border-zinc-200/80 p-3.5 sm:p-4 flex items-center justify-between gap-3 sticky top-[62px] sm:top-[68px] z-30 shadow-xs">
-        {selectMode ? (
-          <>
-            <div className="flex items-center gap-2 min-w-0">
-              <button
-                type="button"
-                onClick={exitSelectMode}
-                aria-label={t.cancel}
-                className="w-9 h-9 rounded-lg hover:bg-zinc-100 text-zinc-700 flex items-center justify-center shrink-0 transition-colors"
-              >
-                <X className="w-5 h-5" />
-              </button>
-              <span className="text-sm sm:text-base font-bold text-zinc-950 truncate tabular-nums">
-                {t.selectedCount(selectedIds.size)}
-              </span>
-            </div>
+    <main className="w-full max-w-4xl mx-auto px-3 sm:px-5 py-4 sm:py-6 space-y-3.5 overflow-x-clip">
+      {/* Top Mode Switcher: Live Chat vs Alerts & Updates */}
+      <div className="bg-white rounded-xl border border-zinc-200/80 p-1.5 grid grid-cols-2 gap-1.5 shadow-xs">
+        <button
+          type="button"
+          onClick={() => setActiveSurface("chat")}
+          className={`h-10 rounded-lg text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors ${
+            activeSurface === "chat"
+              ? "bg-brand text-brand-fg shadow-xs"
+              : "text-zinc-600 hover:bg-zinc-100"
+          }`}
+        >
+          <MessageCircle className="w-4 h-4 shrink-0" />
+          <span>{t.liveChatTab}</span>
+        </button>
 
-            <div className="flex items-center gap-2 shrink-0">
-              {filtered.length > 0 && (
-                <button
-                  type="button"
-                  onClick={handleToggleSelectAll}
-                  className="px-2.5 h-9 rounded-lg border border-zinc-200 hover:border-zinc-400 text-xs font-semibold text-zinc-700 inline-flex items-center gap-1 transition-colors whitespace-nowrap"
-                >
-                  <CheckSquare className="w-3.5 h-3.5" />
-                  <span>
-                    {selectedIds.size === filtered.length
-                      ? t.deselectAll
-                      : t.selectAll}
-                  </span>
-                </button>
-              )}
+        <button
+          type="button"
+          onClick={() => setActiveSurface("alerts")}
+          className={`h-10 rounded-lg text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors ${
+            activeSurface === "alerts"
+              ? "bg-brand text-brand-fg shadow-xs"
+              : "text-zinc-600 hover:bg-zinc-100"
+          }`}
+        >
+          <Bell className="w-4 h-4 shrink-0" />
+          <span>{t.alertsTab}</span>
+          {unreadCount > 0 && (
+            <span
+              className={`min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold inline-flex items-center justify-center tabular-nums ${
+                activeSurface === "alerts"
+                  ? "bg-white text-zinc-950"
+                  : "bg-[#EF4444] text-white"
+              }`}
+            >
+              {unreadCount}
+            </span>
+          )}
+        </button>
+      </div>
 
-              <button
-                type="button"
-                disabled={selectedIds.size === 0}
-                onClick={handleImmediateDelete}
-                aria-label="Delete selected notifications"
-                title="Delete selected"
-                className="w-9 h-9 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white border border-rose-200 flex items-center justify-center shrink-0 transition-colors disabled:opacity-40"
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
-            </div>
-          </>
-        ) : (
-          <>
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-10 h-10 rounded-full bg-brand/10 text-brand flex items-center justify-center shrink-0">
-                <Bell className="w-5 h-5" />
+      {activeSurface === "chat" ? (
+        /* MESSENGER-STYLE CONTINUOUS LIVE CHAT */
+        <section className="bg-white rounded-2xl border border-zinc-200/80 shadow-xs overflow-hidden flex flex-col">
+          {/* Chat Thread Header */}
+          <div className="px-4 py-3 border-b border-zinc-200 flex items-center justify-between gap-3 bg-white">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="relative w-10 h-10 rounded-full bg-brand/10 border border-brand/20 flex items-center justify-center overflow-hidden shrink-0">
+                {store.logoUrl ? (
+                  <img
+                    src={store.logoUrl}
+                    alt={storeDisplayName}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-contain p-1"
+                  />
+                ) : (
+                  <Store className="w-5 h-5 text-brand" />
+                )}
+                <span
+                  aria-hidden="true"
+                  className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-white"
+                />
               </div>
               <div className="min-w-0">
-                <h1 className="text-base sm:text-lg font-bold text-zinc-950 leading-tight">
-                  {t.messagesTitle}
+                <h1 className="text-sm sm:text-base font-bold text-zinc-950 truncate">
+                  {t.liveChatWithStore(storeDisplayName)}
                 </h1>
-                <p className="text-xs text-zinc-500">{t.messagesSubtitle}</p>
+                <p className="text-[11px] text-emerald-700 font-medium truncate">
+                  {t.liveChatOnlineSub}
+                </p>
               </div>
             </div>
 
-            {unreadCount > 0 && (
+            {!currentUser && !needsGuestIdentity && (
               <button
                 type="button"
-                onClick={onMarkAllRead}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-brand hover:underline whitespace-nowrap shrink-0"
+                onClick={() => setEditingGuest(true)}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-zinc-600 hover:text-brand px-2.5 py-1 rounded-lg border border-zinc-200 shrink-0"
               >
-                <CheckCheck className="w-4 h-4" />
-                <span>{t.markAllRead}</span>
+                <Pencil className="w-3 h-3" />
+                <span className="max-w-[90px] truncate">
+                  {effectiveCustomerName}
+                </span>
               </button>
             )}
-          </>
-        )}
-      </div>
+          </div>
 
-      {/* Category Filter Bar */}
-      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
-        {[
-          { id: "all" as const, label: `${t.tabAll} (${notifications.length})` },
-          {
-            id: "order" as const,
-            label: `${t.tabOrderUpdates} (${
-              notifications.filter((n) => n.category === "order").length
-            })`,
-          },
-          {
-            id: "promo" as const,
-            label: `${t.tabPromos} (${
-              notifications.filter((n) => n.category === "promo").length
-            })`,
-          },
-        ].map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => setFilter(tab.id)}
-            className={`px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold border whitespace-nowrap shrink-0 transition-colors ${
-              filter === tab.id
-                ? "border-brand bg-brand text-brand-fg"
-                : "border-zinc-200 bg-white text-zinc-700 hover:border-zinc-400"
-            }`}
+          {/* Guest Quick Identity Form (Only if unauthenticated & not yet saved) */}
+          {needsGuestIdentity && (
+            <form
+              onSubmit={handleSaveGuestIdentity}
+              className="px-4 py-3 bg-amber-50/70 border-b border-amber-200/70 space-y-2"
+            >
+              <p className="text-xs font-semibold text-amber-950">
+                {t.liveChatGuestPrompt}
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                <input
+                  type="text"
+                  value={guestName}
+                  onChange={(e) => setGuestName(e.target.value)}
+                  placeholder={t.liveChatYourName}
+                  required
+                  className="sm:col-span-5 h-9 px-3 rounded-lg border border-zinc-300 bg-white text-xs sm:text-sm text-zinc-900 focus:border-brand outline-none"
+                />
+                <input
+                  type="tel"
+                  inputMode="numeric"
+                  maxLength={11}
+                  value={guestPhone}
+                  onChange={(e) =>
+                    setGuestPhone(e.target.value.replace(/[^\d]/g, ""))
+                  }
+                  placeholder={t.liveChatYourPhone}
+                  required
+                  className="sm:col-span-5 h-9 px-3 rounded-lg border border-zinc-300 bg-white text-xs sm:text-sm font-mono text-zinc-900 focus:border-brand outline-none"
+                />
+                <button
+                  type="submit"
+                  className="sm:col-span-2 h-9 rounded-lg bg-brand hover:bg-brand-hover text-brand-fg text-xs font-bold transition-colors"
+                >
+                  {t.liveChatStartChat}
+                </button>
+              </div>
+            </form>
+          )}
+
+          {/* Scrollable Message Bubbles */}
+          <div className="h-[52vh] min-h-[300px] max-h-[520px] overflow-y-auto bg-[#f5f6f8] p-3.5 sm:p-4 space-y-2.5">
+            {sortedChatMessages.length === 0 ? (
+              <div className="h-full flex flex-col items-center justify-center text-center px-4 py-8 space-y-2">
+                <div className="w-12 h-12 rounded-full bg-brand/10 text-brand flex items-center justify-center">
+                  <MessageCircle className="w-6 h-6" />
+                </div>
+                <p className="text-sm font-bold text-zinc-900">
+                  {t.liveChatEmptyTitle}
+                </p>
+                <p className="text-xs text-zinc-500 max-w-xs leading-relaxed">
+                  {t.liveChatEmptyDesc}
+                </p>
+              </div>
+            ) : (
+              sortedChatMessages.map((msg) => {
+                const isCustomer = msg.sender_role === "customer";
+                const d = new Date(msg.created_at);
+                const timeStr = Number.isNaN(d.getTime())
+                  ? ""
+                  : d.toLocaleTimeString(
+                      language === "bn" ? "bn-BD" : "en-US",
+                      { hour: "2-digit", minute: "2-digit" }
+                    );
+                return (
+                  <div
+                    key={msg.id}
+                    className={`flex flex-col ${
+                      isCustomer ? "items-end" : "items-start"
+                    }`}
+                  >
+                    {!isCustomer && (
+                      <span className="text-[10px] font-semibold text-zinc-500 mb-0.5 px-1">
+                        {msg.sender_role === "seller"
+                          ? storeDisplayName
+                          : language === "bn"
+                          ? "সিস্টেম"
+                          : "System"}
+                      </span>
+                    )}
+                    <div
+                      className={`max-w-[82%] sm:max-w-[70%] px-3.5 py-2.5 text-xs sm:text-sm leading-relaxed break-words shadow-xs ${
+                        isCustomer
+                          ? "bg-brand text-brand-fg rounded-2xl rounded-br-sm"
+                          : "bg-white border border-zinc-200 text-zinc-900 rounded-2xl rounded-bl-sm"
+                      }`}
+                    >
+                      <p className="whitespace-pre-line">{msg.message}</p>
+                    </div>
+                    {timeStr && (
+                      <span className="text-[10px] text-zinc-400 mt-0.5 px-1 tabular-nums">
+                        {timeStr}
+                      </span>
+                    )}
+                  </div>
+                );
+              })
+            )}
+            <div ref={chatEndRef} />
+          </div>
+
+          {sendError && (
+            <div className="px-4 py-2 bg-rose-50 border-t border-rose-200 text-xs font-mono text-rose-700">
+              {sendError}
+            </div>
+          )}
+
+          {/* Sticky Composer Input Bar */}
+          <form
+            onSubmit={handleSend}
+            className="p-2.5 sm:p-3 border-t border-zinc-200 bg-white flex items-center gap-2"
           >
-            {tab.label}
-          </button>
-        ))}
-      </div>
-
-      {/* Notifications List */}
-      {filtered.length === 0 ? (
-        <div className="bg-white rounded-xl border border-zinc-200/80 p-8 text-center space-y-2">
-          <Bell className="w-8 h-8 text-zinc-300 mx-auto" />
-          <p className="text-sm font-bold text-zinc-900">{t.noMessagesYet}</p>
-          <p className="text-xs text-zinc-500">
-            {language === "bn"
-              ? "অর্ডার কনফার্মেশন, শিপিং অ্যালার্ট এবং ডিসকাউন্ট অফার এখানে দেখাবে।"
-              : "Order confirmations, shipping alerts, and exclusive discounts appear here."}
-          </p>
-        </div>
+            <input
+              type="text"
+              value={draftText}
+              onChange={(e) => setDraftText(e.target.value)}
+              placeholder={t.liveChatPlaceholder}
+              disabled={isSending}
+              className="flex-1 min-w-0 h-10 px-3.5 rounded-xl border border-zinc-300 bg-[#fafafa] focus:bg-white text-xs sm:text-sm text-zinc-900 focus:border-brand outline-none transition-colors"
+            />
+            <button
+              type="submit"
+              disabled={isSending || !draftText.trim()}
+              className="h-10 px-4 rounded-xl bg-brand hover:bg-brand-hover text-brand-fg text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-45 shrink-0"
+            >
+              {isSending ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Send className="w-4 h-4" />
+              )}
+              <span className="hidden sm:inline">{t.liveChatSend}</span>
+            </button>
+          </form>
+        </section>
       ) : (
-        <div className="space-y-2.5">
-          {filtered.map((item) => {
-            const isOrder = item.category === "order";
-            return (
-              <NotificationItemCard
-                key={item.id}
-                item={item}
-                selectMode={selectMode}
-                selected={selectedIds.has(item.id)}
-                viewOrderText={t.viewOrder}
-                exploreOfferText={t.exploreOffer}
-                onTap={() => {
-                  if (selectMode) {
-                    toggleSelect(item.id);
-                    return;
-                  }
-                  onMarkRead(item.id);
-                  if (isOrder) {
-                    onOpenOrders();
-                  } else if (item.title.toLowerCase().includes("flash")) {
-                    onOpenFlashSale();
-                  }
-                }}
-                onLongPressSelect={() => {
-                  setSelectMode(true);
-                  setSelectedIds((prev) => {
-                    const next = new Set(prev);
-                    next.add(item.id);
-                    return next;
-                  });
-                }}
-              />
-            );
-          })}
+        /* ALERTS & ORDER NOTIFICATIONS TAB */
+        <div className="space-y-4">
+          <div className="bg-white rounded-xl border border-zinc-200/80 p-3.5 sm:p-4 flex items-center justify-between gap-3 sticky top-[62px] sm:top-[68px] z-30 shadow-xs">
+            {selectMode ? (
+              <>
+                <div className="flex items-center gap-2 min-w-0">
+                  <button
+                    type="button"
+                    onClick={exitSelectMode}
+                    aria-label={t.cancel}
+                    className="w-9 h-9 rounded-lg hover:bg-zinc-100 text-zinc-700 flex items-center justify-center shrink-0 transition-colors"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                  <span className="text-sm sm:text-base font-bold text-zinc-950 truncate tabular-nums">
+                    {t.selectedCount(selectedIds.size)}
+                  </span>
+                </div>
 
-          <p className="text-center text-[11px] text-zinc-400 pt-1">
-            {t.autoCleanupNote}
-          </p>
+                <div className="flex items-center gap-2 shrink-0">
+                  {filtered.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleToggleSelectAll}
+                      className="px-2.5 h-9 rounded-lg border border-zinc-200 hover:border-zinc-400 text-xs font-semibold text-zinc-700 inline-flex items-center gap-1 transition-colors whitespace-nowrap"
+                    >
+                      <CheckSquare className="w-3.5 h-3.5" />
+                      <span>
+                        {selectedIds.size === filtered.length
+                          ? t.deselectAll
+                          : t.selectAll}
+                      </span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={selectedIds.size === 0}
+                    onClick={handleImmediateDelete}
+                    aria-label="Delete selected notifications"
+                    title="Delete selected"
+                    className="w-9 h-9 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white border border-rose-200 flex items-center justify-center shrink-0 transition-colors disabled:opacity-40"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-10 h-10 rounded-full bg-brand/10 text-brand flex items-center justify-center shrink-0">
+                    <Bell className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <h2 className="text-base sm:text-lg font-bold text-zinc-950 leading-tight">
+                      {t.messagesTitle}
+                    </h2>
+                    <p className="text-xs text-zinc-500">{t.messagesSubtitle}</p>
+                  </div>
+                </div>
+
+                {unreadCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={onMarkAllRead}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-brand hover:underline whitespace-nowrap shrink-0"
+                  >
+                    <CheckCheck className="w-4 h-4" />
+                    <span>{t.markAllRead}</span>
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
+            {[
+              { id: "all" as const, label: `${t.tabAll} (${notifications.length})` },
+              {
+                id: "order" as const,
+                label: `${t.tabOrderUpdates} (${
+                  notifications.filter((n) => n.category === "order").length
+                })`,
+              },
+              {
+                id: "promo" as const,
+                label: `${t.tabPromos} (${
+                  notifications.filter((n) => n.category === "promo").length
+                })`,
+              },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setFilter(tab.id)}
+                className={`px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold border whitespace-nowrap shrink-0 transition-colors ${
+                  filter === tab.id
+                    ? "border-brand bg-brand text-brand-fg"
+                    : "border-zinc-200 bg-white text-zinc-700 hover:border-zinc-400"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          {filtered.length === 0 ? (
+            <div className="bg-white rounded-xl border border-zinc-200/80 p-8 text-center space-y-2">
+              <Bell className="w-8 h-8 text-zinc-300 mx-auto" />
+              <p className="text-sm font-bold text-zinc-900">{t.noMessagesYet}</p>
+              <p className="text-xs text-zinc-500">
+                {language === "bn"
+                  ? "অর্ডার কনফার্মেশন, শিপিং অ্যালার্ট এবং ডিসকাউন্ট অফার এখানে দেখাবে।"
+                  : "Order confirmations, shipping alerts, and exclusive discounts appear here."}
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {filtered.map((item) => {
+                const isOrder = item.category === "order";
+                return (
+                  <NotificationItemCard
+                    key={item.id}
+                    item={item}
+                    selectMode={selectMode}
+                    selected={selectedIds.has(item.id)}
+                    viewOrderText={t.viewOrder}
+                    exploreOfferText={t.exploreOffer}
+                    onTap={() => {
+                      if (selectMode) {
+                        toggleSelect(item.id);
+                        return;
+                      }
+                      onMarkRead(item.id);
+                      if (isOrder) {
+                        onOpenOrders();
+                      } else if (item.title.toLowerCase().includes("flash")) {
+                        onOpenFlashSale();
+                      }
+                    }}
+                    onLongPressSelect={() => {
+                      setSelectMode(true);
+                      setSelectedIds((prev) => {
+                        const next = new Set(prev);
+                        next.add(item.id);
+                        return next;
+                      });
+                    }}
+                  />
+                );
+              })}
+
+              <p className="text-center text-[11px] text-zinc-400 pt-1">
+                {t.autoCleanupNote}
+              </p>
+            </div>
+          )}
         </div>
       )}
     </main>

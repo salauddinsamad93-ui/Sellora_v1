@@ -79,7 +79,7 @@ export default function Header({
           )}
         </button>
 
-        {/* Search Trigger Bar -> Opens Dedicated Full-Screen Daraz-Style Search Page */}
+        {/* Search Trigger Bar -> Opens Dedicated Full-Screen Search Page */}
         <div className="relative flex-1 min-w-0 flex items-center">
           <div
             role="button"

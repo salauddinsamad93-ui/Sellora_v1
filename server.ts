@@ -1112,6 +1112,107 @@ async function startServer() {
     }
   });
 
+  // Live Supabase Return Requests Endpoints
+  app.get("/api/return-requests", async (req, res) => {
+    setNoCacheHeaders(res);
+    const supabase = getServerSupabase();
+    const storeId =
+      typeof req.query.store_id === "string" ? req.query.store_id.trim() : "";
+    const customerPhone =
+      typeof req.query.customer_phone === "string"
+        ? normalizeServerPhone(req.query.customer_phone)
+        : "";
+
+    if (!supabase || !storeId) {
+      res.json({ requests: [], connected: Boolean(supabase), errorMessage: null });
+      return;
+    }
+
+    try {
+      const { data, error } = await supabase
+        .from("return_requests")
+        .select("*")
+        .eq("store_id", storeId);
+
+      if (error) {
+        res.json({ requests: [], connected: true, errorMessage: error.message });
+        return;
+      }
+
+      const rows = Array.isArray(data) ? (data as Record<string, unknown>[]) : [];
+      const matched = rows.filter((row) => {
+        const rawPhone =
+          typeof row.customer_phone === "string" ? row.customer_phone : "";
+        if (!rawPhone.trim()) return true;
+        if (!customerPhone) return false;
+        const norm = normalizeServerPhone(rawPhone);
+        return (
+          Boolean(norm) &&
+          (norm === customerPhone || norm.slice(-10) === customerPhone.slice(-10))
+        );
+      });
+
+      res.json({
+        requests: sortServerRowsNewestFirst(matched),
+        connected: true,
+        errorMessage: null,
+      });
+    } catch (err) {
+      res.json({
+        requests: [],
+        connected: false,
+        errorMessage:
+          err instanceof Error
+            ? err.message
+            : "Failed to fetch return requests.",
+      });
+    }
+  });
+
+  app.post("/api/return-requests", async (req, res) => {
+    const supabase = getServerSupabase();
+    const body = req.body as Record<string, unknown> | undefined;
+    if (
+      !supabase ||
+      !body ||
+      typeof body.store_id !== "string" ||
+      !body.store_id.trim() ||
+      typeof body.order_code !== "string" ||
+      !body.order_code.trim() ||
+      typeof body.reason !== "string" ||
+      !body.reason.trim()
+    ) {
+      res.status(400).json({
+        ok: false,
+        error: "Missing store_id, order_code, or reason in return request.",
+      });
+      return;
+    }
+
+    try {
+      const { data, error } = await supabase
+        .from("return_requests")
+        .insert([body])
+        .select("*");
+      if (error) {
+        res.status(400).json({ ok: false, error: error.message });
+        return;
+      }
+      res.json({
+        ok: true,
+        request: Array.isArray(data) && data.length > 0 ? data[0] : body,
+      });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error:
+          err instanceof Error
+            ? err.message
+            : "Failed to create return request.",
+      });
+    }
+  });
+
   // Server-side Honest Visual Image Search endpoint using Gemini Vision
   app.post("/api/image-search", async (req, res) => {
     try {

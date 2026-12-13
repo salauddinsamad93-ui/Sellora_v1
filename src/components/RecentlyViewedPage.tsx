@@ -288,7 +288,7 @@ export default function RecentlyViewedPage({
     );
   }, [items, selectedDateKey]);
 
-  // Group filtered items under Daraz-style date headers (Today, Yesterday, DD Mon YYYY)
+  // Group filtered items under date headers (Today, Yesterday, DD Mon YYYY)
   const groupedByDate = useMemo(() => {
     const map = new Map<string, ResolvedRecentlyViewedItem[]>();
     filteredItems.forEach((entry) => {
@@ -602,7 +602,7 @@ export default function RecentlyViewedPage({
         <div className="space-y-5">
           {groupedByDate.map((group) => (
             <section key={group.dateKey} className="space-y-2.5">
-              {/* Daraz-Style Date Group Header */}
+              {/* Date Group Header */}
               <div className="flex items-center justify-between px-0.5">
                 <h2 className="text-sm sm:text-base font-bold text-zinc-900">
                   {group.heading}

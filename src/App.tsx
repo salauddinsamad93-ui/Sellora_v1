@@ -11,7 +11,24 @@ import React, {
   useMemo,
   useRef,
 } from "react";
-import { CheckCircle2, Bell, X, Clock, Truck, Sparkles, Package, AlertTriangle, RefreshCw } from "lucide-react";
+import {
+  CheckCircle2,
+  Bell,
+  X,
+  Clock,
+  Truck,
+  Sparkles,
+  Package,
+  AlertTriangle,
+  RefreshCw,
+  Phone,
+  MessageCircle,
+  MessageSquare,
+  Mail,
+  Send,
+  Globe,
+  MessagesSquare,
+} from "lucide-react";
 import { DEFAULT_STORE_SETTINGS } from "./config/storeConfig";
 import {
   CartItem,
@@ -23,6 +40,7 @@ import {
   Order,
   Product,
   ProductVariant,
+  ReturnRequestRecord,
   SortOption,
   StoreBanner,
   StoreInfo,
@@ -38,6 +56,7 @@ import {
   createStoreNotificationInSupabase,
   deleteOrdersInSupabase,
   fetchOrdersFromSupabase,
+  fetchReturnRequestsFromSupabase,
   fetchReviewsFromSupabase,
   fetchStorefrontDataFromSupabase,
   fetchStoreMessagesFromSupabase,
@@ -119,6 +138,62 @@ const LEGACY_SEEDED_NOTIF_IDS = new Set([
   "notif-adv-2",
   "notif-policy-3",
 ]);
+
+function normalizeExternalSupportUrl(raw: string | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const lower = trimmed.toLowerCase();
+  if (lower.startsWith("javascript:") || lower.startsWith("data:")) {
+    return null;
+  }
+  if (lower.startsWith("http://") || lower.startsWith("https://")) {
+    return trimmed;
+  }
+  return `https://${trimmed.replace(/^\/+/, "")}`;
+}
+
+function normalizeWhatsAppSupportHref(raw: string | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const lower = trimmed.toLowerCase();
+  if (lower.startsWith("javascript:") || lower.startsWith("data:")) return null;
+  if (lower.startsWith("http://") || lower.startsWith("https://")) {
+    return trimmed;
+  }
+  const digits = trimmed.replace(/[^\d]/g, "");
+  if (!digits) return null;
+  const intl =
+    digits.length === 11 && digits.startsWith("01") ? `88${digits}` : digits;
+  return `https://wa.me/${intl}`;
+}
+
+function normalizeTelegramSupportHref(raw: string | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const lower = trimmed.toLowerCase();
+  if (lower.startsWith("javascript:") || lower.startsWith("data:")) return null;
+  if (lower.startsWith("http://") || lower.startsWith("https://")) {
+    return trimmed;
+  }
+  const handle = trimmed.replace(/^@+/, "");
+  return handle ? `https://t.me/${handle}` : null;
+}
+
+function normalizeTelSupportHref(raw: string | undefined): string | null {
+  if (!raw) return null;
+  const cleaned = raw.trim().replace(/[^\d+]/g, "");
+  return cleaned ? `tel:${cleaned}` : null;
+}
+
+function normalizeMailtoSupportHref(raw: string | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed || !trimmed.includes("@")) return null;
+  return `mailto:${trimmed}`;
+}
 
 function loadAndPurgeRecentlyViewed(): RecentlyViewedEntry[] {
   const cutoff = Date.now() - THIRTY_DAYS_MS;
@@ -308,10 +383,26 @@ export default function App() {
   const [diagnosticDismissed, setDiagnosticDismissed] = useState(false);
 
   const [orders, setOrders] = useState<Order[]>([]);
+  const [returnRequests, setReturnRequests] = useState<ReturnRequestRecord[]>(
+    []
+  );
   const [isLoadingOrders, setIsLoadingOrders] = useState(false);
   const [ordersError, setOrdersError] = useState<string | null>(null);
   const [storeReviews, setStoreReviews] = useState<CustomerReviewRecord[]>([]);
   const [storeMessages, setStoreMessages] = useState<StoreMessageRecord[]>([]);
+  const [guestChatPhone, setGuestChatPhone] = useState<string>(() => {
+    try {
+      const slug = resolveCurrentTenantSlugKey();
+      const raw = localStorage.getItem(`vexiso_chat_guest_${slug || "default"}`);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { phone?: string };
+        return parsed.phone || "";
+      }
+    } catch {
+      // ignore
+    }
+    return "";
+  });
   const [storeNotifications, setStoreNotifications] = useState<
     CustomerNotificationRecord[]
   >([]);
@@ -495,11 +586,28 @@ export default function App() {
     void loadLiveOrders();
   }, [loadLiveOrders]);
 
+  const loadReturnRequests = useCallback(async () => {
+    if (!activeStore.id || (!activeUserId && !currentUser?.mobile)) {
+      setReturnRequests([]);
+      return;
+    }
+    const res = await fetchReturnRequestsFromSupabase({
+      storeId: activeStore.id,
+      customerPhone: currentUser?.mobile,
+    });
+    setReturnRequests(res.requests);
+  }, [activeStore.id, activeUserId, currentUser?.mobile]);
+
+  useEffect(() => {
+    void loadReturnRequests();
+  }, [loadReturnRequests]);
+
   useEffect(() => {
     if (view === "account") {
       void loadLiveOrders();
+      void loadReturnRequests();
     }
-  }, [view, loadLiveOrders]);
+  }, [view, loadLiveOrders, loadReturnRequests]);
 
   const loadStoreReviews = useCallback(async () => {
     if (!activeStore.id) {
@@ -527,6 +635,8 @@ export default function App() {
     }
   }, [activeStore.id, currentUser?.mobile]);
 
+  const activeChatPhone = currentUser?.mobile || guestChatPhone || undefined;
+
   const loadStoreMessages = useCallback(async () => {
     if (!activeStore.id) {
       setStoreMessages([]);
@@ -534,10 +644,10 @@ export default function App() {
     }
     const res = await fetchStoreMessagesFromSupabase({
       storeId: activeStore.id,
-      customerPhone: currentUser?.mobile,
+      customerPhone: activeChatPhone,
     });
     setStoreMessages(res.messages);
-  }, [activeStore.id, currentUser?.mobile]);
+  }, [activeStore.id, activeChatPhone]);
 
   useEffect(() => {
     void loadStoreReviews();
@@ -557,11 +667,49 @@ export default function App() {
     }
   }, [notificationsOpen, loadStoreNotifications]);
 
+  // Continuous 4-second polling for Messenger Live Chat while Messages view is open
   useEffect(() => {
-    if (view === "messages") {
+    if (view !== "messages" || !activeStore.id) return;
+    void loadStoreMessages();
+    const timer = window.setInterval(() => {
       void loadStoreMessages();
-    }
-  }, [view, loadStoreMessages]);
+    }, 4000);
+    return () => window.clearInterval(timer);
+  }, [view, activeStore.id, loadStoreMessages]);
+
+  const handleSendChatMessage = useCallback(
+    async (payload: {
+      customerName: string;
+      customerPhone: string;
+      message: string;
+    }): Promise<{ ok: boolean; errorMessage?: string }> => {
+      if (!activeStore.id) {
+        return { ok: false, errorMessage: "Store is not loaded yet." };
+      }
+      const res = await createStoreMessageInSupabase({
+        store_id: activeStore.id,
+        customer_name: payload.customerName,
+        customer_phone: payload.customerPhone,
+        sender_role: "customer",
+        message: payload.message,
+      });
+      if (!res.ok) {
+        return { ok: false, errorMessage: res.errorMessage };
+      }
+      const nextMsg: StoreMessageRecord = res.createdMessage || {
+        id: `local-${Date.now()}`,
+        store_id: activeStore.id,
+        customer_name: payload.customerName,
+        customer_phone: payload.customerPhone,
+        sender_role: "customer",
+        message: payload.message,
+        created_at: new Date().toISOString(),
+      };
+      setStoreMessages((prev) => [...prev, nextMsg]);
+      return { ok: true };
+    },
+    [activeStore.id]
+  );
 
   const handleMarkStoreNotificationRead = useCallback(
     (id: string) => {
@@ -2211,9 +2359,105 @@ export default function App() {
     );
   }, [orders, activeStore.id]);
 
+  const submittedReturnOrderCodes = useMemo(() => {
+    const codes = new Set<string>();
+    returnRequests.forEach((req) => {
+      if (req.order_code) codes.add(req.order_code.trim());
+      if (req.order_id) codes.add(req.order_id.trim());
+    });
+    return codes;
+  }, [returnRequests]);
+
+  const supportChannelButtons = useMemo(() => {
+    const links = activeStore.supportLinks || {};
+    const list: Array<{
+      id: string;
+      label: string;
+      href?: string;
+      external?: boolean;
+      icon: "phone" | "whatsapp" | "facebook" | "messenger" | "email" | "telegram" | "chat";
+      onClick?: () => void;
+    }> = [];
+
+    const careHref = normalizeTelSupportHref(links.customerCare);
+    if (careHref) {
+      list.push({
+        id: "customer_care",
+        label: t.customerCareBtn,
+        href: careHref,
+        icon: "phone",
+      });
+    }
+
+    const waHref = normalizeWhatsAppSupportHref(links.whatsapp);
+    if (waHref) {
+      list.push({
+        id: "whatsapp",
+        label: t.whatsappBtn,
+        href: waHref,
+        external: true,
+        icon: "whatsapp",
+      });
+    }
+
+    const fbHref = normalizeExternalSupportUrl(links.facebook);
+    if (fbHref) {
+      list.push({
+        id: "facebook",
+        label: t.facebookPageBtn,
+        href: fbHref,
+        external: true,
+        icon: "facebook",
+      });
+    }
+
+    const messengerHref = normalizeExternalSupportUrl(links.messenger);
+    if (messengerHref) {
+      list.push({
+        id: "messenger",
+        label: t.messengerBtn,
+        href: messengerHref,
+        external: true,
+        icon: "messenger",
+      });
+    }
+
+    const emailHref = normalizeMailtoSupportHref(links.email);
+    if (emailHref) {
+      list.push({
+        id: "email",
+        label: t.emailSupportBtn,
+        href: emailHref,
+        icon: "email",
+      });
+    }
+
+    const tgHref = normalizeTelegramSupportHref(links.telegram);
+    if (tgHref) {
+      list.push({
+        id: "telegram",
+        label: t.telegramBtn,
+        href: tgHref,
+        external: true,
+        icon: "telegram",
+      });
+    }
+
+    if (links.liveChat) {
+      list.push({
+        id: "live_chat",
+        label: t.liveChatBtn,
+        icon: "chat",
+        onClick: () =>
+          clearStackToRoot({ view: "messages" }, { scrollTop: true }),
+      });
+    }
+
+    return list;
+  }, [activeStore.supportLinks, t, clearStackToRoot]);
+
   const hasFooterContactOrDelivery =
-    Boolean(activeStore.whatsappNumber) ||
-    Boolean(activeStore.supportEmail) ||
+    supportChannelButtons.length > 0 ||
     activeStore.deliveryInsideDhaka !== null ||
     activeStore.deliveryOutsideDhaka !== null;
 
@@ -2470,6 +2714,14 @@ export default function App() {
 
         {view === "messages" && (
           <MessagesPage
+            store={activeStore}
+            currentUser={currentUser}
+            chatMessages={storeMessages}
+            guestChatPhone={guestChatPhone}
+            onUpdateGuestChatIdentity={({ phone }) => {
+              setGuestChatPhone(phone);
+            }}
+            onSendChatMessage={handleSendChatMessage}
             notifications={mergedMessages}
             language={language}
             onMarkRead={(id) => {
@@ -2518,13 +2770,24 @@ export default function App() {
             orders={storeScopedOrders}
             isLoadingOrders={isLoadingOrders}
             ordersError={ordersError}
-            onRefreshOrders={() => void loadLiveOrders()}
+            onRefreshOrders={() => {
+              void loadLiveOrders();
+              void loadReturnRequests();
+            }}
             allProducts={products}
             customerReviews={storeReviews}
             recentlyViewedProducts={recentlyViewedProducts}
             wishlistProducts={wishlistProducts}
             initialOrderFilter={accountInitialOrderFilter}
             expandedOrderId={expandedOrderId}
+            returnPolicyEnabled={activeStore.returnPolicyEnabled}
+            customReturnPolicy={activeStore.customReturnPolicy}
+            customRefundPolicy={activeStore.customRefundPolicy}
+            submittedReturnOrderCodes={submittedReturnOrderCodes}
+            onReturnSubmitted={(req) => {
+              setReturnRequests((prev) => [req, ...prev]);
+              showToast(t.returnRequestSuccess);
+            }}
             onToggleExpandOrder={(nextId) => {
               if (nextId) {
                 pushNavState({ expandedOrderId: nextId });
@@ -2684,23 +2947,67 @@ export default function App() {
           )}
 
           {hasFooterContactOrDelivery && (
-            <div className="space-y-2">
+            <div className="space-y-2.5">
               <p className="font-semibold text-zinc-900 text-xs">
-                {t.customerCare}
+                {t.customerSupportHeading}
               </p>
-              {activeStore.whatsappNumber && (
-                <p className="text-xs text-zinc-600 font-mono">
-                  WhatsApp: {activeStore.whatsappNumber}
-                </p>
+
+              {supportChannelButtons.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {supportChannelButtons.map((ch) => {
+                    const iconNode =
+                      ch.icon === "phone" ? (
+                        <Phone className="w-3.5 h-3.5 text-brand shrink-0" />
+                      ) : ch.icon === "whatsapp" ? (
+                        <MessageCircle className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      ) : ch.icon === "facebook" ? (
+                        <Globe className="w-3.5 h-3.5 text-[#1877F2] shrink-0" />
+                      ) : ch.icon === "messenger" ? (
+                        <MessageSquare className="w-3.5 h-3.5 text-[#0084FF] shrink-0" />
+                      ) : ch.icon === "email" ? (
+                        <Mail className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                      ) : ch.icon === "telegram" ? (
+                        <Send className="w-3.5 h-3.5 text-[#229ED9] shrink-0" />
+                      ) : (
+                        <MessagesSquare className="w-3.5 h-3.5 text-brand shrink-0" />
+                      );
+
+                    const pillClass =
+                      "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-zinc-200 bg-[#fafafa] hover:border-brand hover:bg-brand/10 text-xs font-semibold text-zinc-800 hover:text-brand transition-colors whitespace-nowrap";
+
+                    if (ch.onClick) {
+                      return (
+                        <button
+                          key={ch.id}
+                          type="button"
+                          onClick={ch.onClick}
+                          className={pillClass}
+                        >
+                          {iconNode}
+                          <span>{ch.label}</span>
+                        </button>
+                      );
+                    }
+
+                    return (
+                      <a
+                        key={ch.id}
+                        href={ch.href}
+                        target={ch.external ? "_blank" : undefined}
+                        rel={ch.external ? "noopener noreferrer" : undefined}
+                        className={pillClass}
+                      >
+                        {iconNode}
+                        <span>{ch.label}</span>
+                      </a>
+                    );
+                  })}
+                </div>
               )}
-              {activeStore.supportEmail && (
-                <p className="text-xs text-zinc-600">
-                  {activeStore.supportEmail}
-                </p>
-              )}
+
               {(activeStore.deliveryInsideDhaka !== null ||
                 activeStore.deliveryOutsideDhaka !== null) && (
-                <p className="text-xs text-zinc-500">
+                <p className="text-xs text-zinc-500 pt-0.5">
                   {[
                     activeStore.deliveryInsideDhaka !== null
                       ? language === "bn"
@@ -2720,7 +3027,7 @@ export default function App() {
             </div>
           )}
 
-          {/* Legal & Store Policies Links (Dynamic Seller Policy or Auto-Defaulted for Every Store) */}
+          {/* Legal & Store Policies Links (5 Dynamic Store Policies) */}
           <div className="space-y-2">
             <p className="font-semibold text-zinc-900 text-xs">
               {t.legalPoliciesHeading}
@@ -2747,19 +3054,28 @@ export default function App() {
               <li>
                 <button
                   type="button"
-                  onClick={() => setActivePolicyKey("refund")}
+                  onClick={() => setActivePolicyKey("shipping")}
                   className="hover:text-brand transition-colors text-left"
                 >
-                  {t.returnRefundPolicy}
+                  {t.shippingDeliveryPolicy}
                 </button>
               </li>
               <li>
                 <button
                   type="button"
-                  onClick={() => setActivePolicyKey("shipping")}
+                  onClick={() => setActivePolicyKey("return")}
                   className="hover:text-brand transition-colors text-left"
                 >
-                  {t.shippingDeliveryPolicy}
+                  {t.returnPolicy}
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => setActivePolicyKey("refund")}
+                  className="hover:text-brand transition-colors text-left"
+                >
+                  {t.refundPolicy}
                 </button>
               </li>
             </ul>
@@ -2772,7 +3088,7 @@ export default function App() {
         </div>
       </footer>
 
-      {/* Daraz-Style Sticky Bottom Navigation Bar (4 Clean Tabs) */}
+      {/* Sticky Bottom Navigation Bar (4 Clean Tabs) */}
       {showBottomNav && (
         <BottomNav
           activeTab={activeBottomTab}
@@ -2794,7 +3110,7 @@ export default function App() {
         />
       )}
 
-      {/* Dedicated Daraz-Style Full-Screen Search Page */}
+      {/* Dedicated Full-Screen Search Page */}
       {searchPageOpen && (
         <SearchPage
           products={products}
