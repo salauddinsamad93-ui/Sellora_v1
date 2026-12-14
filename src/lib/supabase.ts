@@ -3429,11 +3429,20 @@ export function normalizeSupabaseLandingPage(
     (typeof showCountdownRaw === "string" &&
       ["true", "1", "yes"].includes(showCountdownRaw.trim().toLowerCase()));
 
+  const rawCountdownMode = pickString(row.countdown_mode).toLowerCase();
+  const countdownMode: "date" | "duration" | undefined =
+    rawCountdownMode === "date"
+      ? "date"
+      : rawCountdownMode === "duration"
+      ? "duration"
+      : undefined;
+
   return {
     id: pickString(row.id),
     store_id: pickString(row.store_id),
     product_id: pickString(row.product_id, row.linked_product_id),
     slug: pickString(row.slug),
+    title: pickString(row.title, row.name, row.headline) || undefined,
     is_active: row.is_active !== false && row.active !== false,
     headline: pickString(row.headline, row.title, row.hero_title),
     subheadline: pickString(
@@ -3458,11 +3467,16 @@ export function normalizeSupabaseLandingPage(
       "#F85606",
     cta_text: pickString(row.cta_text, row.button_text) || "অর্ডার করুন",
     show_countdown: showCountdown,
+    countdown_mode: countdownMode,
     countdown_end_at:
       pickString(row.countdown_end_at, row.offer_ends_at, row.end_at) ||
       undefined,
+    countdown_days:
+      pickOptionalNumber(row.countdown_days, row.timer_days) ?? undefined,
     countdown_hours:
       pickOptionalNumber(row.countdown_hours, row.timer_hours) ?? undefined,
+    countdown_minutes:
+      pickOptionalNumber(row.countdown_minutes, row.timer_minutes) ?? undefined,
     benefits: normalizeLandingPageBenefits(row.benefits),
     faqs: normalizeLandingPageFaqs(row.faqs),
     packages: normalizeLandingPagePackages(row.packages),

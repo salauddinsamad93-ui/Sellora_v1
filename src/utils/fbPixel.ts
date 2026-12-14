@@ -19,8 +19,8 @@ const trackedPageViews = new Set<string>();
 
 function sanitizePixelId(raw?: string | null): string {
   if (!raw || typeof raw !== "string") return "";
-  const clean = raw.trim().replace(/[^\d]/g, "");
-  return clean.length >= 5 && clean.length <= 25 ? clean : "";
+  const clean = raw.trim();
+  return /^\d{5,25}$/.test(clean) ? clean : "";
 }
 
 function ensureFbqLoaded(): boolean {
@@ -80,6 +80,38 @@ export function initFacebookPixel(
   return true;
 }
 
+export function trackFacebookPixelInitiateCheckout(params: {
+  pixelId?: string | null;
+  value: number;
+  currency?: string;
+  contentName?: string;
+  contentIds?: string[];
+  numItems?: number;
+}): void {
+  const pixelId = sanitizePixelId(params.pixelId);
+  if (!pixelId) return;
+  if (!ensureFbqLoaded() || !window.fbq) return;
+
+  if (!initializedPixelIds.has(pixelId)) {
+    window.fbq("init", pixelId);
+    initializedPixelIds.add(pixelId);
+  }
+
+  const payload: Record<string, unknown> = {
+    content_name: params.contentName || "Product Offer",
+    value: Math.max(0, Number(params.value) || 0),
+    currency: params.currency || "BDT",
+    num_items: Math.max(1, Number(params.numItems) || 1),
+  };
+
+  if (params.contentIds && params.contentIds.length > 0) {
+    payload.content_ids = params.contentIds;
+    payload.content_type = "product";
+  }
+
+  window.fbq("track", "InitiateCheckout", payload);
+}
+
 export function trackFacebookPixelPurchase(params: {
   pixelId?: string | null;
   value: number;
@@ -99,6 +131,7 @@ export function trackFacebookPixelPurchase(params: {
   }
 
   const payload: Record<string, unknown> = {
+    content_name: params.contentName || "Product Offer",
     value: Math.max(0, Number(params.value) || 0),
     currency: params.currency || "BDT",
     content_type: "product",
@@ -107,9 +140,6 @@ export function trackFacebookPixelPurchase(params: {
 
   if (params.contentIds && params.contentIds.length > 0) {
     payload.content_ids = params.contentIds;
-  }
-  if (params.contentName) {
-    payload.content_name = params.contentName;
   }
 
   if (params.orderCode) {

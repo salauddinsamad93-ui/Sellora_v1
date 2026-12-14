@@ -601,10 +601,22 @@ export default function App() {
       if (res.landingPage) {
         if (res.landingPage.id && !viewedLpIdsRef.current.has(res.landingPage.id)) {
           viewedLpIdsRef.current.add(res.landingPage.id);
-          void incrementLandingPageViewsInSupabase(
-            res.landingPage.id,
-            res.landingPage.views_count
-          );
+          const sessionKey = `vexiso_lp_viewed_${res.landingPage.id}`;
+          let alreadyViewedInSession = false;
+          try {
+            alreadyViewedInSession = sessionStorage.getItem(sessionKey) === "1";
+            if (!alreadyViewedInSession) {
+              sessionStorage.setItem(sessionKey, "1");
+            }
+          } catch {
+            // ignore storage errors
+          }
+          if (!alreadyViewedInSession) {
+            void incrementLandingPageViewsInSupabase(
+              res.landingPage.id,
+              res.landingPage.views_count
+            );
+          }
         }
         if (res.landingPage.fb_pixel_id) {
           initFacebookPixel(

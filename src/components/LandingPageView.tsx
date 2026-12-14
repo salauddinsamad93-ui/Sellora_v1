@@ -41,7 +41,10 @@ import {
   normalizeBDPhone,
   validateBDPhone,
 } from "../utils/formatters";
-import { trackFacebookPixelPurchase } from "../utils/fbPixel";
+import {
+  trackFacebookPixelInitiateCheckout,
+  trackFacebookPixelPurchase,
+} from "../utils/fbPixel";
 import { AppLanguage, getTranslations } from "../utils/i18n";
 import ProductVisual from "./ProductVisual";
 import ReviewMediaLightbox, { LightboxMediaItem } from "./ReviewMediaLightbox";
@@ -71,7 +74,7 @@ function resolveVideoEmbed(url: string): {
 } {
   const clean = url.trim();
   const ytMatch =
-    /(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/shorts\/|youtube\.com\/embed\/)([A-Za-z0-9_-]{6,})/.exec(
+    /(?:youtube\.com\/watch\?(?:[^#&]*&)*v=|youtu\.be\/|youtube\.com\/shorts\/|youtube\.com\/embed\/|youtube\.com\/live\/)([A-Za-z0-9_-]{6,})/.exec(
       clean
     );
   if (ytMatch && ytMatch[1]) {
@@ -94,28 +97,46 @@ function resolveVideoEmbed(url: string): {
 }
 
 function getInitialCountdownTargetMs(lp: LandingPageRecord): number {
-  if (lp.countdown_end_at) {
-    const parsed = Date.parse(lp.countdown_end_at);
-    if (!Number.isNaN(parsed) && parsed > Date.now()) {
+  if (lp.countdown_mode === "date" && lp.countdown_end_at) {
+    const parsed = new Date(lp.countdown_end_at).getTime();
+    return Number.isNaN(parsed) ? Date.now() : parsed;
+  }
+
+  const hasDurationFields =
+    lp.countdown_mode === "duration" ||
+    lp.countdown_days !== undefined ||
+    lp.countdown_hours !== undefined ||
+    lp.countdown_minutes !== undefined;
+
+  if (!hasDurationFields && lp.countdown_end_at) {
+    const parsed = new Date(lp.countdown_end_at).getTime();
+    if (!Number.isNaN(parsed)) {
       return parsed;
     }
   }
-  const durationHours =
-    lp.countdown_hours && lp.countdown_hours > 0 ? lp.countdown_hours : 12;
-  const storageKey = `vexiso_lp_timer_${lp.id || lp.slug || "default"}`;
+
+  const totalMs = hasDurationFields
+    ? ((lp.countdown_days || 0) * 86400 +
+        (lp.countdown_hours || 0) * 3600 +
+        (lp.countdown_minutes || 0) * 60) *
+      1000
+    : 12 * 3600 * 1000;
+
+  const keyId = lp.id || lp.slug || "default";
+  const storageKey = `vexiso_lp_deadline_${keyId}_${totalMs}`;
   try {
     const raw = localStorage.getItem(storageKey);
     if (raw) {
       const saved = Number(raw);
-      if (Number.isFinite(saved) && saved > Date.now() + 60_000) {
+      if (Number.isFinite(saved) && saved > 0) {
         return saved;
       }
     }
-    const next = Date.now() + durationHours * 60 * 60 * 1000;
+    const next = Date.now() + Math.max(0, totalMs);
     localStorage.setItem(storageKey, String(next));
     return next;
   } catch {
-    return Date.now() + durationHours * 60 * 60 * 1000;
+    return Date.now() + Math.max(0, totalMs);
   }
 }
 
@@ -374,6 +395,7 @@ export default function LandingPageView({
   const [confirmedOrder, setConfirmedOrder] = useState<Order | null>(null);
 
   const checkoutSectionRef = useRef<HTMLElement | null>(null);
+  const initiateCheckoutFiredRef = useRef<boolean>(false);
 
   const scrollToCheckout = () => {
     const el =
@@ -414,6 +436,28 @@ export default function LandingPageView({
       ? store.paymentConfig?.advanceDiscount ?? store.advancePaymentDiscount
       : 0;
   const grandTotal = Math.max(0, subtotal + deliveryCharge - advanceDiscount);
+
+  const lpContentName = landingPage.title || displayHeadline;
+
+  const fireInitiateCheckout = (overrideTotal?: number, force = false) => {
+    if (!force && initiateCheckoutFiredRef.current) return;
+    initiateCheckoutFiredRef.current = true;
+    trackFacebookPixelInitiateCheckout({
+      pixelId: landingPage.fb_pixel_id,
+      contentName: lpContentName,
+      value: overrideTotal !== undefined ? overrideTotal : grandTotal,
+      currency: "BDT",
+      contentIds: [landingPage.product_id || linkedProduct?.id || landingPage.id],
+      numItems: (selectedPackage?.quantity || 1) * quantity,
+    });
+  };
+
+  const handleSelectPackage = (pkg: LandingPagePackage) => {
+    setSelectedPackageId(pkg.id);
+    const nextSubtotal = Math.max(0, (pkg.price || 0) * quantity);
+    const nextTotal = Math.max(0, nextSubtotal + deliveryCharge - advanceDiscount);
+    fireInitiateCheckout(nextTotal, true);
+  };
 
   const handleSubmitOrder = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -567,8 +611,8 @@ export default function LandingPageView({
         value: grandTotal,
         currency: "BDT",
         contentIds: [landingPage.product_id || linkedProduct?.id || landingPage.id],
-        contentName: itemTitle,
-        numItems: quantity,
+        contentName: lpContentName,
+        numItems: (selectedPackage?.quantity || 1) * quantity,
         orderCode,
       });
 
@@ -684,19 +728,22 @@ export default function LandingPageView({
                   </div>
                   <div className="grid grid-cols-4 gap-2 text-center tabular-nums">
                     {[
-                      { label: "Days", val: String(countdownParts.days).padStart(2, "0") },
-                      { label: "Hours", val: countdownParts.hours },
-                      { label: "Mins", val: countdownParts.minutes },
-                      { label: "Secs", val: countdownParts.seconds },
+                      {
+                        label: "দিন",
+                        val: String(countdownParts.days).padStart(2, "0"),
+                      },
+                      { label: "ঘণ্টা", val: countdownParts.hours },
+                      { label: "মিনিট", val: countdownParts.minutes },
+                      { label: "সেকেন্ড", val: countdownParts.seconds },
                     ].map((unit) => (
                       <div
                         key={unit.label}
-                        className="bg-white rounded-lg py-2 px-1 border border-zinc-200/80 shadow-2xs"
+                        className="bg-white rounded-lg py-2.5 px-1 border border-zinc-200/80 shadow-2xs"
                       >
-                        <div className="text-lg sm:text-xl font-extrabold text-zinc-950 leading-none">
+                        <div className="text-xl sm:text-2xl font-extrabold text-zinc-950 leading-none">
                           {unit.val}
                         </div>
-                        <div className="text-[10px] font-semibold text-zinc-500 mt-1 uppercase">
+                        <div className="text-[11px] font-bold text-zinc-600 mt-1.5">
                           {unit.label}
                         </div>
                       </div>
@@ -1096,6 +1143,7 @@ export default function LandingPageView({
           ) : (
             <form
               onSubmit={handleSubmitOrder}
+              onFocusCapture={() => fireInitiateCheckout()}
               className="bg-white rounded-2xl border-2 shadow-sm overflow-hidden"
               style={{ borderColor: accentBorder }}
             >
@@ -1166,7 +1214,7 @@ export default function LandingPageView({
                         <button
                           key={pkg.id}
                           type="button"
-                          onClick={() => setSelectedPackageId(pkg.id)}
+                          onClick={() => handleSelectPackage(pkg)}
                           style={
                             isSelected
                               ? {

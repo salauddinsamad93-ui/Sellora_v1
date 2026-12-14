@@ -298,6 +298,7 @@ export interface LandingPageRecord {
   store_id: string;
   product_id: string;
   slug: string;
+  title?: string;
   is_active: boolean;
   headline: string;
   subheadline: string;
@@ -306,8 +307,11 @@ export interface LandingPageRecord {
   accent_color: string;
   cta_text: string;
   show_countdown: boolean;
+  countdown_mode?: "date" | "duration";
   countdown_end_at?: string;
+  countdown_days?: number;
   countdown_hours?: number;
+  countdown_minutes?: number;
   benefits: string[];
   faqs: LandingPageFaq[];
   packages: LandingPagePackage[];
