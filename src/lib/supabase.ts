@@ -4,6 +4,9 @@ import {
   CustomDeliveryArea,
   CustomerNotificationRecord,
   CustomerReviewRecord,
+  LandingPageFaq,
+  LandingPagePackage,
+  LandingPageRecord,
   Order,
   OrderItem,
   OrderStatus,
@@ -14,8 +17,10 @@ import {
   ProductVariant,
   ReturnRequestRecord,
   StoreBanner,
+  StoreCustomerUpsertInput,
   StoreInfo,
   StoreMessageRecord,
+  StorePaymentConfig,
   SupportLinks,
 } from "../types/store";
 import { processImageFile } from "../utils/imageUpload";
@@ -725,7 +730,16 @@ export function normalizeSupabaseStore(
     settingsObj?.address
   );
 
+  const rawPaymentConfig = parseJsonIfString<Record<string, unknown>>(
+    row.payment_config ?? settingsObj?.payment_config,
+    {}
+  );
+
   const bkashMerchant = pickString(
+    rawPaymentConfig?.bkash_number,
+    rawPaymentConfig?.bkashNumber,
+    rawPaymentConfig?.bkash_merchant,
+    rawPaymentConfig?.bkash,
     row.bkash_number,
     row.bkash_merchant,
     row.bkash,
@@ -733,10 +747,34 @@ export function normalizeSupabaseStore(
   );
 
   const nagadMerchant = pickString(
+    rawPaymentConfig?.nagad_number,
+    rawPaymentConfig?.nagadNumber,
+    rawPaymentConfig?.nagad_merchant,
+    rawPaymentConfig?.nagad,
     row.nagad_number,
     row.nagad_merchant,
     row.nagad,
     settingsObj?.nagad_number
+  );
+
+  const parseOptionalBool = (val: unknown): boolean | undefined => {
+    if (typeof val === "boolean") return val;
+    if (typeof val === "string") {
+      const lower = val.trim().toLowerCase();
+      if (lower === "true" || lower === "1" || lower === "yes") return true;
+      if (lower === "false" || lower === "0" || lower === "no") return false;
+    }
+    return undefined;
+  };
+
+  const rawCodFlag = parseOptionalBool(
+    rawPaymentConfig?.cod_enabled ?? rawPaymentConfig?.codEnabled
+  );
+  const rawBkashFlag = parseOptionalBool(
+    rawPaymentConfig?.bkash_enabled ?? rawPaymentConfig?.bkashEnabled
+  );
+  const rawNagadFlag = parseOptionalBool(
+    rawPaymentConfig?.nagad_enabled ?? rawPaymentConfig?.nagadEnabled
   );
 
   const deliveryInsideDhaka = pickOptionalNumber(
@@ -837,10 +875,23 @@ export function normalizeSupabaseStore(
 
   const advancePaymentDiscount = pickNumber(
     DEFAULT_STORE_SETTINGS.advancePaymentDiscount,
+    rawPaymentConfig?.advance_discount,
+    rawPaymentConfig?.advanceDiscount,
     row.advance_payment_discount,
     row.advance_discount,
     settingsObj?.advance_payment_discount
   );
+
+  const paymentConfig: StorePaymentConfig = {
+    codEnabled: rawCodFlag !== undefined ? rawCodFlag : true,
+    bkashEnabled:
+      rawBkashFlag !== undefined ? rawBkashFlag : Boolean(bkashMerchant),
+    nagadEnabled:
+      rawNagadFlag !== undefined ? rawNagadFlag : Boolean(nagadMerchant),
+    bkashNumber: bkashMerchant,
+    nagadNumber: nagadMerchant,
+    advanceDiscount: advancePaymentDiscount,
+  };
 
   const primaryColor =
     sanitizeThemeColor(
@@ -1011,6 +1062,7 @@ export function normalizeSupabaseStore(
     address,
     bkashMerchant,
     nagadMerchant,
+    paymentConfig,
     deliveryInsideDhaka,
     deliveryOutsideDhaka,
     deliveryTimeInside,
@@ -1688,11 +1740,12 @@ export interface SupabaseOrderInsertPayload {
     trx_id?: string;
     customer_id?: string;
   };
-  status: "pending";
+  status: "pending" | "Pending (12h)";
 }
 
 export function buildSupabaseOrderInsertPayload(
-  order: Order
+  order: Order,
+  statusOverride?: "pending" | "Pending (12h)"
 ): SupabaseOrderInsertPayload {
   const orderCode = (order.order_code || order.order_id || "").trim();
   const dbPaymentMethod = mapUiPaymentMethodToDb(order.payment_method);
@@ -1739,7 +1792,7 @@ export function buildSupabaseOrderInsertPayload(
       ...(order.advance_trx_id ? { trx_id: order.advance_trx_id } : {}),
       ...(order.customer_id ? { customer_id: order.customer_id } : {}),
     },
-    status: "pending",
+    status: statusOverride || "pending",
   };
 }
 
@@ -2008,7 +2061,8 @@ export interface CreateOrderResult {
 }
 
 export async function createOrderInSupabase(
-  order: Order
+  order: Order,
+  options?: { statusOverride?: "pending" | "Pending (12h)" }
 ): Promise<CreateOrderResult> {
   if (!order.store_id || !order.store_id.trim()) {
     return {
@@ -2018,7 +2072,10 @@ export async function createOrderInSupabase(
     };
   }
 
-  const insertPayload = buildSupabaseOrderInsertPayload(order);
+  const insertPayload = buildSupabaseOrderInsertPayload(
+    order,
+    options?.statusOverride
+  );
 
   if (supabase) {
     try {
@@ -3281,3 +3338,383 @@ export async function fetchReturnRequestsFromSupabase(params: {
     return { requests: [], errorMessage: null };
   }
 }
+
+function normalizeLandingPageBenefits(raw: unknown): string[] {
+  const parsed = parseJsonIfString<unknown>(raw, []);
+  if (Array.isArray(parsed)) {
+    return parsed
+      .map((entry) => {
+        if (typeof entry === "string") return entry.trim();
+        if (entry && typeof entry === "object") {
+          const obj = entry as Record<string, unknown>;
+          return pickString(obj.text, obj.title, obj.label, obj.benefit, obj.description);
+        }
+        return "";
+      })
+      .filter((item) => item.length > 0);
+  }
+  if (typeof raw === "string" && raw.trim()) {
+    return raw
+      .split(/\r?\n/)
+      .map((line) => line.replace(/^[-•✓✔]\s*/, "").trim())
+      .filter(Boolean);
+  }
+  return [];
+}
+
+function normalizeLandingPageFaqs(raw: unknown): LandingPageFaq[] {
+  const parsed = parseJsonIfString<unknown>(raw, []);
+  if (!Array.isArray(parsed)) return [];
+  const list: LandingPageFaq[] = [];
+  parsed.forEach((entry, idx) => {
+    if (!entry || typeof entry !== "object") return;
+    const obj = entry as Record<string, unknown>;
+    const question = pickString(obj.question, obj.q, obj.title);
+    const answer = pickString(obj.answer, obj.a, obj.description, obj.content);
+    if (question && answer) {
+      list.push({
+        id: pickString(obj.id) || `faq-${idx + 1}`,
+        question,
+        answer,
+      });
+    }
+  });
+  return list;
+}
+
+function normalizeLandingPagePackages(raw: unknown): LandingPagePackage[] {
+  const parsed = parseJsonIfString<unknown>(raw, []);
+  if (!Array.isArray(parsed)) return [];
+  const list: LandingPagePackage[] = [];
+  parsed.forEach((entry, idx) => {
+    if (!entry || typeof entry !== "object") return;
+    const obj = entry as Record<string, unknown>;
+    const title = pickString(obj.title, obj.name, obj.label, obj.package_name);
+    const price = pickOptionalNumber(
+      obj.price,
+      obj.selling_price,
+      obj.offer_price,
+      obj.amount
+    );
+    if (title && price !== null) {
+      const compareAt = pickOptionalNumber(
+        obj.compare_at_price,
+        obj.compareAtPrice,
+        obj.regular_price,
+        obj.original_price
+      );
+      const qty = pickOptionalNumber(obj.quantity, obj.qty);
+      list.push({
+        id: pickString(obj.id) || `pkg-${idx + 1}`,
+        title,
+        subtitle: pickString(obj.subtitle, obj.description, obj.note) || undefined,
+        price,
+        compareAtPrice:
+          compareAt !== null && compareAt > price ? compareAt : undefined,
+        badge: pickString(obj.badge, obj.tag, obj.highlight) || undefined,
+        quantity: qty !== null && qty >= 1 ? Math.round(qty) : 1,
+      });
+    }
+  });
+  return list;
+}
+
+export function normalizeSupabaseLandingPage(
+  row: Record<string, unknown>,
+  fallbackAccentColor = "#F85606"
+): LandingPageRecord {
+  const showCountdownRaw = row.show_countdown;
+  const showCountdown =
+    showCountdownRaw === true ||
+    (typeof showCountdownRaw === "string" &&
+      ["true", "1", "yes"].includes(showCountdownRaw.trim().toLowerCase()));
+
+  return {
+    id: pickString(row.id),
+    store_id: pickString(row.store_id),
+    product_id: pickString(row.product_id, row.linked_product_id),
+    slug: pickString(row.slug),
+    is_active: row.is_active !== false && row.active !== false,
+    headline: pickString(row.headline, row.title, row.hero_title),
+    subheadline: pickString(
+      row.subheadline,
+      row.subtitle,
+      row.hero_subtitle,
+      row.description
+    ),
+    hero_image: pickString(
+      row.hero_image,
+      row.hero_image_url,
+      row.image_url,
+      row.image
+    ),
+    video_url:
+      pickString(row.video_url, row.fb_video_url, row.youtube_url) || undefined,
+    accent_color:
+      sanitizeThemeColor(
+        pickString(row.accent_color, row.primary_color, row.theme_color)
+      ) ||
+      sanitizeThemeColor(fallbackAccentColor) ||
+      "#F85606",
+    cta_text: pickString(row.cta_text, row.button_text) || "অর্ডার করুন",
+    show_countdown: showCountdown,
+    countdown_end_at:
+      pickString(row.countdown_end_at, row.offer_ends_at, row.end_at) ||
+      undefined,
+    countdown_hours:
+      pickOptionalNumber(row.countdown_hours, row.timer_hours) ?? undefined,
+    benefits: normalizeLandingPageBenefits(row.benefits),
+    faqs: normalizeLandingPageFaqs(row.faqs),
+    packages: normalizeLandingPagePackages(row.packages),
+    fb_pixel_id:
+      pickString(row.fb_pixel_id, row.facebook_pixel_id, row.pixel_id) ||
+      undefined,
+    views_count: pickNumber(0, row.views_count, row.view_count, row.views),
+  };
+}
+
+export async function fetchLandingPageFromSupabase(params: {
+  storeId: string;
+  slug: string;
+  fallbackAccentColor?: string;
+}): Promise<{ landingPage: LandingPageRecord | null; errorMessage: string | null }> {
+  const storeId = params.storeId.trim();
+  const slug = params.slug.trim();
+  if (!storeId || !slug) {
+    return { landingPage: null, errorMessage: null };
+  }
+
+  if (supabase) {
+    try {
+      const { data, error } = await supabase
+        .from("landing_pages")
+        .select("*")
+        .eq("store_id", storeId)
+        .eq("slug", slug)
+        .eq("is_active", true);
+
+      if (error) {
+        return {
+          landingPage: null,
+          errorMessage: formatSupabaseErrorMessage(error),
+        };
+      }
+
+      const rows = Array.isArray(data) ? (data as Record<string, unknown>[]) : [];
+      if (rows.length > 0) {
+        return {
+          landingPage: normalizeSupabaseLandingPage(
+            rows[0],
+            params.fallbackAccentColor
+          ),
+          errorMessage: null,
+        };
+      }
+
+      // Case-insensitive fallback if slug casing differs slightly in URL
+      const fallbackRes = await supabase
+        .from("landing_pages")
+        .select("*")
+        .eq("store_id", storeId)
+        .eq("is_active", true);
+
+      if (!fallbackRes.error && Array.isArray(fallbackRes.data)) {
+        const lowerSlug = slug.toLowerCase();
+        const matched = (fallbackRes.data as Record<string, unknown>[]).find(
+          (row) => pickString(row.slug).toLowerCase() === lowerSlug
+        );
+        if (matched) {
+          return {
+            landingPage: normalizeSupabaseLandingPage(
+              matched,
+              params.fallbackAccentColor
+            ),
+            errorMessage: null,
+          };
+        }
+      }
+
+      return { landingPage: null, errorMessage: null };
+    } catch (err) {
+      return {
+        landingPage: null,
+        errorMessage:
+          err instanceof Error ? err.message : "Failed to load landing page.",
+      };
+    }
+  }
+
+  try {
+    const query = new URLSearchParams({
+      store_id: storeId,
+      slug,
+      _t: String(Date.now()),
+    });
+    const res = await fetch(`/api/landing-page?${query.toString()}`, {
+      cache: "no-store",
+    });
+    const payload = (await res.json()) as {
+      landingPage?: Record<string, unknown> | null;
+      errorMessage?: string | null;
+    };
+    if (!res.ok) {
+      return {
+        landingPage: null,
+        errorMessage: payload.errorMessage || "Failed to load landing page.",
+      };
+    }
+    return {
+      landingPage: payload.landingPage
+        ? normalizeSupabaseLandingPage(
+            payload.landingPage,
+            params.fallbackAccentColor
+          )
+        : null,
+      errorMessage: payload.errorMessage || null,
+    };
+  } catch (err) {
+    return {
+      landingPage: null,
+      errorMessage:
+        err instanceof Error ? err.message : "Failed to load landing page.",
+    };
+  }
+}
+
+export async function incrementLandingPageViewsInSupabase(
+  landingPageId: string,
+  currentViewsCount: number
+): Promise<void> {
+  const cleanId = landingPageId.trim();
+  if (!cleanId) return;
+  const nextCount = Math.max(0, Math.round(Number(currentViewsCount) || 0)) + 1;
+
+  if (supabase) {
+    try {
+      await supabase
+        .from("landing_pages")
+        .update({ views_count: nextCount })
+        .eq("id", cleanId);
+    } catch {
+      // non-fatal analytics failure
+    }
+    return;
+  }
+
+  try {
+    await fetch("/api/landing-page/view", {
+      method: "POST",
+      cache: "no-store",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: cleanId, currentViewsCount }),
+    });
+  } catch {
+    // non-fatal analytics failure
+  }
+}
+
+export async function upsertStoreCustomerInSupabase(
+  input: StoreCustomerUpsertInput
+): Promise<{ ok: boolean; errorMessage?: string }> {
+  const storeId = input.store_id.trim();
+  const normalizedPhone = normalizePhoneForMatch(input.phone);
+  const cleanName = input.name.trim() || "Customer";
+  const cleanAddress = input.address.trim();
+
+  if (!storeId || !normalizedPhone) {
+    return {
+      ok: false,
+      errorMessage: "Missing store_id or customer phone number.",
+    };
+  }
+
+  if (supabase) {
+    try {
+      const { data: existingRows, error: fetchError } = await supabase
+        .from("store_customers")
+        .select("*")
+        .eq("store_id", storeId);
+
+      if (!fetchError && Array.isArray(existingRows)) {
+        const matchedRow = (existingRows as Record<string, unknown>[]).find(
+          (row) => {
+            const rowPhone = normalizePhoneForMatch(
+              pickString(row.phone, row.mobile, row.customer_phone)
+            );
+            return (
+              Boolean(rowPhone) &&
+              (rowPhone === normalizedPhone ||
+                rowPhone.slice(-10) === normalizedPhone.slice(-10))
+            );
+          }
+        );
+
+        if (matchedRow && matchedRow.id) {
+          const updatePayload: Record<string, unknown> = {
+            name: cleanName,
+            phone: normalizedPhone,
+            address: cleanAddress,
+          };
+          const { error: updateErr } = await supabase
+            .from("store_customers")
+            .update(updatePayload)
+            .eq("id", String(matchedRow.id));
+
+          if (!updateErr) {
+            return { ok: true };
+          }
+        }
+      }
+
+      const insertPayload: Record<string, unknown> = {
+        store_id: storeId,
+        name: cleanName,
+        phone: normalizedPhone,
+        address: cleanAddress,
+      };
+      const { error: insertErr } = await supabase
+        .from("store_customers")
+        .insert([insertPayload]);
+
+      if (insertErr) {
+        return {
+          ok: false,
+          errorMessage: formatSupabaseErrorMessage(insertErr),
+        };
+      }
+      return { ok: true };
+    } catch (err) {
+      return {
+        ok: false,
+        errorMessage:
+          err instanceof Error ? err.message : "Failed to save store customer.",
+      };
+    }
+  }
+
+  try {
+    const res = await fetch("/api/store-customers", {
+      method: "POST",
+      cache: "no-store",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        store_id: storeId,
+        name: cleanName,
+        phone: normalizedPhone,
+        address: cleanAddress,
+      }),
+    });
+    const body = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      error?: string;
+    };
+    return { ok: Boolean(res.ok && body.ok), errorMessage: body.error };
+  } catch (err) {
+    return {
+      ok: false,
+      errorMessage:
+        err instanceof Error ? err.message : "Failed to save store customer.",
+    };
+  }
+}
+

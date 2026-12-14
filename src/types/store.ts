@@ -268,6 +268,63 @@ export interface ReturnRequestRecord {
   created_at?: string;
 }
 
+export interface StorePaymentConfig {
+  codEnabled: boolean;
+  bkashEnabled: boolean;
+  nagadEnabled: boolean;
+  bkashNumber: string;
+  nagadNumber: string;
+  advanceDiscount: number;
+}
+
+export interface LandingPagePackage {
+  id: string;
+  title: string;
+  subtitle?: string;
+  price: number;
+  compareAtPrice?: number;
+  badge?: string;
+  quantity?: number;
+}
+
+export interface LandingPageFaq {
+  id: string;
+  question: string;
+  answer: string;
+}
+
+export interface LandingPageRecord {
+  id: string;
+  store_id: string;
+  product_id: string;
+  slug: string;
+  is_active: boolean;
+  headline: string;
+  subheadline: string;
+  hero_image: string;
+  video_url?: string;
+  accent_color: string;
+  cta_text: string;
+  show_countdown: boolean;
+  countdown_end_at?: string;
+  countdown_hours?: number;
+  benefits: string[];
+  faqs: LandingPageFaq[];
+  packages: LandingPagePackage[];
+  fb_pixel_id?: string;
+  views_count: number;
+}
+
+export interface StoreCustomerUpsertInput {
+  store_id: string;
+  name: string;
+  phone: string;
+  address: string;
+  district?: string;
+  division?: string;
+  upazila?: string;
+}
+
 export interface StoreInfo {
   id: string;
   slug: string;
@@ -289,6 +346,7 @@ export interface StoreInfo {
   address?: string;
   bkashMerchant: string;
   nagadMerchant: string;
+  paymentConfig?: StorePaymentConfig;
   deliveryInsideDhaka: number | null;
   deliveryOutsideDhaka: number | null;
   deliveryTimeInside?: string;

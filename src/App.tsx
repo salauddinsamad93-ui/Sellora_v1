@@ -37,6 +37,7 @@ import {
   CustomerNotificationRecord,
   CustomerReviewRecord,
   CustomerUser,
+  LandingPageRecord,
   Order,
   Product,
   ProductVariant,
@@ -55,6 +56,7 @@ import {
   createStoreMessageInSupabase,
   createStoreNotificationInSupabase,
   deleteOrdersInSupabase,
+  fetchLandingPageFromSupabase,
   fetchOrdersFromSupabase,
   fetchReturnRequestsFromSupabase,
   fetchReviewsFromSupabase,
@@ -62,6 +64,7 @@ import {
   fetchStoreMessagesFromSupabase,
   fetchStoreNotificationsFromSupabase,
   getProductImageUrl,
+  incrementLandingPageViewsInSupabase,
   markStoreNotificationsReadInSupabase,
   readCachedStoreTheme,
   resolveCurrentTenantSlugKey,
@@ -70,7 +73,8 @@ import {
   updateReviewInSupabase,
   writeCachedStoreTheme,
 } from "./lib/supabase";
-import { formatTaka } from "./utils/formatters";
+import { formatTaka, normalizeBDPhone } from "./utils/formatters";
+import { initFacebookPixel } from "./utils/fbPixel";
 import { searchProducts } from "./utils/searchEngine";
 import {
   AppLanguage,
@@ -101,6 +105,7 @@ import BottomNav, { BottomNavTab } from "./components/BottomNav";
 import ImageSearchModal from "./components/ImageSearchModal";
 import SimilarProductsSheet from "./components/SimilarProductsSheet";
 import PolicyModal from "./components/PolicyModal";
+import LandingPageView from "./components/LandingPageView";
 
 type ViewState =
   | "home"
@@ -308,6 +313,20 @@ function areSnapshotsEqual(a: NavSnapshot, b: NavSnapshot): boolean {
 
 export default function App() {
   const [tenantSlugKey] = useState<string>(() => resolveCurrentTenantSlugKey());
+  const [lpSlug, setLpSlug] = useState<string>(() => {
+    if (typeof window === "undefined") return "";
+    return (new URLSearchParams(window.location.search).get("lp") || "").trim();
+  });
+  const [landingPage, setLandingPage] = useState<LandingPageRecord | null>(null);
+  const [isLoadingLandingPage, setIsLoadingLandingPage] = useState<boolean>(() =>
+    Boolean(
+      typeof window !== "undefined" &&
+        new URLSearchParams(window.location.search).get("lp")?.trim()
+    )
+  );
+  const [landingPageError, setLandingPageError] = useState<string | null>(null);
+  const viewedLpIdsRef = useRef<Set<string>>(new Set());
+
   const [initialCachedTheme] = useState(() =>
     readCachedStoreTheme(tenantSlugKey)
   );
@@ -548,6 +567,63 @@ export default function App() {
   useEffect(() => {
     void loadLiveCatalog();
   }, [loadLiveCatalog]);
+
+  // Fetch & track active Landing Page when ?lp=<slug> is present
+  useEffect(() => {
+    if (!lpSlug) {
+      setLandingPage(null);
+      setIsLoadingLandingPage(false);
+      setLandingPageError(null);
+      return;
+    }
+    if (isLoadingStore) return;
+    if (!activeStore.id) {
+      setLandingPage(null);
+      setIsLoadingLandingPage(false);
+      return;
+    }
+
+    let cancelled = false;
+    setIsLoadingLandingPage(true);
+    setLandingPageError(null);
+
+    void (async () => {
+      const res = await fetchLandingPageFromSupabase({
+        storeId: activeStore.id,
+        slug: lpSlug,
+        fallbackAccentColor: activeStore.primaryColor,
+      });
+      if (cancelled) return;
+      setLandingPage(res.landingPage);
+      setLandingPageError(res.errorMessage);
+      setIsLoadingLandingPage(false);
+
+      if (res.landingPage) {
+        if (res.landingPage.id && !viewedLpIdsRef.current.has(res.landingPage.id)) {
+          viewedLpIdsRef.current.add(res.landingPage.id);
+          void incrementLandingPageViewsInSupabase(
+            res.landingPage.id,
+            res.landingPage.views_count
+          );
+        }
+        if (res.landingPage.fb_pixel_id) {
+          initFacebookPixel(
+            res.landingPage.fb_pixel_id,
+            `${res.landingPage.id}:${res.landingPage.slug}`
+          );
+        }
+        if (res.landingPage.headline || activeStore.name) {
+          document.title = [res.landingPage.headline, activeStore.name]
+            .filter(Boolean)
+            .join(" — ");
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [lpSlug, isLoadingStore, activeStore.id, activeStore.primaryColor, activeStore.name]);
 
   const currentUser = users.find((u) => u.id === activeUserId) || null;
   const activeAvatarUrl = currentUser?.avatar || guestAvatar || null;
@@ -2538,9 +2614,144 @@ export default function App() {
   // Hide sticky bottom nav on Product Detail Page (where Add to Cart / Buy Now bar sits)
   const showBottomNav = view !== "product";
 
+  const linkedLandingProduct = useMemo(() => {
+    if (!landingPage?.product_id) return null;
+    return products.find((p) => p.id === landingPage.product_id) || null;
+  }, [landingPage?.product_id, products]);
+
+  const handleExitLandingPageToStore = useCallback(() => {
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("lp");
+      window.history.replaceState(window.history.state, "", url.toString());
+    } catch {
+      // ignore
+    }
+    setLpSlug("");
+    setLandingPage(null);
+    setLandingPageError(null);
+    commitRootAtDepthZero(ROOT_BASE_SNAPSHOT, true);
+  }, [commitRootAtDepthZero, ROOT_BASE_SNAPSHOT]);
+
+  const handleLandingPageOrderSuccess = useCallback(
+    (savedOrder: Order, customer: { name: string; phone: string }) => {
+      setOrders((prev) => [
+        savedOrder,
+        ...prev.filter((o) => o.order_id !== savedOrder.order_id),
+      ]);
+      const normalizedPhone = normalizeBDPhone(customer.phone);
+      const matchedUser = users.find(
+        (u) => normalizeBDPhone(u.mobile) === normalizedPhone
+      );
+      if (matchedUser) {
+        setActiveUserId(matchedUser.id);
+      } else if (normalizedPhone) {
+        const guestOrderUser: CustomerUser = {
+          id: `lp-${normalizedPhone}`,
+          store_id: activeStore.id,
+          fullName: customer.name || "Customer",
+          mobile: normalizedPhone,
+          email: "",
+          passwordHash: "",
+          address: savedOrder.delivery_address,
+          created_at: new Date().toISOString(),
+        };
+        setUsers((prev) => [
+          ...prev.filter((u) => u.id !== guestOrderUser.id),
+          guestOrderUser,
+        ]);
+        setActiveUserId(guestOrderUser.id);
+      }
+    },
+    [users, activeStore.id]
+  );
+
+  const handleTrackLandingPageOrder = useCallback(
+    (phone: string, orderCode: string) => {
+      const normalizedPhone = normalizeBDPhone(phone);
+      if (normalizedPhone) {
+        const matched = users.find(
+          (u) => normalizeBDPhone(u.mobile) === normalizedPhone
+        );
+        if (matched) {
+          setActiveUserId(matched.id);
+        }
+      }
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.delete("lp");
+        window.history.replaceState(window.history.state, "", url.toString());
+      } catch {
+        // ignore
+      }
+      setLpSlug("");
+      setLandingPage(null);
+      commitRootAtDepthZero(
+        {
+          ...ROOT_BASE_SNAPSHOT,
+          view: "account",
+          accountInitialOrderFilter: "all",
+          expandedOrderId: orderCode || null,
+        },
+        true
+      );
+    },
+    [users, commitRootAtDepthZero, ROOT_BASE_SNAPSHOT]
+  );
+
   // Prevent any default cyan/accent flash on first visit when no cached store theme exists yet
   if (!hasCachedTheme && isLoadingStore) {
     return <StorefrontSkeleton />;
+  }
+
+  // Dedicated Distraction-Free Landing Page Route (?lp=<slug>)
+  if (lpSlug) {
+    if (isLoadingStore || isLoadingLandingPage) {
+      return <StorefrontSkeleton />;
+    }
+
+    if (landingPage) {
+      return (
+        <LandingPageView
+          store={activeStore}
+          landingPage={landingPage}
+          linkedProduct={linkedLandingProduct}
+          storeReviews={storeReviews}
+          language={language}
+          onOrderSuccess={handleLandingPageOrderSuccess}
+          onTrackOrder={handleTrackLandingPageOrder}
+          onBackToStore={handleExitLandingPageToStore}
+        />
+      );
+    }
+
+    return (
+      <div className="min-h-screen bg-[#FAF9F7] flex flex-col items-center justify-center p-6 text-center">
+        <div className="max-w-md w-full bg-white rounded-2xl border border-zinc-200 p-7 space-y-4 shadow-xs">
+          <div className="w-12 h-12 rounded-xl bg-zinc-100 text-zinc-700 flex items-center justify-center mx-auto">
+            <AlertTriangle className="w-6 h-6" />
+          </div>
+          <div className="space-y-1.5">
+            <h1 className="font-display text-xl font-extrabold text-zinc-950">
+              {t.lpNotFoundTitle}
+            </h1>
+            <p className="text-sm text-zinc-600">{t.lpNotFoundDesc}</p>
+            {landingPageError && (
+              <p className="text-xs font-mono text-rose-600 pt-1">
+                {landingPageError}
+              </p>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={handleExitLandingPageToStore}
+            className="w-full h-11 rounded-xl bg-zinc-950 hover:bg-zinc-800 text-white font-bold text-sm transition-colors cursor-pointer"
+          >
+            {t.lpBackToStore}
+          </button>
+        </div>
+      </div>
+    );
   }
 
   return (

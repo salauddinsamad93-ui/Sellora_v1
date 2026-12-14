@@ -1213,6 +1213,157 @@ async function startServer() {
     }
   });
 
+  // Live Supabase Landing Pages Endpoints
+  app.get("/api/landing-page", async (req, res) => {
+    setNoCacheHeaders(res);
+    const supabase = getServerSupabase();
+    const storeId =
+      typeof req.query.store_id === "string" ? req.query.store_id.trim() : "";
+    const slug =
+      typeof req.query.slug === "string" ? req.query.slug.trim() : "";
+
+    if (!supabase || !storeId || !slug) {
+      res.json({
+        landingPage: null,
+        connected: Boolean(supabase),
+        errorMessage: null,
+      });
+      return;
+    }
+
+    try {
+      const { data, error } = await supabase
+        .from("landing_pages")
+        .select("*")
+        .eq("store_id", storeId)
+        .eq("is_active", true);
+
+      if (error) {
+        res.json({
+          landingPage: null,
+          connected: true,
+          errorMessage: error.message,
+        });
+        return;
+      }
+
+      const rows = Array.isArray(data) ? (data as Record<string, unknown>[]) : [];
+      const lowerSlug = slug.toLowerCase();
+      const matched =
+        rows.find(
+          (row) =>
+            typeof row.slug === "string" && row.slug.trim() === slug
+        ) ||
+        rows.find(
+          (row) =>
+            typeof row.slug === "string" &&
+            row.slug.trim().toLowerCase() === lowerSlug
+        ) ||
+        null;
+
+      res.json({
+        landingPage: matched,
+        connected: true,
+        errorMessage: null,
+      });
+    } catch (err) {
+      res.json({
+        landingPage: null,
+        connected: false,
+        errorMessage:
+          err instanceof Error ? err.message : "Failed to fetch landing page.",
+      });
+    }
+  });
+
+  app.post("/api/landing-page/view", async (req, res) => {
+    const supabase = getServerSupabase();
+    const id = typeof req.body?.id === "string" ? req.body.id.trim() : "";
+    const currentViews = Number(req.body?.currentViewsCount) || 0;
+    if (!supabase || !id) {
+      res.json({ ok: false });
+      return;
+    }
+    try {
+      const { error } = await supabase
+        .from("landing_pages")
+        .update({ views_count: Math.max(0, Math.round(currentViews)) + 1 })
+        .eq("id", id);
+      res.json({ ok: !error });
+    } catch {
+      res.json({ ok: false });
+    }
+  });
+
+  // Live Supabase Store Customers Upsert Endpoint
+  app.post("/api/store-customers", async (req, res) => {
+    const supabase = getServerSupabase();
+    const body = req.body as Record<string, unknown> | undefined;
+    const storeId =
+      typeof body?.store_id === "string" ? body.store_id.trim() : "";
+    const phone =
+      typeof body?.phone === "string" ? normalizeServerPhone(body.phone) : "";
+    const name =
+      typeof body?.name === "string" && body.name.trim()
+        ? body.name.trim()
+        : "Customer";
+    const address =
+      typeof body?.address === "string" ? body.address.trim() : "";
+
+    if (!supabase || !storeId || !phone) {
+      res.status(400).json({
+        ok: false,
+        error: "Missing Supabase connection, store_id, or customer phone.",
+      });
+      return;
+    }
+
+    try {
+      const { data: existingRows } = await supabase
+        .from("store_customers")
+        .select("*")
+        .eq("store_id", storeId);
+
+      const rows = Array.isArray(existingRows)
+        ? (existingRows as Record<string, unknown>[])
+        : [];
+      const matched = rows.find((row) => {
+        const raw =
+          (typeof row.phone === "string" && row.phone) ||
+          (typeof row.mobile === "string" && row.mobile) ||
+          "";
+        const norm = normalizeServerPhone(raw);
+        return Boolean(norm) && (norm === phone || norm.slice(-10) === phone.slice(-10));
+      });
+
+      if (matched && matched.id) {
+        const { error: updErr } = await supabase
+          .from("store_customers")
+          .update({ name, phone, address })
+          .eq("id", String(matched.id));
+        if (!updErr) {
+          res.json({ ok: true });
+          return;
+        }
+      }
+
+      const { error: insErr } = await supabase
+        .from("store_customers")
+        .insert([{ store_id: storeId, name, phone, address }]);
+      if (insErr) {
+        res.status(400).json({ ok: false, error: insErr.message });
+        return;
+      }
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error:
+          err instanceof Error ? err.message : "Failed to save store customer.",
+      });
+    }
+  });
+
   // Server-side Honest Visual Image Search endpoint using Gemini Vision
   app.post("/api/image-search", async (req, res) => {
     try {

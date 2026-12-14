@@ -266,6 +266,30 @@ export interface TranslationDictionary {
   returnRefundPolicy: string;
   close: string;
   allRightsReserved: string;
+
+  // Landing Page
+  lpOrderNow: string;
+  lpOfferEndsIn: string;
+  lpWhyChooseUs: string;
+  lpCustomerReviews: string;
+  lpFaqTitle: string;
+  lpOrderFormTitle: string;
+  lpSelectPackage: string;
+  lpFullName: string;
+  lpFullNamePlaceholder: string;
+  lpMobileNumber: string;
+  lpMobilePlaceholder: string;
+  lpCompleteAddress: string;
+  lpCompleteAddressPlaceholder: string;
+  lpConfirmOrderBtn: string;
+  lpSubmittingOrder: string;
+  lpOrderSuccessTitle: string;
+  lpOrderSuccessSubtitle: string;
+  lpOrderCodeLabel: string;
+  lpTrackOrder: string;
+  lpBackToStore: string;
+  lpNotFoundTitle: string;
+  lpNotFoundDesc: string;
 }
 
 export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
@@ -527,6 +551,31 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
     returnRefundPolicy: "Return & Refund Policy",
     close: "Close",
     allRightsReserved: "All rights reserved.",
+
+    lpOrderNow: "অর্ডার করুন",
+    lpOfferEndsIn: "Limited Time Offer Ends In",
+    lpWhyChooseUs: "Why Choose This Product",
+    lpCustomerReviews: "Verified Customer Reviews",
+    lpFaqTitle: "Frequently Asked Questions",
+    lpOrderFormTitle: "Complete Your Order",
+    lpSelectPackage: "Select Your Package",
+    lpFullName: "Full Name *",
+    lpFullNamePlaceholder: "Enter your full name",
+    lpMobileNumber: "Mobile Number (11 digits) *",
+    lpMobilePlaceholder: "01XXXXXXXXX",
+    lpCompleteAddress: "Complete Delivery Address *",
+    lpCompleteAddressPlaceholder: "House, Road, Area, Thana / District",
+    lpConfirmOrderBtn: "অর্ডার কনফার্ম করুন",
+    lpSubmittingOrder: "Submitting Order...",
+    lpOrderSuccessTitle: "Order Confirmed!",
+    lpOrderSuccessSubtitle:
+      "Thank you for your order. Our team will verify and process it shortly.",
+    lpOrderCodeLabel: "Order Code",
+    lpTrackOrder: "Track Order",
+    lpBackToStore: "Visit Full Store",
+    lpNotFoundTitle: "Offer Page Not Found or Inactive",
+    lpNotFoundDesc:
+      "This promotional landing page may have ended or is currently unavailable.",
   },
 
   bn: {
@@ -787,6 +836,31 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
     returnRefundPolicy: "রিটার্ন ও রিফান্ড নীতি",
     close: "বন্ধ করুন",
     allRightsReserved: "সর্বস্বত্ব সংরক্ষিত।",
+
+    lpOrderNow: "অর্ডার করুন",
+    lpOfferEndsIn: "সীমিত সময়ের অফার শেষ হতে বাকি",
+    lpWhyChooseUs: "কেন এই পণ্যটি সেরা?",
+    lpCustomerReviews: "যাচাইকৃত ক্রেতাদের রিভিউ",
+    lpFaqTitle: "সচরাচর জিজ্ঞাসিত প্রশ্নাবলি",
+    lpOrderFormTitle: "অর্ডার সম্পন্ন করতে নিচের ফর্মটি পূরণ করুন",
+    lpSelectPackage: "আপনার প্যাকেজ নির্বাচন করুন",
+    lpFullName: "আপনার সম্পূর্ণ নাম *",
+    lpFullNamePlaceholder: "আপনার পুরো নাম লিখুন",
+    lpMobileNumber: "মোবাইল নম্বর (১১ সংখ্যা) *",
+    lpMobilePlaceholder: "01XXXXXXXXX",
+    lpCompleteAddress: "সম্পূর্ণ ডেলিভারি ঠিকানা *",
+    lpCompleteAddressPlaceholder: "বাসা, রোড, এলাকা, থানা ও জেলা লিখুন",
+    lpConfirmOrderBtn: "অর্ডার কনফার্ম করুন",
+    lpSubmittingOrder: "অর্ডার সাবমিট হচ্ছে...",
+    lpOrderSuccessTitle: "অর্ডার সফলভাবে সম্পন্ন হয়েছে!",
+    lpOrderSuccessSubtitle:
+      "আপনার অর্ডারটি গ্রহণ করা হয়েছে। শীঘ্রই কনফার্মেশন ও ডেলিভারি আপডেট পাবেন।",
+    lpOrderCodeLabel: "অর্ডার কোড",
+    lpTrackOrder: "অর্ডার ট্র্যাক করুন",
+    lpBackToStore: "মূল স্টোরে যান",
+    lpNotFoundTitle: "ল্যান্ডিং পেজটি পাওয়া যায়নি বা নিষ্ক্রিয়",
+    lpNotFoundDesc:
+      "এই অফার পেজটি বর্তমানে সক্রিয় নেই অথবা মেয়াদ শেষ হয়েছে।",
   },
 };
 
