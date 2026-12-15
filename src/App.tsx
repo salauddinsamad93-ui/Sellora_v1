@@ -939,14 +939,29 @@ export default function App() {
       historyDepthRef.current = 0;
       applyNavSnapshot(rootSnap);
       try {
-        window.history.replaceState(
-          {
-            __vexisoStorefront: true,
-            depth: 0,
-            snapshot: rootSnap,
-          },
-          ""
-        );
+        const cleanUrl = new URL(window.location.href);
+        const hadProductParam = cleanUrl.searchParams.has("product");
+        if (hadProductParam) {
+          cleanUrl.searchParams.delete("product");
+          window.history.replaceState(
+            {
+              __vexisoStorefront: true,
+              depth: 0,
+              snapshot: rootSnap,
+            },
+            "",
+            cleanUrl.toString()
+          );
+        } else {
+          window.history.replaceState(
+            {
+              __vexisoStorefront: true,
+              depth: 0,
+              snapshot: rootSnap,
+            },
+            ""
+          );
+        }
       } catch {
         // ignore history API errors in restricted frames
       }
@@ -1811,6 +1826,107 @@ export default function App() {
     },
     [products, handleOpenProduct]
   );
+
+  // Deep-link support: open Product Details directly when ?product=<productId> is in the URL
+  const handledProductDeepLinkRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (lpSlug || isLoadingProducts || typeof window === "undefined") {
+      return;
+    }
+
+    const params = new URLSearchParams(window.location.search);
+    const productParam = (params.get("product") || "").trim();
+    if (!productParam) {
+      handledProductDeepLinkRef.current = null;
+      return;
+    }
+
+    const handleKey = `${activeStore.id || "store"}:${productParam}`;
+    const matched = products.find(
+      (p) => p.id === productParam || p.id.trim() === productParam
+    );
+
+    if (!matched) {
+      handledProductDeepLinkRef.current = handleKey;
+      return;
+    }
+
+    productCacheRef.current.set(matched.id, matched);
+
+    // If browser reload restored a product snapshot at depth > 0 before products loaded, hydrate activeProduct
+    if (
+      historyDepthRef.current > 0 &&
+      currentSnapshotRef.current.view === "product" &&
+      currentSnapshotRef.current.activeProductId === matched.id
+    ) {
+      handledProductDeepLinkRef.current = handleKey;
+      setActiveProduct(matched);
+      return;
+    }
+
+    if (handledProductDeepLinkRef.current === handleKey) {
+      return;
+    }
+    handledProductDeepLinkRef.current = handleKey;
+
+    recordCategoryInterest(matched.category, 1);
+    const nowIso = new Date().toISOString();
+    setRecentlyViewedEntries((prev) =>
+      [
+        { productId: matched.id, viewedAt: nowIso },
+        ...prev.filter((entry) => entry.productId !== matched.id),
+      ].slice(0, 60)
+    );
+
+    const homeUrl = new URL(window.location.href);
+    homeUrl.searchParams.delete("product");
+    const productUrl = new URL(window.location.href);
+
+    const homeSnap: NavSnapshot = { ...ROOT_BASE_SNAPSHOT };
+    const productSnap: NavSnapshot = {
+      ...ROOT_BASE_SNAPSHOT,
+      view: "product",
+      previousView: "home",
+      activeProductId: matched.id,
+    };
+
+    try {
+      window.history.replaceState(
+        {
+          __vexisoStorefront: true,
+          depth: 0,
+          snapshot: homeSnap,
+        },
+        "",
+        homeUrl.toString()
+      );
+      window.history.pushState(
+        {
+          __vexisoStorefront: true,
+          depth: 1,
+          snapshot: productSnap,
+        },
+        "",
+        productUrl.toString()
+      );
+      navStackRef.current = [homeSnap, productSnap];
+      historyDepthRef.current = 1;
+    } catch {
+      navStackRef.current = [productSnap];
+      historyDepthRef.current = 0;
+    }
+
+    applyNavSnapshot(productSnap);
+    window.scrollTo({ top: 0, behavior: "auto" });
+  }, [
+    lpSlug,
+    isLoadingProducts,
+    products,
+    activeStore.id,
+    ROOT_BASE_SNAPSHOT,
+    recordCategoryInterest,
+    applyNavSnapshot,
+  ]);
 
   const handleDeleteRecentlyViewed = useCallback(
     (productIds: string[]) => {
