@@ -27,6 +27,7 @@ interface SearchResultsPageProps {
   searchQuery: string;
   selectedCategory: CategoryId | null;
   initialSort?: SortOption;
+  collectionMode?: "flash" | "ranking" | "all" | null;
   collectionTitle?: string | null;
   language: AppLanguage;
   onBackHome: () => void;
@@ -42,6 +43,7 @@ export default function SearchResultsPage({
   searchQuery,
   selectedCategory,
   initialSort = "recommended",
+  collectionMode = null,
   collectionTitle = null,
   language,
   onBackHome,
@@ -56,9 +58,24 @@ export default function SearchResultsPage({
   const [maxPriceFilter, setMaxPriceFilter] = useState<number | null>(null);
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
 
+  const scopedProducts = useMemo(() => {
+    if (collectionMode === "flash") {
+      return [...products]
+        .filter((p) => p.compare_at_price > p.selling_price)
+        .sort((a, b) => {
+          const pctA =
+            (a.compare_at_price - a.selling_price) / a.compare_at_price;
+          const pctB =
+            (b.compare_at_price - b.selling_price) / b.compare_at_price;
+          return pctB - pctA;
+        });
+    }
+    return products;
+  }, [products, collectionMode]);
+
   const { exactMatches, relatedMatches } = useMemo(
-    () => searchProducts(products, searchQuery, selectedCategory),
-    [products, searchQuery, selectedCategory]
+    () => searchProducts(scopedProducts, searchQuery, selectedCategory),
+    [scopedProducts, searchQuery, selectedCategory]
   );
 
   const allBaseMatches = useMemo(
@@ -100,12 +117,31 @@ export default function SearchResultsPage({
     });
 
     const sorted = [...filtered];
-    if (sortBy === "top_selling") {
+    if (sortBy === "top_selling" || sortBy === "best_selling") {
       sorted.sort((a, b) => b.sold_count - a.sold_count);
+    } else if (sortBy === "top_rated") {
+      sorted.sort(
+        (a, b) =>
+          b.rating - a.rating ||
+          b.review_count - a.review_count ||
+          b.sold_count - a.sold_count
+      );
     } else if (sortBy === "price_asc") {
       sorted.sort((a, b) => a.selling_price - b.selling_price);
     } else if (sortBy === "price_desc") {
       sorted.sort((a, b) => b.selling_price - a.selling_price);
+    } else if (collectionMode === "flash") {
+      sorted.sort((a, b) => {
+        const pctA =
+          a.compare_at_price > 0
+            ? (a.compare_at_price - a.selling_price) / a.compare_at_price
+            : 0;
+        const pctB =
+          b.compare_at_price > 0
+            ? (b.compare_at_price - b.selling_price) / b.compare_at_price
+            : 0;
+        return pctB - pctA;
+      });
     } else if (!preserveRelevanceOrder) {
       sorted.sort(
         (a, b) =>
@@ -404,6 +440,7 @@ export default function SearchResultsPage({
                         product={product}
                         language={language}
                         isWishlisted={wishlistIds.includes(product.id)}
+                        showFlashSaleProgress={collectionMode === "flash"}
                         onOpenProduct={onOpenProduct}
                         onQuickAdd={onQuickAdd}
                         onToggleWishlist={onToggleWishlist}
@@ -436,6 +473,7 @@ export default function SearchResultsPage({
                           product={product}
                           language={language}
                           isWishlisted={wishlistIds.includes(product.id)}
+                          showFlashSaleProgress={collectionMode === "flash"}
                           onOpenProduct={onOpenProduct}
                           onQuickAdd={onQuickAdd}
                           onToggleWishlist={onToggleWishlist}

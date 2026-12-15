@@ -1635,9 +1635,7 @@ export default function App() {
         pushNavState({ cartOpen: true });
       } else {
         showToast(
-          language === "bn"
-            ? `${product.name} কার্টে যোগ হয়েছে`
-            : `Added ${product.name} to cart`
+          language === "bn" ? "কার্টে যোগ করা হয়েছে" : "Added to Cart"
         );
       }
     },
@@ -2965,6 +2963,7 @@ export default function App() {
 
         {view === "home" && (
           <Homepage
+            store={activeStore}
             products={products}
             categories={dynamicCategories}
             banners={banners}
@@ -2994,6 +2993,7 @@ export default function App() {
             searchQuery={searchQuery}
             selectedCategory={selectedCategory}
             initialSort={searchInitialSort}
+            collectionMode={collectionMode}
             collectionTitle={collectionTitle}
             language={language}
             onBackHome={stepBack}

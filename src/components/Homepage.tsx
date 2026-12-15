@@ -9,9 +9,15 @@ import {
   Trophy,
   PackageOpen,
   RefreshCw,
+  ArrowUpDown,
+  RotateCcw,
 } from "lucide-react";
-import { CategoryId, Product, StoreBanner } from "../types/store";
-import { formatTaka } from "../utils/formatters";
+import { CategoryId, Product, StoreBanner, StoreInfo } from "../types/store";
+import {
+  formatTaka,
+  getFlashSaleStockProgress,
+  isProductFreeDelivery,
+} from "../utils/formatters";
 import { searchProducts } from "../utils/searchEngine";
 import {
   AppLanguage,
@@ -24,6 +30,7 @@ import ProductCard from "./ProductCard";
 import ProductVisual from "./ProductVisual";
 
 interface HomepageProps {
+  store?: StoreInfo;
   products: Product[];
   categories: string[];
   banners: StoreBanner[];
@@ -43,21 +50,34 @@ interface HomepageProps {
   onRefreshProducts: () => void;
 }
 
+type JustForYouSort =
+  | "recommended"
+  | "price_asc"
+  | "price_desc"
+  | "top_rated"
+  | "best_selling";
+
+type JustForYouFilterPill =
+  | "best_seller"
+  | "free_delivery"
+  | "flash_deals"
+  | "rating_4_5";
+
 const INITIAL_FEED_COUNT = 10;
 const FEED_BATCH_SIZE = 6;
 
 function FlashSaleCard({
   product,
   discountPct,
-  onlyLeftText,
   outOfStockText,
+  language,
   onOpenProduct,
   onFindSimilar,
 }: {
   product: Product;
   discountPct: number;
-  onlyLeftText: string;
   outOfStockText: string;
+  language: AppLanguage;
   onOpenProduct: (p: Product) => void;
   onFindSimilar: (p: Product) => void;
 }) {
@@ -65,6 +85,7 @@ function FlashSaleCard({
     delay: 500,
     onLongPress: () => onFindSimilar(product),
   });
+  const { remainingStock, claimedPercent } = getFlashSaleStockProgress(product);
 
   return (
     <button
@@ -74,7 +95,7 @@ function FlashSaleCard({
         if (consumeLongPress()) return;
         onOpenProduct(product);
       }}
-      className="w-[132px] sm:w-[162px] shrink-0 rounded-lg border border-zinc-200/80 hover:border-brand bg-white overflow-hidden flex flex-col text-left transition-all group cursor-pointer select-none"
+      className="w-[140px] sm:w-[168px] shrink-0 rounded-lg border border-zinc-200/80 hover:border-brand bg-white overflow-hidden flex flex-col text-left transition-all group cursor-pointer select-none"
     >
       <div className="relative aspect-square w-full bg-zinc-100 overflow-hidden">
         <ProductVisual
@@ -82,26 +103,51 @@ function FlashSaleCard({
           alt={product.name}
           className="group-hover:scale-105 transition-transform duration-200"
         />
-        <span className="absolute bottom-1.5 left-1.5 bg-zinc-950/80 text-white text-[10px] font-bold px-1.5 py-0.5 rounded tabular-nums">
-          {product.stock === 0 ? outOfStockText : onlyLeftText}
-        </span>
+        {remainingStock === 0 && (
+          <span className="absolute bottom-1.5 left-1.5 bg-zinc-950/85 text-white text-[10px] font-bold px-1.5 py-0.5 rounded tabular-nums">
+            {outOfStockText}
+          </span>
+        )}
       </div>
 
-      <div className="p-2 sm:p-2.5 flex flex-col gap-1">
-        <p className="text-[11px] sm:text-xs font-medium text-zinc-800 group-hover:text-brand line-clamp-1 transition-colors">
-          {product.name}
-        </p>
-        <div className="flex items-center gap-1.5 flex-wrap">
-          <span className="text-sm sm:text-[15px] font-extrabold text-[#F85606] tabular-nums leading-none">
-            {formatTaka(product.selling_price)}
-          </span>
-          <span className="bg-[#E11D48] text-white text-[10px] font-extrabold px-1.5 py-0.5 rounded tabular-nums leading-none">
-            -{discountPct}%
+      <div className="p-2 sm:p-2.5 flex flex-col gap-1 flex-1 justify-between">
+        <div className="space-y-1">
+          <p className="text-[11px] sm:text-xs font-medium text-zinc-800 group-hover:text-brand line-clamp-1 transition-colors">
+            {product.name}
+          </p>
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span className="text-sm sm:text-[15px] font-extrabold text-[#F85606] tabular-nums leading-none">
+              {formatTaka(product.selling_price)}
+            </span>
+            <span className="bg-[#E11D48] text-white text-[10px] font-extrabold px-1.5 py-0.5 rounded tabular-nums leading-none">
+              -{discountPct}%
+            </span>
+          </div>
+          <span className="block text-[10px] text-zinc-400 line-through tabular-nums">
+            {formatTaka(product.compare_at_price)}
           </span>
         </div>
-        <span className="text-[10px] text-zinc-400 line-through tabular-nums">
-          {formatTaka(product.compare_at_price)}
-        </span>
+
+        <div className="pt-1 space-y-1">
+          <div className="w-full h-1.5 rounded-full bg-rose-100 overflow-hidden">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-[#EF4444] to-[#F85606]"
+              style={{ width: `${claimedPercent}%` }}
+            />
+          </div>
+          <div className="flex items-center justify-between gap-1 text-[10px] font-semibold leading-none tabular-nums">
+            <span className="text-[#EF4444]">
+              {language === "bn"
+                ? `${claimedPercent}% বিক্রি`
+                : `${claimedPercent}% claimed`}
+            </span>
+            <span className="text-[#F85606]">
+              {language === "bn"
+                ? `${remainingStock}টি বাকি`
+                : `${remainingStock} left`}
+            </span>
+          </div>
+        </div>
       </div>
     </button>
   );
@@ -175,6 +221,7 @@ function TopRankingCard({
 }
 
 export default function Homepage({
+  store,
   products,
   categories,
   banners,
@@ -197,6 +244,11 @@ export default function Homepage({
   const [slideIdx, setSlideIdx] = useState(0);
   const [visibleCount, setVisibleCount] = useState(INITIAL_FEED_COUNT);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [jfySortBy, setJfySortBy] = useState<JustForYouSort>("recommended");
+  const [jfyFilterPills, setJfyFilterPills] = useState<JustForYouFilterPill[]>(
+    []
+  );
+  const [jfyMaxPrice, setJfyMaxPrice] = useState<number | null>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
 
   // Auto-slide live Supabase banners only when more than 1 banner exists
@@ -283,7 +335,88 @@ export default function Homepage({
     });
   }, [products, searchHistory, categoryAffinity]);
 
-  const hasMore = visibleCount < justForYouFeed.length;
+  const highestProductPrice = useMemo(() => {
+    if (products.length === 0) return 500;
+    return Math.max(500, ...products.map((p) => Math.ceil(p.selling_price)));
+  }, [products]);
+
+  const sliderMinPrice = highestProductPrice > 500 ? 500 : 0;
+  const effectiveMaxPrice =
+    jfyMaxPrice !== null
+      ? Math.max(sliderMinPrice, Math.min(jfyMaxPrice, highestProductPrice))
+      : highestProductPrice;
+
+  const bestSellerSoldCutoff = useMemo(() => {
+    const soldValues = products
+      .map((p) => p.sold_count)
+      .filter((n) => n > 0)
+      .sort((a, b) => b - a);
+    if (soldValues.length === 0) return 1;
+    const cutoffIdx = Math.min(
+      soldValues.length - 1,
+      Math.max(0, Math.ceil(soldValues.length * 0.4) - 1)
+    );
+    return Math.max(1, soldValues[cutoffIdx]);
+  }, [products]);
+
+  const filteredJustForYouFeed = useMemo(() => {
+    const isPriceFiltered = effectiveMaxPrice < highestProductPrice;
+
+    const filtered = justForYouFeed.filter((product) => {
+      if (isPriceFiltered && product.selling_price > effectiveMaxPrice) {
+        return false;
+      }
+      for (const pill of jfyFilterPills) {
+        if (pill === "best_seller") {
+          if (product.sold_count < bestSellerSoldCutoff) return false;
+        } else if (pill === "free_delivery") {
+          if (!isProductFreeDelivery(product, store)) return false;
+        } else if (pill === "flash_deals") {
+          if (product.compare_at_price <= product.selling_price) return false;
+        } else if (pill === "rating_4_5") {
+          if (product.rating < 4.5) return false;
+        }
+      }
+      return true;
+    });
+
+    if (jfySortBy === "recommended") {
+      return filtered;
+    }
+
+    const sorted = [...filtered];
+    if (jfySortBy === "price_asc") {
+      sorted.sort((a, b) => a.selling_price - b.selling_price);
+    } else if (jfySortBy === "price_desc") {
+      sorted.sort((a, b) => b.selling_price - a.selling_price);
+    } else if (jfySortBy === "top_rated") {
+      sorted.sort(
+        (a, b) =>
+          b.rating - a.rating ||
+          b.review_count - a.review_count ||
+          b.sold_count - a.sold_count
+      );
+    } else if (jfySortBy === "best_selling") {
+      sorted.sort(
+        (a, b) => b.sold_count - a.sold_count || b.rating - a.rating
+      );
+    }
+    return sorted;
+  }, [
+    justForYouFeed,
+    effectiveMaxPrice,
+    highestProductPrice,
+    jfyFilterPills,
+    bestSellerSoldCutoff,
+    store,
+    jfySortBy,
+  ]);
+
+  useEffect(() => {
+    setVisibleCount(INITIAL_FEED_COUNT);
+  }, [jfySortBy, jfyFilterPills, effectiveMaxPrice]);
+
+  const hasMore = visibleCount < filteredJustForYouFeed.length;
 
   // Smooth IntersectionObserver infinite scroll / lazy-loading
   useEffect(() => {
@@ -297,7 +430,7 @@ export default function Homepage({
           setIsLoadingMore(true);
           setTimeout(() => {
             setVisibleCount((prev) =>
-              Math.min(justForYouFeed.length, prev + FEED_BATCH_SIZE)
+              Math.min(filteredJustForYouFeed.length, prev + FEED_BATCH_SIZE)
             );
             setIsLoadingMore(false);
           }, 260);
@@ -308,10 +441,27 @@ export default function Homepage({
 
     observer.observe(target);
     return () => observer.disconnect();
-  }, [hasMore, isLoadingMore, justForYouFeed.length]);
+  }, [hasMore, isLoadingMore, filteredJustForYouFeed.length]);
+
+  const toggleJfyPill = (pill: JustForYouFilterPill) => {
+    setJfyFilterPills((prev) =>
+      prev.includes(pill) ? prev.filter((item) => item !== pill) : [...prev, pill]
+    );
+  };
+
+  const hasActiveJfyFilters =
+    jfyFilterPills.length > 0 ||
+    effectiveMaxPrice < highestProductPrice ||
+    jfySortBy !== "recommended";
+
+  const resetJfyFilters = () => {
+    setJfyFilterPills([]);
+    setJfyMaxPrice(null);
+    setJfySortBy("recommended");
+  };
 
   const currentSlide = banners.length > 0 ? banners[slideIdx % banners.length] : null;
-  const visibleJustForYou = justForYouFeed.slice(0, visibleCount);
+  const visibleJustForYou = filteredJustForYouFeed.slice(0, visibleCount);
 
   return (
     <div className="bg-[#f5f5f5]">
@@ -566,8 +716,8 @@ export default function Homepage({
                         key={`flash-${product.id}`}
                         product={product}
                         discountPct={discountPct}
-                        onlyLeftText={t.onlyLeft(product.stock)}
                         outOfStockText={t.outOfStock}
+                        language={language}
                         onOpenProduct={onOpenProduct}
                         onFindSimilar={onFindSimilar}
                       />
@@ -635,63 +785,201 @@ export default function Homepage({
               </section>
             )}
 
-            {/* 5. Dense 2-Column Mobile "Just For You" Infinite-Scroll Feed */}
+            {/* 5. Dense 2-Column Mobile "Just For You" Infinite-Scroll Feed with Interactive Filters & Price Slider */}
             <section aria-labelledby="just-for-you-heading" className="space-y-3 pt-1">
-              <div className="flex items-center justify-between gap-3">
-                <h2
-                  id="just-for-you-heading"
-                  className="text-base sm:text-lg font-bold tracking-tight text-zinc-900"
-                >
-                  {t.justForYou}
-                </h2>
-                <span className="text-xs text-zinc-500 tabular-nums">
-                  {t.showingItems(visibleJustForYou.length, justForYouFeed.length)}
-                </span>
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex items-center gap-2 min-w-0">
+                  <h2
+                    id="just-for-you-heading"
+                    className="text-base sm:text-lg font-bold tracking-tight text-zinc-900"
+                  >
+                    {t.justForYou}
+                  </h2>
+                  <span className="bg-zinc-200/80 text-zinc-800 text-[11px] sm:text-xs font-bold px-2 py-0.5 rounded-md tabular-nums whitespace-nowrap">
+                    {language === "bn"
+                      ? `${filteredJustForYouFeed.length}টি পণ্য`
+                      : `${filteredJustForYouFeed.length} items`}
+                  </span>
+                </div>
+
+                <div className="relative flex items-center shrink-0">
+                  <ArrowUpDown className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 pointer-events-none" />
+                  <select
+                    value={jfySortBy}
+                    onChange={(e) => setJfySortBy(e.target.value as JustForYouSort)}
+                    aria-label="Sort Just For You products"
+                    className="h-8 sm:h-9 pl-8 pr-7 rounded-lg bg-white border border-zinc-200 text-xs font-semibold text-zinc-800 focus:border-brand outline-none cursor-pointer"
+                  >
+                    <option value="recommended">
+                      {language === "bn" ? "প্রস্তাবিত" : "Recommended"}
+                    </option>
+                    <option value="price_asc">
+                      {language === "bn"
+                        ? "দাম: কম থেকে বেশি"
+                        : "Price: Low to High"}
+                    </option>
+                    <option value="price_desc">
+                      {language === "bn"
+                        ? "দাম: বেশি থেকে কম"
+                        : "Price: High to Low"}
+                    </option>
+                    <option value="top_rated">
+                      {language === "bn" ? "সেরা রেটিং" : "Top Rated"}
+                    </option>
+                    <option value="best_selling">
+                      {language === "bn" ? "সর্বোচ্চ বিক্রিত" : "Best Selling"}
+                    </option>
+                  </select>
+                </div>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5 sm:gap-3.5">
-                {visibleJustForYou.map((product) => (
-                  <ProductCard
-                    key={`jfy-${product.id}`}
-                    product={product}
-                    language={language}
-                    isWishlisted={wishlistIds.includes(product.id)}
-                    onOpenProduct={onOpenProduct}
-                    onQuickAdd={onQuickAdd}
-                    onToggleWishlist={onToggleWishlist}
-                    onFindSimilar={onFindSimilar}
-                  />
-                ))}
-              </div>
+              {/* Quick Filter Pills + Interactive Max Price Range Slider */}
+              <div className="bg-white rounded-xl border border-zinc-200/80 p-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {(
+                    [
+                      {
+                        id: "best_seller" as const,
+                        label: language === "bn" ? "বেস্ট সেলার" : "Best Seller",
+                      },
+                      {
+                        id: "free_delivery" as const,
+                        label:
+                          language === "bn" ? "ফ্রি ডেলিভারি" : "Free Delivery",
+                      },
+                      {
+                        id: "flash_deals" as const,
+                        label:
+                          language === "bn" ? "ফ্ল্যাশ ডিলস" : "Flash Deals",
+                      },
+                      {
+                        id: "rating_4_5" as const,
+                        label:
+                          language === "bn" ? "৪.৫+ রেটেড" : "4.5+ Rated",
+                      },
+                    ] as const
+                  ).map((pill) => {
+                    const active = jfyFilterPills.includes(pill.id);
+                    return (
+                      <button
+                        key={pill.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => toggleJfyPill(pill.id)}
+                        className={`h-8 px-3 rounded-full border text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+                          active
+                            ? "bg-brand text-brand-fg border-brand shadow-xs"
+                            : "bg-[#f5f5f5] hover:bg-zinc-200/70 text-zinc-700 border-zinc-200/90"
+                        }`}
+                      >
+                        {pill.label}
+                      </button>
+                    );
+                  })}
 
-              {/* Infinite Scroll Sentinel & Smooth Loader */}
-              <div
-                ref={sentinelRef}
-                className="pt-4 flex flex-col items-center justify-center"
-              >
-                {isLoadingMore ? (
-                  <div className="inline-flex items-center gap-2 text-xs font-medium text-zinc-500 py-2">
-                    <Loader2 className="w-4 h-4 animate-spin text-brand" />
-                    <span>{t.loadingMore}</span>
+                  {hasActiveJfyFilters && (
+                    <button
+                      type="button"
+                      onClick={resetJfyFilters}
+                      className="h-8 px-2.5 rounded-full text-xs font-semibold text-brand hover:bg-brand/10 inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>{language === "bn" ? "রিসেট" : "Reset"}</span>
+                    </button>
+                  )}
+                </div>
+
+                <div className="w-full lg:w-72 shrink-0 space-y-1">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-zinc-700 tabular-nums">
+                      {language === "bn" ? "সর্বোচ্চ দাম:" : "Max Price:"}{" "}
+                      <span className="text-brand font-extrabold">
+                        {formatTaka(effectiveMaxPrice)}
+                      </span>
+                    </span>
+                    <span className="text-[11px] text-zinc-400 tabular-nums">
+                      {formatTaka(sliderMinPrice)} –{" "}
+                      {formatTaka(highestProductPrice)}
+                    </span>
                   </div>
-                ) : hasMore ? (
+                  <input
+                    type="range"
+                    min={sliderMinPrice}
+                    max={highestProductPrice}
+                    step={1}
+                    value={effectiveMaxPrice}
+                    onChange={(e) => setJfyMaxPrice(Number(e.target.value))}
+                    aria-label="Maximum product price filter"
+                    className="w-full h-1.5 rounded-lg accent-brand cursor-pointer"
+                  />
+                </div>
+              </div>
+
+              {filteredJustForYouFeed.length === 0 ? (
+                <div className="bg-white rounded-xl border border-zinc-200/80 px-5 py-10 text-center space-y-3">
+                  <p className="text-sm font-semibold text-zinc-800">
+                    {language === "bn"
+                      ? "এই ফিল্টার অনুযায়ী কোনো পণ্য পাওয়া যায়নি"
+                      : "No products match your selected filters"}
+                  </p>
                   <button
                     type="button"
-                    onClick={() =>
-                      setVisibleCount((prev) =>
-                        Math.min(justForYouFeed.length, prev + FEED_BATCH_SIZE)
-                      )
-                    }
-                    className="px-6 py-2 rounded-md border border-brand text-brand hover:bg-brand hover:text-brand-fg text-xs sm:text-sm font-semibold transition-colors"
+                    onClick={resetJfyFilters}
+                    className="px-4 py-2 rounded-lg bg-brand text-brand-fg hover:bg-brand-hover text-xs font-bold transition-colors cursor-pointer"
                   >
-                    {t.loadMoreProducts}
+                    {language === "bn" ? "ফিল্টার রিসেট করুন" : "Reset Filters"}
                   </button>
-                ) : (
-                  <p className="text-xs text-zinc-400 py-2">
-                    {t.allProductsViewed}
-                  </p>
-                )}
-              </div>
+                </div>
+              ) : (
+                <>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5 sm:gap-3.5">
+                    {visibleJustForYou.map((product) => (
+                      <ProductCard
+                        key={`jfy-${product.id}`}
+                        product={product}
+                        language={language}
+                        isWishlisted={wishlistIds.includes(product.id)}
+                        onOpenProduct={onOpenProduct}
+                        onQuickAdd={onQuickAdd}
+                        onToggleWishlist={onToggleWishlist}
+                        onFindSimilar={onFindSimilar}
+                      />
+                    ))}
+                  </div>
+
+                  {/* Infinite Scroll Sentinel & Smooth Loader */}
+                  <div
+                    ref={sentinelRef}
+                    className="pt-4 flex flex-col items-center justify-center"
+                  >
+                    {isLoadingMore ? (
+                      <div className="inline-flex items-center gap-2 text-xs font-medium text-zinc-500 py-2">
+                        <Loader2 className="w-4 h-4 animate-spin text-brand" />
+                        <span>{t.loadingMore}</span>
+                      </div>
+                    ) : hasMore ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setVisibleCount((prev) =>
+                            Math.min(
+                              filteredJustForYouFeed.length,
+                              prev + FEED_BATCH_SIZE
+                            )
+                          )
+                        }
+                        className="px-6 py-2 rounded-md border border-brand text-brand hover:bg-brand hover:text-brand-fg text-xs sm:text-sm font-semibold transition-colors"
+                      >
+                        {t.loadMoreProducts}
+                      </button>
+                    ) : (
+                      <p className="text-xs text-zinc-400 py-2">
+                        {t.allProductsViewed}
+                      </p>
+                    )}
+                  </div>
+                </>
+              )}
             </section>
           </>
         )}

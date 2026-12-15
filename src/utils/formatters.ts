@@ -1,9 +1,70 @@
 import { DEFAULT_STORE_SETTINGS } from "../config/storeConfig";
-import { Product } from "../types/store";
+import { Product, StoreInfo } from "../types/store";
 
 export function formatTaka(amount: number): string {
   const num = Math.round(Number(amount) || 0);
   return `৳${num.toLocaleString("en-IN")}`;
+}
+
+export function getFlashSaleStockProgress(product: Product): {
+  remainingStock: number;
+  claimedPercent: number;
+} {
+  const remainingStock =
+    typeof product.stock === "number" && Number.isFinite(product.stock)
+      ? Math.max(0, product.stock)
+      : 12;
+
+  if (remainingStock === 0) {
+    return { remainingStock: 0, claimedPercent: 100 };
+  }
+
+  const sold = Math.max(0, Number(product.sold_count) || 0);
+  const claimedPercent =
+    sold > 0
+      ? Math.min(
+          94,
+          Math.max(55, Math.round((sold / (sold + remainingStock)) * 100))
+        )
+      : Math.min(94, Math.max(55, 100 - remainingStock * 2));
+
+  return { remainingStock, claimedPercent };
+}
+
+export function isProductFreeDelivery(
+  product: Product,
+  store?: StoreInfo
+): boolean {
+  if (product.free_delivery) return true;
+  if (
+    store &&
+    (store.deliveryInsideDhaka === 0 || store.deliveryOutsideDhaka === 0)
+  ) {
+    return true;
+  }
+
+  if (product.specs && typeof product.specs === "object") {
+    for (const [k, v] of Object.entries(product.specs)) {
+      const text = `${k} ${Array.isArray(v) ? v.join(" ") : String(v)}`.toLowerCase();
+      if (
+        text.includes("free delivery") ||
+        text.includes("free shipping") ||
+        text.includes("ফ্রি ডেলিভারি")
+      ) {
+        return true;
+      }
+    }
+  }
+
+  if (
+    store &&
+    store.advancePaymentDiscount > 0 &&
+    product.compare_at_price > product.selling_price
+  ) {
+    return true;
+  }
+
+  return false;
 }
 
 export function normalizeBDPhone(phone: string): string {

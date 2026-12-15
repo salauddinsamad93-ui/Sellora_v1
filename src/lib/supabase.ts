@@ -1222,7 +1222,7 @@ export function normalizeSupabaseProduct(row: Record<string, unknown>): Product 
     row.stock ?? row.stock_quantity ?? row.quantity ?? row.inventory;
   const stock =
     rawStock === undefined || rawStock === null || rawStock === ""
-      ? 10
+      ? 12
       : Math.max(0, Number(rawStock) || 0);
   const reviews = normalizeReviews(row);
   const reviewCount =
@@ -1239,6 +1239,13 @@ export function normalizeSupabaseProduct(row: Record<string, unknown>): Product 
   const images = normalizeImages(row);
   const resolvedImageUrl =
     pickString(row.image_url, row.image) || images[0] || undefined;
+
+  const rawFreeDelivery =
+    row.free_delivery ?? row.free_shipping ?? row.is_free_delivery;
+  const freeDelivery =
+    rawFreeDelivery === true ||
+    (typeof rawFreeDelivery === "string" &&
+      ["true", "1", "yes"].includes(rawFreeDelivery.trim().toLowerCase()));
 
   return {
     id: String(row.id ?? ""),
@@ -1273,6 +1280,7 @@ export function normalizeSupabaseProduct(row: Record<string, unknown>): Product 
     specs: normalizeSpecs(row),
     variants: normalizeVariants(row, sellingPrice, stock),
     reviews,
+    free_delivery: freeDelivery || undefined,
   };
 }
 

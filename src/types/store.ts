@@ -62,6 +62,7 @@ export interface Product {
   specs: ProductSpecs;
   variants: ProductVariant[];
   reviews: ProductReview[];
+  free_delivery?: boolean;
 }
 
 export interface CustomerReviewRecord {
@@ -205,7 +206,13 @@ export interface Order {
   cancelled_at?: string;
 }
 
-export type SortOption = "recommended" | "top_selling" | "price_asc" | "price_desc";
+export type SortOption =
+  | "recommended"
+  | "top_selling"
+  | "top_rated"
+  | "best_selling"
+  | "price_asc"
+  | "price_desc";
 
 export interface StoreBanner {
   id: string;
