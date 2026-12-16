@@ -14,6 +14,7 @@ import {
   OrderStatus,
   PaymentMethod,
   Product,
+  ProductExtraDetail,
   ProductReview,
   ProductSpecs,
   ProductVariant,
@@ -24,6 +25,8 @@ import {
   StoreMessageRecord,
   StorePaymentConfig,
   SupportLinks,
+  VariantTreeGroup,
+  VariantTreeOption,
 } from "../types/store";
 import { processImageFile } from "../utils/imageUpload";
 
@@ -1256,7 +1259,178 @@ function normalizeVariants(
       size: typeof v.size === "string" ? v.size : undefined,
       price: Number.isFinite(Number(v.price)) ? Number(v.price) : fallbackPrice,
       stock: Number.isFinite(Number(v.stock)) ? Number(v.stock) : fallbackStock,
+      image_url:
+        pickString(v.image_url, v.image, v.photo_url, v.photo) || undefined,
     }));
+}
+
+function normalizeExtraDetails(
+  row: Record<string, unknown>
+): ProductExtraDetail[] | undefined {
+  const raw = parseJsonIfString<unknown>(
+    row.extra_details ?? row.additional_details ?? row.extra_specs,
+    null
+  );
+  if (!raw) return undefined;
+
+  const list: ProductExtraDetail[] = [];
+  if (Array.isArray(raw)) {
+    raw.forEach((item) => {
+      if (!item || typeof item !== "object") return;
+      const obj = item as Record<string, unknown>;
+      const label = pickString(obj.label, obj.key, obj.name, obj.title);
+      const value = pickString(obj.value, obj.val, obj.content, obj.detail);
+      if (label && value) {
+        list.push({ label, value });
+      }
+    });
+  } else if (typeof raw === "object") {
+    Object.entries(raw as Record<string, unknown>).forEach(([k, v]) => {
+      const label = k.trim();
+      const value =
+        v !== null && v !== undefined ? String(v).trim() : "";
+      if (label && value) {
+        list.push({ label, value });
+      }
+    });
+  }
+
+  return list.length > 0 ? list : undefined;
+}
+
+function normalizeVariantTreeGroup(
+  rawNode: unknown,
+  depth = 0,
+  fallbackGroupName = "Option"
+): VariantTreeGroup | undefined {
+  if (!rawNode || depth > 5) return undefined;
+
+  let groupName = fallbackGroupName;
+  let rawOptions: unknown[] = [];
+
+  if (Array.isArray(rawNode)) {
+    rawOptions = rawNode;
+    const firstObj = rawNode.find(
+      (item): item is Record<string, unknown> =>
+        Boolean(item && typeof item === "object")
+    );
+    if (firstObj) {
+      groupName =
+        pickString(
+          firstObj.group_name,
+          firstObj.groupName,
+          firstObj.group,
+          firstObj.attribute,
+          firstObj.type
+        ) || fallbackGroupName;
+    }
+  } else if (typeof rawNode === "object") {
+    const obj = rawNode as Record<string, unknown>;
+    groupName =
+      pickString(
+        obj.group_name,
+        obj.groupName,
+        obj.title,
+        obj.name,
+        obj.label,
+        obj.group
+      ) || fallbackGroupName;
+    const candidateArr =
+      obj.options ?? obj.values ?? obj.items ?? obj.choices ?? obj.variants;
+    if (Array.isArray(candidateArr)) {
+      rawOptions = candidateArr;
+    }
+  }
+
+  const options: VariantTreeOption[] = [];
+  rawOptions.forEach((entry, idx) => {
+    if (typeof entry === "string") {
+      const clean = entry.trim();
+      if (clean) {
+        options.push({
+          id: `vt-${depth}-${idx}-${clean.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
+          label: clean,
+        });
+      }
+      return;
+    }
+
+    if (!entry || typeof entry !== "object") return;
+    const obj = entry as Record<string, unknown>;
+    const label = pickString(
+      obj.label,
+      obj.name,
+      obj.value,
+      obj.title,
+      obj.option
+    );
+    if (!label) return;
+
+    const rawPrice = obj.price ?? obj.selling_price;
+    const parsedPrice =
+      rawPrice !== undefined &&
+      rawPrice !== null &&
+      rawPrice !== "" &&
+      Number.isFinite(Number(rawPrice)) &&
+      Number(rawPrice) > 0
+        ? Number(rawPrice)
+        : undefined;
+
+    const rawStock = obj.stock ?? obj.stock_quantity ?? obj.quantity;
+    const parsedStock =
+      rawStock !== undefined &&
+      rawStock !== null &&
+      rawStock !== "" &&
+      Number.isFinite(Number(rawStock))
+        ? Math.max(0, Number(rawStock))
+        : undefined;
+
+    const subGroupName =
+      pickString(
+        obj.sub_group_name,
+        obj.subGroupName,
+        obj.sub_title,
+        obj.child_group_name,
+        obj.sub_label
+      ) || undefined;
+
+    const rawSub = obj.sub_variants ?? obj.subVariants ?? obj.children ?? obj.sub_options;
+    const subVariants = rawSub
+      ? normalizeVariantTreeGroup(
+          rawSub,
+          depth + 1,
+          subGroupName || "Option"
+        )
+      : undefined;
+
+    options.push({
+      id:
+        pickString(obj.id, obj.key) ||
+        `vt-${depth}-${idx}-${label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
+      label,
+      price: parsedPrice,
+      stock: parsedStock,
+      image_url:
+        pickString(
+          obj.image_url,
+          obj.image,
+          obj.photo_url,
+          obj.photo,
+          obj.thumbnail
+        ) || undefined,
+      color:
+        pickString(obj.color, obj.color_hex, obj.hex) || undefined,
+      sub_group_name: subGroupName,
+      sub_variants:
+        subVariants && subVariants.options.length > 0 ? subVariants : undefined,
+    });
+  });
+
+  if (options.length === 0) return undefined;
+  return {
+    group_name: groupName,
+    options,
+  };
 }
 
 function normalizeReviews(row: Record<string, unknown>): ProductReview[] {
@@ -1356,6 +1530,36 @@ export function normalizeSupabaseProduct(row: Record<string, unknown>): Product 
     (typeof rawFreeDelivery === "string" &&
       ["true", "1", "yes"].includes(rawFreeDelivery.trim().toLowerCase()));
 
+  const rawFlashSale =
+    row.is_flash_sale ?? row.show_in_flash_sale ?? row.flash_sale;
+  const isFlashSale =
+    rawFlashSale === true ||
+    rawFlashSale === 1 ||
+    (typeof rawFlashSale === "string" &&
+      ["true", "1", "yes"].includes(rawFlashSale.trim().toLowerCase()));
+
+  const videoUrl =
+    pickString(row.fb_video_url, row.video_url, row.youtube_url) || undefined;
+
+  const rawVariantsTree = parseJsonIfString<unknown>(
+    row.variants_tree ?? row.variant_tree ?? row.variantTree,
+    null
+  );
+  const parsedVariantsObj = parseJsonIfString<unknown>(row.variants, null);
+  const variantsTree =
+    normalizeVariantTreeGroup(rawVariantsTree) ??
+    (!Array.isArray(parsedVariantsObj) &&
+    parsedVariantsObj &&
+    typeof parsedVariantsObj === "object"
+      ? normalizeVariantTreeGroup(parsedVariantsObj)
+      : undefined);
+
+  const warranty =
+    pickString(row.warranty, row.warranty_period, row.product_warranty) ||
+    undefined;
+  const sku =
+    pickString(row.sku, row.sku_code, row.product_sku) || undefined;
+
   return {
     id: String(row.id ?? ""),
     store_id: String(row.store_id ?? ""),
@@ -1374,12 +1578,8 @@ export function normalizeSupabaseProduct(row: Record<string, unknown>): Product 
     image: pickString(row.image) || resolvedImageUrl,
     images,
     visualKey: typeof row.visual_key === "string" ? row.visual_key : undefined,
-    fb_video_url:
-      typeof row.fb_video_url === "string"
-        ? row.fb_video_url
-        : typeof row.video_url === "string"
-        ? row.video_url
-        : undefined,
+    fb_video_url: videoUrl,
+    video_url: videoUrl,
     video_duration:
       typeof row.video_duration === "string" ? row.video_duration : undefined,
     video_highlights: Array.isArray(row.video_highlights)
@@ -1388,6 +1588,11 @@ export function normalizeSupabaseProduct(row: Record<string, unknown>): Product 
     description: String(row.description ?? ""),
     specs: normalizeSpecs(row),
     variants: normalizeVariants(row, sellingPrice, stock),
+    variants_tree: variantsTree,
+    is_flash_sale: isFlashSale || undefined,
+    warranty,
+    sku,
+    extra_details: normalizeExtraDetails(row),
     reviews,
     free_delivery: freeDelivery || undefined,
   };

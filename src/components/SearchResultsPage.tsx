@@ -77,12 +77,20 @@ export default function SearchResultsPage({
   const scopedProducts = useMemo(() => {
     if (collectionMode === "flash") {
       return [...products]
-        .filter((p) => p.compare_at_price > p.selling_price)
+        .filter(
+          (p) => p.is_flash_sale === true || p.compare_at_price > p.selling_price
+        )
         .sort((a, b) => {
+          const flagDiff = (b.is_flash_sale ? 1 : 0) - (a.is_flash_sale ? 1 : 0);
+          if (flagDiff !== 0) return flagDiff;
           const pctA =
-            (a.compare_at_price - a.selling_price) / a.compare_at_price;
+            a.compare_at_price > 0
+              ? (a.compare_at_price - a.selling_price) / a.compare_at_price
+              : 0;
           const pctB =
-            (b.compare_at_price - b.selling_price) / b.compare_at_price;
+            b.compare_at_price > 0
+              ? (b.compare_at_price - b.selling_price) / b.compare_at_price
+              : 0;
           return pctB - pctA;
         });
     }

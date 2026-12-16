@@ -9,6 +9,28 @@ export interface ProductVariant {
   size?: string;
   price: number;
   stock: number;
+  image_url?: string;
+}
+
+export interface ProductExtraDetail {
+  label: string;
+  value: string;
+}
+
+export interface VariantTreeOption {
+  id: string;
+  label: string;
+  price?: number;
+  stock?: number;
+  image_url?: string;
+  color?: string;
+  sub_group_name?: string;
+  sub_variants?: VariantTreeGroup;
+}
+
+export interface VariantTreeGroup {
+  group_name: string;
+  options: VariantTreeOption[];
 }
 
 export interface ReviewVideo {
@@ -56,11 +78,17 @@ export interface Product {
   images: string[];
   visualKey?: string;
   fb_video_url?: string;
+  video_url?: string;
   video_duration?: string;
   video_highlights?: string[];
   description: string;
   specs: ProductSpecs;
   variants: ProductVariant[];
+  variants_tree?: VariantTreeGroup;
+  is_flash_sale?: boolean;
+  warranty?: string;
+  sku?: string;
+  extra_details?: ProductExtraDetail[];
   reviews: ProductReview[];
   free_delivery?: boolean;
 }

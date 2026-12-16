@@ -23,6 +23,8 @@ import {
   Product,
   ProductReview,
   ProductVariant,
+  VariantTreeGroup,
+  VariantTreeOption,
 } from "../types/store";
 import { formatTaka } from "../utils/formatters";
 import { getProductImageUrl, isVideoMediaUrl } from "../lib/supabase";
@@ -67,6 +69,17 @@ function getReviewerInitials(name: string): string {
   return `${parts[0][0] || ""}${parts[parts.length - 1][0] || ""}`.toUpperCase();
 }
 
+function buildDefaultVariantPath(group?: VariantTreeGroup): string[] {
+  if (!group || group.options.length === 0) return [];
+  const preferred =
+    group.options.find((opt) => opt.stock === undefined || opt.stock > 0) ||
+    group.options[0];
+  const childPath = preferred.sub_variants
+    ? buildDefaultVariantPath(preferred.sub_variants)
+    : [];
+  return [preferred.id, ...childPath];
+}
+
 export default function ProductDetailPage({
   product,
   allProducts,
@@ -92,6 +105,12 @@ export default function ProductDetailPage({
   const [selectedVariant, setSelectedVariant] = useState<ProductVariant | null>(
     product.variants[0] || null
   );
+  const [selectedTreePath, setSelectedTreePath] = useState<string[]>(() =>
+    buildDefaultVariantPath(product.variants_tree)
+  );
+  const [variantImageOverride, setVariantImageOverride] = useState<string | null>(
+    null
+  );
   const [quantity, setQuantity] = useState(1);
 
   // Full-Screen Black Mobile Gallery Product Image Viewer state
@@ -116,6 +135,8 @@ export default function ProductDetailPage({
   useEffect(() => {
     setActiveMedia({ type: "image", idx: 0 });
     setSelectedVariant(product.variants[0] || null);
+    setSelectedTreePath(buildDefaultVariantPath(product.variants_tree));
+    setVariantImageOverride(null);
     setQuantity(1);
     setGalleryViewerIndex(null);
     setAllReviewsState({ open: false, initialFilter: "all" });
@@ -241,8 +262,116 @@ export default function ProductDetailPage({
     return primary ? [primary] : [];
   }, [product]);
 
-  const currentPrice = selectedVariant?.price ?? product.selling_price;
-  const currentStock = selectedVariant?.stock ?? product.stock;
+  // Multi-level Variant Tree resolution (Level 1 -> Level 2 -> Level 3)
+  const activeTreeLevels = useMemo(() => {
+    const levels: Array<{
+      depth: number;
+      groupName: string;
+      options: VariantTreeOption[];
+      selected: VariantTreeOption;
+    }> = [];
+    let currentGroup = product.variants_tree;
+    let depth = 0;
+    while (currentGroup && currentGroup.options.length > 0 && depth < 3) {
+      const wantedId = selectedTreePath[depth];
+      const selected =
+        currentGroup.options.find((o) => o.id === wantedId) ||
+        currentGroup.options[0];
+      levels.push({
+        depth,
+        groupName: currentGroup.group_name || "Option",
+        options: currentGroup.options,
+        selected,
+      });
+      currentGroup = selected.sub_variants;
+      depth += 1;
+    }
+    return levels;
+  }, [product.variants_tree, selectedTreePath]);
+
+  const effectiveSelectedVariant = useMemo<ProductVariant | null>(() => {
+    if (activeTreeLevels.length > 0) {
+      let resolvedPrice = product.selling_price;
+      let resolvedStock = product.stock;
+      let resolvedImg: string | undefined;
+
+      for (const lvl of activeTreeLevels) {
+        if (lvl.selected.price !== undefined) {
+          resolvedPrice = lvl.selected.price;
+        }
+        if (lvl.selected.stock !== undefined) {
+          resolvedStock = lvl.selected.stock;
+        }
+        if (lvl.selected.image_url) {
+          resolvedImg = lvl.selected.image_url;
+        }
+      }
+
+      const label = activeTreeLevels
+        .map((lvl) => `${lvl.groupName}: ${lvl.selected.label}`)
+        .join(" • ");
+
+      return {
+        id: activeTreeLevels.map((lvl) => lvl.selected.id).join("__"),
+        label,
+        price: resolvedPrice,
+        stock: resolvedStock,
+        image_url: resolvedImg,
+      };
+    }
+    return selectedVariant;
+  }, [activeTreeLevels, product.selling_price, product.stock, selectedVariant]);
+
+  const handleSelectTreeOption = (depth: number, opt: VariantTreeOption) => {
+    const prefix = activeTreeLevels
+      .slice(0, depth)
+      .map((lvl) => lvl.selected.id);
+    const childPath = opt.sub_variants
+      ? buildDefaultVariantPath(opt.sub_variants)
+      : [];
+    const nextPath = [...prefix, opt.id, ...childPath];
+    setSelectedTreePath(nextPath);
+    setQuantity(1);
+
+    let nextImage: string | undefined = opt.image_url;
+    if (!nextImage && opt.sub_variants) {
+      let sub: VariantTreeGroup | undefined = opt.sub_variants;
+      let idx = depth + 1;
+      while (sub && sub.options.length > 0 && idx < nextPath.length) {
+        const match: VariantTreeOption | undefined =
+          sub.options.find((o) => o.id === nextPath[idx]) || sub.options[0];
+        if (match?.image_url) nextImage = match.image_url;
+        sub = match?.sub_variants;
+        idx += 1;
+      }
+    }
+
+    if (nextImage) {
+      setVariantImageOverride(nextImage);
+      const galleryIdx = resolvedProductImages.findIndex(
+        (u) => u === nextImage
+      );
+      setActiveMedia({ type: "image", idx: galleryIdx >= 0 ? galleryIdx : 0 });
+    }
+  };
+
+  const activeGalleryImage =
+    variantImageOverride ||
+    resolvedProductImages[activeMedia.idx] ||
+    getProductImageUrl(product);
+
+  const viewerImages = useMemo(() => {
+    if (
+      variantImageOverride &&
+      !resolvedProductImages.includes(variantImageOverride)
+    ) {
+      return [variantImageOverride, ...resolvedProductImages];
+    }
+    return resolvedProductImages;
+  }, [variantImageOverride, resolvedProductImages]);
+
+  const currentPrice = effectiveSelectedVariant?.price ?? product.selling_price;
+  const currentStock = effectiveSelectedVariant?.stock ?? product.stock;
   const isOutOfStock = currentStock === 0;
   const isWishlisted = wishlistIds.includes(product.id);
   const discountPct =
@@ -254,10 +383,37 @@ export default function ProductDetailPage({
         )
       : 0;
 
-  const hasProductVideo = Boolean(
-    product.fb_video_url ||
-      (product.video_highlights && product.video_highlights.length > 0)
-  );
+  const productVideoUrl = (product.fb_video_url || product.video_url || "").trim();
+  const hasProductVideo = Boolean(productVideoUrl);
+
+  const specificationRows = useMemo(() => {
+    const rows: Array<{ key: string; value: string }> = [];
+    const seen = new Set<string>();
+    const addRow = (key: string, value: string) => {
+      const cleanKey = key.trim();
+      const cleanVal = value.trim();
+      if (!cleanKey || !cleanVal) return;
+      const lower = cleanKey.toLowerCase();
+      if (seen.has(lower)) return;
+      seen.add(lower);
+      rows.push({ key: cleanKey, value: cleanVal });
+    };
+
+    if (product.sku) {
+      addRow(t.skuLabel, product.sku);
+    }
+    if (product.extra_details && product.extra_details.length > 0) {
+      product.extra_details.forEach((detail) => {
+        addRow(detail.label, detail.value);
+      });
+    }
+    if (product.specs) {
+      Object.entries(product.specs).forEach(([k, v]) => {
+        addRow(k, Array.isArray(v) ? v.join(", ") : v);
+      });
+    }
+    return rows;
+  }, [product.sku, product.extra_details, product.specs, t.skuLabel]);
 
   const relatedProducts = useMemo(() => {
     if (!product.category) {
@@ -317,25 +473,26 @@ export default function ProductDetailPage({
                 <ProductVideoPlayer
                   title={product.name}
                   poster={getProductImageUrl(product)}
-                  alternateImages={resolvedProductImages}
-                  fbVideoUrl={product.fb_video_url}
-                  durationLabel={product.video_duration || "0:16"}
-                  highlights={product.video_highlights}
+                  fbVideoUrl={productVideoUrl}
+                  durationLabel={product.video_duration}
                   autoPlay={true}
+                  language={language}
                 />
               ) : (
                 <>
                   <button
                     type="button"
-                    onClick={() => setGalleryViewerIndex(activeMedia.idx)}
+                    onClick={() => {
+                      const openIdx = variantImageOverride
+                        ? viewerImages.findIndex((u) => u === variantImageOverride)
+                        : activeMedia.idx;
+                      setGalleryViewerIndex(openIdx >= 0 ? openIdx : 0);
+                    }}
                     aria-label="Open full screen product photo viewer"
                     className="w-full h-full block cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                   >
                     <ProductVisual
-                      src={
-                        resolvedProductImages[activeMedia.idx] ||
-                        getProductImageUrl(product)
-                      }
+                      src={activeGalleryImage}
                       alt={product.name}
                       className="w-full h-full object-cover"
                     />
@@ -350,25 +507,27 @@ export default function ProductDetailPage({
                       className="absolute bottom-3 left-3 z-20 bg-zinc-950/75 hover:bg-brand backdrop-blur-sm text-white text-xs font-semibold px-3 py-1.5 rounded-full inline-flex items-center gap-1.5 shadow-md transition-colors"
                     >
                       <Play className="w-3.5 h-3.5 fill-white" />
-                      <span>Play ({product.video_duration || "0:16"})</span>
+                      <span>
+                        Play{product.video_duration ? ` (${product.video_duration})` : ""}
+                      </span>
                     </button>
                   )}
+
+                  {/* Sleek Semi-Transparent "Find Similar" Pill Positioned Bottom-Right INSIDE Media Frame */}
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onFindSimilar(product);
+                    }}
+                    aria-label={t.findSimilar}
+                    className="absolute bottom-3 right-3 z-20 bg-zinc-950/70 hover:bg-zinc-950/90 backdrop-blur-md text-white border border-white/25 text-xs font-semibold px-3 py-1.5 rounded-full inline-flex items-center gap-1.5 shadow-md transition-all active:scale-95 whitespace-nowrap"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-white/85 shrink-0" />
+                    <span>{t.findSimilar}</span>
+                  </button>
                 </>
               )}
-
-              {/* Sleek Semi-Transparent "Find Similar" Pill Positioned Bottom-Right INSIDE Media Frame */}
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onFindSimilar(product);
-                }}
-                aria-label={t.findSimilar}
-                className="absolute bottom-3 right-3 z-20 bg-zinc-950/70 hover:bg-zinc-950/90 backdrop-blur-md text-white border border-white/25 text-xs font-semibold px-3 py-1.5 rounded-full inline-flex items-center gap-1.5 shadow-md transition-all active:scale-95 whitespace-nowrap"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-white/85 shrink-0" />
-                <span>{t.findSimilar}</span>
-              </button>
             </div>
 
             {/* Thumbnail Strip (Video Thumbnail with Play Badge + Product Photos) */}
@@ -392,21 +551,29 @@ export default function ProductDetailPage({
                     <span className="w-6 h-6 rounded-full bg-brand text-brand-fg flex items-center justify-center shadow">
                       <Play className="w-3 h-3 fill-white ml-0.5" />
                     </span>
-                    <span className="text-[9px] font-bold text-white mt-0.5">
-                      {product.video_duration || "0:16"}
-                    </span>
+                    {product.video_duration && (
+                      <span className="text-[9px] font-bold text-white mt-0.5">
+                        {product.video_duration}
+                      </span>
+                    )}
                   </div>
                 </button>
               )}
 
               {resolvedProductImages.map((imgUrl, idx) => {
                 const isSelected =
-                  activeMedia.type === "image" && activeMedia.idx === idx;
+                  activeMedia.type === "image" &&
+                  (variantImageOverride
+                    ? variantImageOverride === imgUrl
+                    : activeMedia.idx === idx);
                 return (
                   <button
                     key={`${imgUrl}-${idx}`}
                     type="button"
-                    onClick={() => setActiveMedia({ type: "image", idx })}
+                    onClick={() => {
+                      setVariantImageOverride(null);
+                      setActiveMedia({ type: "image", idx });
+                    }}
                     aria-label={`View image ${idx + 1}`}
                     className={`w-16 h-14 sm:w-20 sm:h-16 rounded-md overflow-hidden border-2 shrink-0 transition-all ${
                       isSelected
@@ -474,46 +641,122 @@ export default function ProductDetailPage({
               </p>
             </div>
 
-            {/* Variant Selectors */}
-            {product.variants.length > 0 && (
-              <div className="space-y-2">
-                <p className="text-xs font-semibold text-zinc-700">
-                  Option:{" "}
-                  <span className="text-zinc-950">{selectedVariant?.label}</span>
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  {product.variants.map((variant) => {
-                    const isSelected = selectedVariant?.id === variant.id;
-                    const variantOos = variant.stock === 0;
-                    return (
-                      <button
-                        key={variant.id}
-                        type="button"
-                        onClick={() => {
-                          setSelectedVariant(variant);
-                          setQuantity(1);
-                        }}
-                        className={`px-3 py-1.5 rounded-md text-xs sm:text-sm font-medium border transition-colors ${
-                          isSelected
-                            ? variantOos
-                              ? "border-rose-500 bg-rose-50 text-rose-700 font-semibold"
-                              : "border-brand bg-brand/10 text-brand font-semibold"
-                            : "border-zinc-300 bg-white text-zinc-800 hover:border-zinc-500"
-                        } ${variantOos && !isSelected ? "opacity-65" : ""}`}
-                      >
-                        <span className={variantOos ? "line-through" : ""}>
-                          {variant.label}
-                        </span>
-                        {variantOos && (
-                          <span className="ml-1.5 text-[10px] font-semibold text-rose-600 no-underline inline-block">
-                            ({t.outOfStock})
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
+            {/* Cascading Multi-Level Variant Selectors (variants_tree) or Flat Variants */}
+            {activeTreeLevels.length > 0 ? (
+              <div className="space-y-3 bg-[#fafafa] border border-zinc-200/80 rounded-lg p-3">
+                {activeTreeLevels.map((lvl) => (
+                  <div key={`${lvl.depth}-${lvl.groupName}`} className="space-y-2">
+                    <p className="text-xs font-semibold text-zinc-700">
+                      {lvl.groupName}:{" "}
+                      <span className="font-bold text-zinc-950">
+                        {lvl.selected.label}
+                      </span>
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {lvl.options.map((opt) => {
+                        const isSelected = lvl.selected.id === opt.id;
+                        const optOos = opt.stock === 0;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => handleSelectTreeOption(lvl.depth, opt)}
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs sm:text-sm font-medium border transition-all cursor-pointer ${
+                              isSelected
+                                ? optOos
+                                  ? "border-rose-500 bg-rose-50 text-rose-700 font-semibold shadow-2xs"
+                                  : "border-brand bg-brand/10 text-brand font-semibold shadow-2xs"
+                                : "border-zinc-300 bg-white text-zinc-800 hover:border-zinc-500"
+                            } ${optOos && !isSelected ? "opacity-65" : ""}`}
+                          >
+                            {opt.image_url ? (
+                              <img
+                                src={opt.image_url}
+                                alt=""
+                                referrerPolicy="no-referrer"
+                                className="w-5 h-5 rounded-sm object-cover border border-zinc-200 shrink-0"
+                              />
+                            ) : opt.color ? (
+                              <span
+                                className="w-3.5 h-3.5 rounded-full border border-black/15 shrink-0"
+                                style={{ backgroundColor: opt.color }}
+                                aria-hidden="true"
+                              />
+                            ) : null}
+                            <span className={optOos ? "line-through" : ""}>
+                              {opt.label}
+                            </span>
+                            {optOos && (
+                              <span className="text-[10px] font-semibold text-rose-600 no-underline">
+                                ({t.outOfStock})
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
               </div>
+            ) : (
+              product.variants.length > 0 && (
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold text-zinc-700">
+                    Option:{" "}
+                    <span className="text-zinc-950">{selectedVariant?.label}</span>
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {product.variants.map((variant) => {
+                      const isSelected = selectedVariant?.id === variant.id;
+                      const variantOos = variant.stock === 0;
+                      return (
+                        <button
+                          key={variant.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedVariant(variant);
+                            setQuantity(1);
+                            if (variant.image_url) {
+                              setVariantImageOverride(variant.image_url);
+                              const galleryIdx = resolvedProductImages.findIndex(
+                                (u) => u === variant.image_url
+                              );
+                              setActiveMedia({
+                                type: "image",
+                                idx: galleryIdx >= 0 ? galleryIdx : 0,
+                              });
+                            }
+                          }}
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs sm:text-sm font-medium border transition-colors ${
+                            isSelected
+                              ? variantOos
+                                ? "border-rose-500 bg-rose-50 text-rose-700 font-semibold"
+                                : "border-brand bg-brand/10 text-brand font-semibold"
+                              : "border-zinc-300 bg-white text-zinc-800 hover:border-zinc-500"
+                          } ${variantOos && !isSelected ? "opacity-65" : ""}`}
+                        >
+                          {variant.image_url && (
+                            <img
+                              src={variant.image_url}
+                              alt=""
+                              referrerPolicy="no-referrer"
+                              className="w-5 h-5 rounded-sm object-cover border border-zinc-200 shrink-0"
+                            />
+                          )}
+                          <span className={variantOos ? "line-through" : ""}>
+                            {variant.label}
+                          </span>
+                          {variantOos && (
+                            <span className="ml-1 text-[10px] font-semibold text-rose-600 no-underline inline-block">
+                              ({t.outOfStock})
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )
             )}
 
             {/* Quantity Stepper (hidden when Out of Stock) */}
@@ -577,7 +820,9 @@ export default function ProductDetailPage({
               <div className="hidden sm:grid grid-cols-2 gap-2.5 pt-2">
                 <button
                   type="button"
-                  onClick={() => onBuyNow(product, selectedVariant, quantity)}
+                  onClick={() =>
+                    onBuyNow(product, effectiveSelectedVariant, quantity)
+                  }
                   className="h-11 px-4 rounded-lg bg-brand hover:bg-brand-hover text-brand-fg font-semibold text-sm flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
                 >
                   <Zap className="w-4 h-4" />
@@ -585,7 +830,9 @@ export default function ProductDetailPage({
                 </button>
                 <button
                   type="button"
-                  onClick={() => onAddToCart(product, selectedVariant, quantity)}
+                  onClick={() =>
+                    onAddToCart(product, effectiveSelectedVariant, quantity)
+                  }
                   className="h-11 px-4 rounded-lg bg-[#FFB000] hover:bg-[#e89f00] text-zinc-950 font-semibold text-sm flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
                 >
                   <ShoppingCart className="w-4 h-4" />
@@ -635,6 +882,20 @@ export default function ProductDetailPage({
                 <p className="text-zinc-600 mt-0.5">{t.freeCancelDesc}</p>
               </div>
             </div>
+
+            {product.warranty && (
+              <div className="border-t border-zinc-200/80 pt-3 flex items-start gap-2.5">
+                <ShieldCheck className="w-4 h-4 text-brand shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <p className="font-semibold text-zinc-900">
+                    {t.warrantyLabel}:{" "}
+                    <span className="font-bold text-zinc-950">
+                      {product.warranty}
+                    </span>
+                  </p>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </section>
@@ -657,18 +918,18 @@ export default function ProductDetailPage({
 
           <div className="lg:col-span-6 space-y-2 min-w-0">
             <h3 className="text-sm font-bold text-zinc-900">{t.keySpecs}</h3>
-            {product.specs && Object.keys(product.specs).length > 0 && (
+            {specificationRows.length > 0 && (
               <dl className="divide-y divide-zinc-100 border border-zinc-200/70 rounded-lg overflow-hidden text-sm">
-                {Object.entries(product.specs).map(([key, value]) => (
+                {specificationRows.map((row) => (
                   <div
-                    key={key}
+                    key={row.key}
                     className="grid grid-cols-12 bg-white even:bg-[#fafafa]"
                   >
                     <dt className="col-span-5 px-3 py-2.5 text-zinc-500 font-medium border-r border-zinc-100 break-words">
-                      {key}
+                      {row.key}
                     </dt>
                     <dd className="col-span-7 px-3 py-2.5 text-zinc-900 font-semibold break-words">
-                      {Array.isArray(value) ? value.join(", ") : value}
+                      {row.value}
                     </dd>
                   </div>
                 ))}
@@ -935,7 +1196,9 @@ export default function ProductDetailPage({
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
-              onClick={() => onAddToCart(product, selectedVariant, quantity)}
+              onClick={() =>
+                onAddToCart(product, effectiveSelectedVariant, quantity)
+              }
               className="h-11 rounded-lg bg-[#FFB000] text-zinc-950 font-semibold text-sm flex items-center justify-center gap-1.5 whitespace-nowrap"
             >
               <ShoppingCart className="w-4 h-4" />
@@ -943,7 +1206,9 @@ export default function ProductDetailPage({
             </button>
             <button
               type="button"
-              onClick={() => onBuyNow(product, selectedVariant, quantity)}
+              onClick={() =>
+                onBuyNow(product, effectiveSelectedVariant, quantity)
+              }
               className="h-11 rounded-lg bg-brand text-brand-fg font-semibold text-sm flex items-center justify-center gap-1.5 whitespace-nowrap"
             >
               <Zap className="w-4 h-4" />
@@ -955,7 +1220,7 @@ export default function ProductDetailPage({
 
       {/* Pure Full-Screen Black Mobile Gallery Viewer (Back Button History Supported) */}
       <ProductImageViewer
-        images={resolvedProductImages}
+        images={viewerImages}
         productName={product.name}
         initialIndex={galleryViewerIndex}
         onClose={() => setGalleryViewerIndex(null)}

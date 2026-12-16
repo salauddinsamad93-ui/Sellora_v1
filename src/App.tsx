@@ -1632,7 +1632,35 @@ export default function App() {
       quantity: number,
       openDrawer = false
     ) => {
-      const chosenVariant = variant || product.variants[0] || null;
+      let chosenVariant = variant || product.variants[0] || null;
+      if (!chosenVariant && product.variants_tree?.options?.length) {
+        const parts: string[] = [];
+        const ids: string[] = [];
+        let price = product.selling_price;
+        let stock = product.stock;
+        let img: string | undefined;
+        let group = product.variants_tree;
+        let depth = 0;
+        while (group && group.options.length > 0 && depth < 3) {
+          const opt =
+            group.options.find((o) => o.stock === undefined || o.stock > 0) ||
+            group.options[0];
+          parts.push(`${group.group_name || "Option"}: ${opt.label}`);
+          ids.push(opt.id);
+          if (opt.price !== undefined) price = opt.price;
+          if (opt.stock !== undefined) stock = opt.stock;
+          if (opt.image_url) img = opt.image_url;
+          group = opt.sub_variants as typeof group;
+          depth += 1;
+        }
+        chosenVariant = {
+          id: ids.join("__"),
+          label: parts.join(" • "),
+          price,
+          stock,
+          image_url: img,
+        };
+      }
       const unitPrice = chosenVariant?.price ?? product.selling_price;
       const maxStock = chosenVariant?.stock ?? product.stock;
       const key = `${product.id}__${chosenVariant?.id || "default"}`;
@@ -1655,7 +1683,7 @@ export default function App() {
           store_id: product.store_id,
           name: product.name,
           category: product.category,
-          image: getProductImageUrl(product),
+          image: chosenVariant?.image_url || getProductImageUrl(product),
           visualKey: product.visualKey,
           variant_id: chosenVariant?.id || null,
           variant_label: chosenVariant?.label || "",

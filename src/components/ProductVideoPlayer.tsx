@@ -1,255 +1,326 @@
-import React, { useState, useEffect } from "react";
-import {
-  Play,
-  Pause,
-  Volume2,
-  VolumeX,
-  RotateCcw,
-  ExternalLink,
-} from "lucide-react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { ExternalLink, Maximize2, Minimize2, Play } from "lucide-react";
+import { AppLanguage, getTranslations } from "../utils/i18n";
 import ProductVisual from "./ProductVisual";
 
 interface ProductVideoPlayerProps {
   title: string;
-  poster: string;
-  alternateImages?: string[];
+  poster?: string;
   fbVideoUrl?: string;
+  videoUrl?: string;
   durationLabel?: string;
-  highlights?: string[];
   autoPlay?: boolean;
+  language?: AppLanguage;
+  /** Kept optional for backwards-compatible callers */
+  alternateImages?: string[];
+  highlights?: string[];
   compact?: boolean;
 }
 
-function parseDurationSeconds(label?: string): number {
-  if (!label) return 15;
-  const parts = label.split(":").map(Number);
-  if (parts.length === 2 && !Number.isNaN(parts[0]) && !Number.isNaN(parts[1])) {
-    return Math.max(8, parts[0] * 60 + parts[1]);
-  }
-  return 15;
+type ResolvedVideo =
+  | {
+      kind: "youtube";
+      embedUrl: string;
+      originalUrl: string;
+      isVertical: boolean;
+    }
+  | {
+      kind: "facebook_embed";
+      embedUrl: string;
+      originalUrl: string;
+      isVertical: boolean;
+    }
+  | {
+      kind: "facebook_fallback";
+      originalUrl: string;
+    }
+  | {
+      kind: "direct";
+      src: string;
+      originalUrl: string;
+    }
+  | {
+      kind: "none";
+    };
+
+function normalizeExternalUrl(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return `https://${trimmed.replace(/^\/+/, "")}`;
 }
 
-function formatSeconds(sec: number): string {
-  const s = Math.max(0, Math.floor(sec));
-  const mins = Math.floor(s / 60);
-  const rem = s % 60;
-  return `${mins}:${rem.toString().padStart(2, "0")}`;
+function normalizeFacebookUrl(raw: string): string {
+  const clean = normalizeExternalUrl(raw);
+  try {
+    const parsed = new URL(clean);
+    if (
+      parsed.hostname === "m.facebook.com" ||
+      parsed.hostname === "web.facebook.com" ||
+      parsed.hostname === "mbasic.facebook.com"
+    ) {
+      parsed.hostname = "www.facebook.com";
+    }
+    return parsed.toString();
+  } catch {
+    return clean;
+  }
+}
+
+export function resolveProductVideoSource(
+  rawUrl?: string,
+  autoPlay = true
+): ResolvedVideo {
+  const clean = (rawUrl || "").trim();
+  if (!clean) return { kind: "none" };
+
+  // YouTube (watch?v=, youtu.be/, /shorts/, /embed/, /live/)
+  const ytMatch =
+    /(?:youtube\.com\/watch\?(?:[^#&]*&)*v=|youtu\.be\/|youtube\.com\/shorts\/|youtube\.com\/embed\/|youtube\.com\/live\/)([A-Za-z0-9_-]{6,})/i.exec(
+      clean
+    );
+  if (ytMatch && ytMatch[1]) {
+    const videoId = ytMatch[1];
+    const isVertical = /youtube\.com\/shorts\//i.test(clean);
+    return {
+      kind: "youtube",
+      embedUrl: `https://www.youtube.com/embed/${videoId}?autoplay=${
+        autoPlay ? 1 : 0
+      }&rel=0&playsinline=1`,
+      originalUrl: normalizeExternalUrl(clean),
+      isVertical,
+    };
+  }
+
+  // Facebook & fb.watch
+  if (/facebook\.com|fb\.watch/i.test(clean)) {
+    const normalizedFb = normalizeFacebookUrl(clean);
+    // Unresolvable /share/ links cannot embed via Facebook video plugin
+    if (/facebook\.com\/share\//i.test(normalizedFb)) {
+      return {
+        kind: "facebook_fallback",
+        originalUrl: normalizedFb,
+      };
+    }
+
+    const isVertical = /facebook\.com\/reel\//i.test(normalizedFb);
+    return {
+      kind: "facebook_embed",
+      embedUrl: `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(
+        normalizedFb
+      )}&show_text=false&autoplay=${autoPlay ? "true" : "false"}`,
+      originalUrl: normalizedFb,
+      isVertical,
+    };
+  }
+
+  // Direct MP4 / WebM / storage video URL
+  return {
+    kind: "direct",
+    src: clean,
+    originalUrl: clean,
+  };
 }
 
 export default function ProductVideoPlayer({
   title,
-  poster,
-  alternateImages = [],
+  poster = "",
   fbVideoUrl,
-  durationLabel = "0:15",
-  highlights = [],
+  videoUrl,
+  durationLabel,
   autoPlay = true,
-  compact = false,
+  language = "en",
 }: ProductVideoPlayerProps) {
-  const totalSeconds = parseDurationSeconds(durationLabel);
-  const [mode, setMode] = useState<"preview" | "facebook">("preview");
-  const [playing, setPlaying] = useState(autoPlay);
-  const [muted, setMuted] = useState(true);
-  const [elapsed, setElapsed] = useState(0);
+  const t = getTranslations(language);
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
 
-  const frames = [poster, ...alternateImages.filter((img) => img && img !== poster)];
-  const captions =
-    highlights.length > 0
-      ? highlights
-      : [
-          "Close-up craftsmanship & build inspection",
-          "Tested for everyday performance in Bangladesh",
-          "Verified packaging & doorstep delivery quality",
-        ];
+  const sourceUrl = fbVideoUrl || videoUrl || "";
+  const resolved = useMemo(
+    () => resolveProductVideoSource(sourceUrl, autoPlay),
+    [sourceUrl, autoPlay]
+  );
 
   useEffect(() => {
-    setElapsed(0);
-    setPlaying(autoPlay);
-    setMode("preview");
-  }, [poster, fbVideoUrl, autoPlay]);
+    const handleFsChange = () => {
+      const doc = document as Document & {
+        webkitFullscreenElement?: Element | null;
+      };
+      const fsEl = document.fullscreenElement || doc.webkitFullscreenElement;
+      setIsFullscreen(Boolean(fsEl && fsEl === wrapperRef.current));
+    };
 
-  useEffect(() => {
-    if (mode !== "preview" || !playing) return;
-    const interval = setInterval(() => {
-      setElapsed((prev) => {
-        if (prev + 0.1 >= totalSeconds) {
-          return 0;
+    document.addEventListener("fullscreenchange", handleFsChange);
+    document.addEventListener("webkitfullscreenchange", handleFsChange);
+    return () => {
+      document.removeEventListener("fullscreenchange", handleFsChange);
+      document.removeEventListener("webkitfullscreenchange", handleFsChange);
+    };
+  }, []);
+
+  const handleToggleFullscreen = async () => {
+    const el = wrapperRef.current as
+      | (HTMLDivElement & {
+          webkitRequestFullscreen?: () => Promise<void> | void;
+        })
+      | null;
+    const doc = document as Document & {
+      webkitFullscreenElement?: Element | null;
+      webkitExitFullscreen?: () => Promise<void> | void;
+    };
+
+    try {
+      const currentFs = document.fullscreenElement || doc.webkitFullscreenElement;
+      if (currentFs) {
+        if (document.exitFullscreen) {
+          await document.exitFullscreen();
+        } else if (doc.webkitExitFullscreen) {
+          await doc.webkitExitFullscreen();
         }
-        return prev + 0.1;
-      });
-    }, 100);
-    return () => clearInterval(interval);
-  }, [mode, playing, totalSeconds]);
-
-  const progressPct = Math.min(100, (elapsed / totalSeconds) * 100);
-  const frameIndex = Math.floor((elapsed / totalSeconds) * frames.length) % frames.length;
-  const captionIndex =
-    Math.floor((elapsed / totalSeconds) * captions.length) % captions.length;
-
-  const fbEmbedUrl = fbVideoUrl
-    ? `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(
-        fbVideoUrl
-      )}&show_text=false&width=560`
-    : null;
+        return;
+      }
+      if (el) {
+        if (el.requestFullscreen) {
+          await el.requestFullscreen();
+        } else if (el.webkitRequestFullscreen) {
+          await el.webkitRequestFullscreen();
+        }
+      }
+    } catch {
+      // Ignore fullscreen denial in restricted environments
+    }
+  };
 
   return (
-    <div className="relative w-full h-full bg-zinc-950 text-white overflow-hidden select-none">
-      {mode === "facebook" && fbEmbedUrl ? (
-        <div className="w-full h-full relative flex items-center justify-center bg-black">
+    <div
+      ref={wrapperRef}
+      className="w-full h-full bg-black text-white flex flex-col overflow-hidden select-none"
+    >
+      {/* Black Aspect-Framed Video Stage */}
+      <div className="relative flex-1 min-h-0 w-full bg-black flex items-center justify-center overflow-hidden">
+        {resolved.kind === "youtube" && (
           <iframe
-            src={fbEmbedUrl}
-            title={`${title} Public Facebook Video`}
-            className="w-full h-full border-0"
-            allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share"
+            key={resolved.embedUrl}
+            src={resolved.embedUrl}
+            title={`${title} YouTube Video`}
+            className={`border-0 bg-black ${
+              resolved.isVertical && !isFullscreen
+                ? "h-full aspect-[9/16] max-w-full"
+                : "w-full h-full"
+            }`}
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
             allowFullScreen
           />
-          <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2 pointer-events-none">
-            <button
-              type="button"
-              onClick={() => setMode("preview")}
-              className="pointer-events-auto bg-zinc-900/90 hover:bg-zinc-900 text-white text-[11px] font-semibold px-2.5 py-1.5 rounded-md border border-white/15 transition-colors"
-            >
-              Back to Demo Player
-            </button>
-            <a
-              href={fbVideoUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="pointer-events-auto bg-white/95 hover:bg-white text-zinc-900 text-[11px] font-semibold px-2.5 py-1.5 rounded-md inline-flex items-center gap-1 shadow-sm"
-            >
-              <span>Open on Facebook</span>
-              <ExternalLink className="w-3 h-3" />
-            </a>
-          </div>
-        </div>
-      ) : (
-        <>
-          {/* Animated Video Frame Canvas */}
-          <div
-            className="w-full h-full cursor-pointer relative overflow-hidden"
-            onClick={() => setPlaying((p) => !p)}
-          >
-            <div
-              className="w-full h-full transition-transform duration-700 ease-out"
-              style={{
-                transform: playing
-                  ? `scale(${1.04 + (progressPct / 100) * 0.08})`
-                  : "scale(1.01)",
-              }}
-            >
-              <ProductVisual
-                src={frames[frameIndex]}
-                alt={title}
-                className="w-full h-full object-cover"
-              />
-            </div>
+        )}
 
-            {/* Contrast Scrim */}
-            <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-black/45 pointer-events-none" />
+        {resolved.kind === "facebook_embed" && (
+          <iframe
+            key={resolved.embedUrl}
+            src={resolved.embedUrl}
+            title={`${title} Facebook Video`}
+            className={`border-0 bg-black ${
+              resolved.isVertical && !isFullscreen
+                ? "h-full aspect-[9/16] max-w-full"
+                : "w-full h-full"
+            }`}
+            allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share"
+            allowFullScreen
+            scrolling="no"
+          />
+        )}
 
-            {/* Top Source Bar */}
-            <div
-              className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2 z-10"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <span className="bg-black/65 backdrop-blur-xs text-white text-[11px] font-semibold px-2.5 py-1 rounded-md tabular-nums">
-                Video Preview · {durationLabel}
-              </span>
-
-              {fbEmbedUrl && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPlaying(false);
-                    setMode("facebook");
-                  }}
-                  className="bg-white/95 hover:bg-white text-zinc-900 text-[11px] font-semibold px-2.5 py-1 rounded-md inline-flex items-center gap-1 shadow-xs transition-colors"
-                >
-                  <span>Facebook Player</span>
-                  <ExternalLink className="w-3 h-3 text-brand" />
-                </button>
-              )}
-            </div>
-
-            {/* Center Play Button Overlay when paused */}
-            {!playing && (
-              <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                <div className="w-14 h-14 rounded-full bg-brand text-brand-fg flex items-center justify-center shadow-xl">
-                  <Play className="w-6 h-6 fill-white ml-0.5" />
-                </div>
+        {resolved.kind === "facebook_fallback" && (
+          <div className="relative w-full h-full bg-black flex flex-col items-center justify-center p-4 text-center">
+            {poster && (
+              <div className="absolute inset-0 opacity-25 pointer-events-none">
+                <ProductVisual
+                  src={poster}
+                  alt={title}
+                  className="w-full h-full object-contain"
+                />
               </div>
             )}
-
-            {/* Dynamic Feature Caption + Bottom Scrubber Controls */}
-            <div
-              className="absolute inset-x-0 bottom-0 p-3 sm:p-4 space-y-2 z-10"
-              onClick={(e) => e.stopPropagation()}
-            >
-              {!compact && (
-                <p className="text-xs sm:text-sm font-medium text-white/95 line-clamp-1 drop-shadow-xs">
-                  {captions[captionIndex]}
-                </p>
-              )}
-
-              {/* Interactive Progress Scrubber */}
-              <div className="flex items-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setPlaying((p) => !p)}
-                  aria-label={playing ? "Pause video" : "Play video"}
-                  className="w-7 h-7 rounded-md bg-white/15 hover:bg-white/25 text-white flex items-center justify-center shrink-0 transition-colors"
-                >
-                  {playing ? (
-                    <Pause className="w-3.5 h-3.5" />
-                  ) : (
-                    <Play className="w-3.5 h-3.5 fill-white ml-0.5" />
-                  )}
-                </button>
-
-                <input
-                  type="range"
-                  min={0}
-                  max={totalSeconds}
-                  step={0.1}
-                  value={elapsed}
-                  onChange={(e) => setElapsed(Number(e.target.value))}
-                  aria-label="Seek video timeline"
-                  className="flex-1 h-1.5 accent-brand cursor-pointer"
-                />
-
-                <span className="text-[11px] font-mono text-white/85 tabular-nums shrink-0">
-                  {formatSeconds(elapsed)} / {formatSeconds(totalSeconds)}
-                </span>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setElapsed(0);
-                    setPlaying(true);
-                  }}
-                  aria-label="Replay video"
-                  className="w-7 h-7 rounded-md bg-white/15 hover:bg-white/25 text-white flex items-center justify-center shrink-0 transition-colors"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setMuted((m) => !m)}
-                  aria-label={muted ? "Unmute video" : "Mute video"}
-                  className="w-7 h-7 rounded-md bg-white/15 hover:bg-white/25 text-white flex items-center justify-center shrink-0 transition-colors"
-                >
-                  {muted ? (
-                    <VolumeX className="w-3.5 h-3.5" />
-                  ) : (
-                    <Volume2 className="w-3.5 h-3.5" />
-                  )}
-                </button>
+            <div className="relative z-10 flex flex-col items-center gap-3 max-w-xs">
+              <div className="w-12 h-12 rounded-full bg-[#1877F2] text-white flex items-center justify-center shadow-lg">
+                <Play className="w-5 h-5 fill-white ml-0.5" />
               </div>
+              <a
+                href={resolved.originalUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#1877F2] hover:bg-[#166FE5] text-white text-xs sm:text-sm font-bold shadow-md transition-colors"
+              >
+                <span>{t.watchVideoOnFacebook}</span>
+                <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+              </a>
             </div>
           </div>
-        </>
-      )}
+        )}
+
+        {resolved.kind === "direct" && (
+          <video
+            key={resolved.src}
+            src={resolved.src}
+            poster={poster || undefined}
+            controls
+            autoPlay={autoPlay}
+            playsInline
+            className="w-full h-full object-contain bg-black"
+          />
+        )}
+
+        {resolved.kind === "none" && (
+          <div className="w-full h-full flex items-center justify-center bg-black text-zinc-400 text-xs">
+            {poster ? (
+              <ProductVisual
+                src={poster}
+                alt={title}
+                className="w-full h-full object-contain"
+              />
+            ) : (
+              <span>Video unavailable</span>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Bottom Video Control Bar with Full Screen Toggle */}
+      <div className="bg-zinc-950 border-t border-white/10 px-3 py-1.5 flex items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-2 min-w-0 text-[11px] text-zinc-300">
+          <span className="font-semibold text-white truncate">
+            {resolved.kind === "youtube"
+              ? "YouTube"
+              : resolved.kind === "facebook_embed" ||
+                resolved.kind === "facebook_fallback"
+              ? "Facebook Video"
+              : "Product Video"}
+          </span>
+          {durationLabel && (
+            <span className="text-zinc-400 tabular-nums shrink-0">
+              · {durationLabel}
+            </span>
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={handleToggleFullscreen}
+          aria-label={isFullscreen ? t.exitFullScreen : t.fullScreen}
+          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white/10 hover:bg-white/20 text-white text-[11px] font-semibold transition-colors cursor-pointer shrink-0"
+        >
+          {isFullscreen ? (
+            <>
+              <Minimize2 className="w-3.5 h-3.5 shrink-0" />
+              <span>{t.exitFullScreen}</span>
+            </>
+          ) : (
+            <>
+              <Maximize2 className="w-3.5 h-3.5 shrink-0" />
+              <span>{t.fullScreen}</span>
+            </>
+          )}
+        </button>
+      </div>
     </div>
   );
 }

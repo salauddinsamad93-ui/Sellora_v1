@@ -128,13 +128,21 @@ function FlashSaleCard({
             <span className="text-sm sm:text-[15px] font-extrabold text-[#F85606] tabular-nums leading-none">
               {formatTaka(product.selling_price)}
             </span>
-            <span className="bg-[#E11D48] text-white text-[10px] font-extrabold px-1.5 py-0.5 rounded tabular-nums leading-none">
-              -{discountPct}%
-            </span>
+            {discountPct > 0 ? (
+              <span className="bg-[#E11D48] text-white text-[10px] font-extrabold px-1.5 py-0.5 rounded tabular-nums leading-none">
+                -{discountPct}%
+              </span>
+            ) : product.is_flash_sale ? (
+              <span className="bg-[#E11D48] text-white text-[10px] font-extrabold px-1.5 py-0.5 rounded leading-none">
+                FLASH
+              </span>
+            ) : null}
           </div>
-          <span className="block text-[10px] text-zinc-400 line-through tabular-nums">
-            {formatTaka(product.compare_at_price)}
-          </span>
+          {product.compare_at_price > product.selling_price && (
+            <span className="block text-[10px] text-zinc-400 line-through tabular-nums">
+              {formatTaka(product.compare_at_price)}
+            </span>
+          )}
         </div>
 
         <div className="pt-1 space-y-1">
@@ -303,15 +311,23 @@ export default function Homepage({
     return () => clearInterval(timer);
   }, [banners.length]);
 
-  // Flash Sale: sorted by deepest percentage discount from live Supabase products
+  // Flash Sale: include products marked is_flash_sale or with active price discount
   const flashSaleProducts = useMemo(() => {
     return [...products]
-      .filter((p) => p.compare_at_price > p.selling_price)
+      .filter(
+        (p) => p.is_flash_sale === true || p.compare_at_price > p.selling_price
+      )
       .sort((a, b) => {
+        const flagDiff = (b.is_flash_sale ? 1 : 0) - (a.is_flash_sale ? 1 : 0);
+        if (flagDiff !== 0) return flagDiff;
         const pctA =
-          (a.compare_at_price - a.selling_price) / a.compare_at_price;
+          a.compare_at_price > 0
+            ? (a.compare_at_price - a.selling_price) / a.compare_at_price
+            : 0;
         const pctB =
-          (b.compare_at_price - b.selling_price) / b.compare_at_price;
+          b.compare_at_price > 0
+            ? (b.compare_at_price - b.selling_price) / b.compare_at_price
+            : 0;
         return pctB - pctA;
       })
       .slice(0, 8);
@@ -412,7 +428,11 @@ export default function Homepage({
         } else if (pill === "free_delivery") {
           if (!isProductFreeDelivery(product, store)) return false;
         } else if (pill === "flash_deals") {
-          if (product.compare_at_price <= product.selling_price) return false;
+          if (
+            !product.is_flash_sale &&
+            product.compare_at_price <= product.selling_price
+          )
+            return false;
         } else if (pill === "rating_4_5") {
           if (product.rating < 4.5) return false;
         }
@@ -756,11 +776,15 @@ export default function Homepage({
 
         <div className="flex items-stretch gap-2.5 overflow-x-auto no-scrollbar pb-1">
           {flashSaleProducts.map((product) => {
-            const discountPct = Math.round(
-              ((product.compare_at_price - product.selling_price) /
-                product.compare_at_price) *
-                100
-            );
+            const discountPct =
+              product.compare_at_price > product.selling_price &&
+              product.compare_at_price > 0
+                ? Math.round(
+                    ((product.compare_at_price - product.selling_price) /
+                      product.compare_at_price) *
+                      100
+                  )
+                : 0;
 
             return (
               <FlashSaleCard

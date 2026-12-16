@@ -103,6 +103,11 @@ export interface TranslationDictionary {
   verifiedPurchase: string;
   relatedInCategory: (cat: string) => string;
   back: string;
+  warrantyLabel: string;
+  skuLabel: string;
+  fullScreen: string;
+  exitFullScreen: string;
+  watchVideoOnFacebook: string;
 
   // Search Results
   home: string;
@@ -413,6 +418,11 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
     verifiedPurchase: "Verified Purchase",
     relatedInCategory: (cat) => `Related Products in ${cat}`,
     back: "Back",
+    warrantyLabel: "Warranty",
+    skuLabel: "SKU",
+    fullScreen: "Full Screen",
+    exitFullScreen: "Exit Full Screen",
+    watchVideoOnFacebook: "Watch Video on Facebook",
 
     home: "Home",
     filters: "Filters",
@@ -723,6 +733,11 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
     verifiedPurchase: "যাচাইকৃত ক্রয়",
     relatedInCategory: (cat) => `${cat} ক্যাটাগরির আরও পণ্য`,
     back: "ফিরে যান",
+    warrantyLabel: "ওয়ারেন্টি",
+    skuLabel: "এসকেইউ (SKU)",
+    fullScreen: "ফুল স্ক্রিন",
+    exitFullScreen: "সাধারণ স্ক্রিন",
+    watchVideoOnFacebook: "ফেসবুকে ভিডিও দেখুন",
 
     home: "হোম",
     filters: "ফিল্টার",
