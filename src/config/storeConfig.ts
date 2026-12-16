@@ -45,4 +45,7 @@ export const DEFAULT_STORE_SETTINGS: StoreInfo = {
   customRefundPolicy: undefined,
   supportLinks: {},
   storePolicies: undefined,
+  sectionOrder: undefined,
+  autoWelcomeMessage: undefined,
+  storePixelId: undefined,
 };

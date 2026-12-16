@@ -67,6 +67,7 @@ import {
   incrementLandingPageViewsInSupabase,
   markStoreNotificationsReadInSupabase,
   readCachedStoreTheme,
+  RESOLVED_SUPABASE_URL,
   resolveCurrentTenantSlugKey,
   SupabaseDiagnostics,
   updateOrderStatusInSupabase,
@@ -74,7 +75,10 @@ import {
   writeCachedStoreTheme,
 } from "./lib/supabase";
 import { formatTaka, normalizeBDPhone } from "./utils/formatters";
-import { initFacebookPixel } from "./utils/fbPixel";
+import {
+  initFacebookPixel,
+  trackFacebookPixelPurchase,
+} from "./utils/fbPixel";
 import { searchProducts } from "./utils/searchEngine";
 import {
   AppLanguage,
@@ -106,6 +110,7 @@ import ImageSearchModal from "./components/ImageSearchModal";
 import SimilarProductsSheet from "./components/SimilarProductsSheet";
 import PolicyModal from "./components/PolicyModal";
 import LandingPageView from "./components/LandingPageView";
+import OrderTrackingPage from "./components/OrderTrackingPage";
 
 type ViewState =
   | "home"
@@ -115,7 +120,8 @@ type ViewState =
   | "account"
   | "recently_viewed"
   | "settings"
-  | "messages";
+  | "messages"
+  | "track_order";
 
 interface RecentlyViewedEntry {
   productId: string;
@@ -290,6 +296,8 @@ interface NavSnapshot {
   notificationsOpen: boolean;
   imageSearchOpen: boolean;
   similarSourceProductId: string | null;
+  trackOrderCode: string;
+  trackOrderPhone: string;
 }
 
 function areSnapshotsEqual(a: NavSnapshot, b: NavSnapshot): boolean {
@@ -307,7 +315,9 @@ function areSnapshotsEqual(a: NavSnapshot, b: NavSnapshot): boolean {
     a.cartOpen === b.cartOpen &&
     a.notificationsOpen === b.notificationsOpen &&
     a.imageSearchOpen === b.imageSearchOpen &&
-    a.similarSourceProductId === b.similarSourceProductId
+    a.similarSourceProductId === b.similarSourceProductId &&
+    a.trackOrderCode === b.trackOrderCode &&
+    a.trackOrderPhone === b.trackOrderPhone
   );
 }
 
@@ -351,6 +361,8 @@ export default function App() {
   const [accountInitialOrderFilter, setAccountInitialOrderFilter] =
     useState<OrderBucketFilter | null>(null);
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
+  const [trackOrderCode, setTrackOrderCode] = useState<string>("");
+  const [trackOrderPhone, setTrackOrderPhone] = useState<string>("");
 
   const [cart, setCart] = useState<CartItem[]>(() =>
     readStorage<CartItem[]>(STORAGE_KEYS.cart, [])
@@ -549,9 +561,9 @@ export default function App() {
       setProducts([]);
       setBanners([]);
       setSupabaseDiagnostics({
-        hasUrl: false,
-        hasAnonKey: false,
-        urlPreview: ((import.meta.env.VITE_SUPABASE_URL || "").trim() || "(missing)").slice(0, 25),
+        hasUrl: Boolean(RESOLVED_SUPABASE_URL),
+        hasAnonKey: true,
+        urlPreview: (RESOLVED_SUPABASE_URL || "(missing)").slice(0, 25),
         storeCount: 0,
         productCount: 0,
         matchedStoreId: "",
@@ -567,6 +579,19 @@ export default function App() {
   useEffect(() => {
     void loadLiveCatalog();
   }, [loadLiveCatalog]);
+
+  // Store-Wide Meta Pixel (PageView once on standard storefront load when store_pixel_id is set)
+  useEffect(() => {
+    if (
+      lpSlug ||
+      isLoadingStore ||
+      !activeStore.id ||
+      !activeStore.storePixelId
+    ) {
+      return;
+    }
+    initFacebookPixel(activeStore.storePixelId, `store:${activeStore.id}`);
+  }, [lpSlug, isLoadingStore, activeStore.id, activeStore.storePixelId]);
 
   // Fetch & track active Landing Page when ?lp=<slug> is present
   useEffect(() => {
@@ -861,6 +886,8 @@ export default function App() {
     notificationsOpen: false,
     imageSearchOpen: false,
     similarSourceProductId: null,
+    trackOrderCode: "",
+    trackOrderPhone: "",
   });
   currentSnapshotRef.current = {
     view,
@@ -877,6 +904,8 @@ export default function App() {
     notificationsOpen,
     imageSearchOpen,
     similarSourceProductId: similarSourceProduct?.id || null,
+    trackOrderCode,
+    trackOrderPhone,
   };
 
   const ROOT_BASE_SNAPSHOT: NavSnapshot = useMemo(
@@ -895,6 +924,8 @@ export default function App() {
       notificationsOpen: false,
       imageSearchOpen: false,
       similarSourceProductId: null,
+      trackOrderCode: "",
+      trackOrderPhone: "",
     }),
     []
   );
@@ -931,6 +962,8 @@ export default function App() {
         ? productCacheRef.current.get(snap.similarSourceProductId) || null
         : null
     );
+    setTrackOrderCode(snap.trackOrderCode || "");
+    setTrackOrderPhone(snap.trackOrderPhone || "");
   }, []);
 
   const commitRootAtDepthZero = useCallback(
@@ -941,8 +974,14 @@ export default function App() {
       try {
         const cleanUrl = new URL(window.location.href);
         const hadProductParam = cleanUrl.searchParams.has("product");
-        if (hadProductParam) {
+        const hadTrackParam =
+          rootSnap.view !== "track_order" && cleanUrl.searchParams.has("track");
+        if (hadProductParam || hadTrackParam) {
           cleanUrl.searchParams.delete("product");
+          if (rootSnap.view !== "track_order") {
+            cleanUrl.searchParams.delete("track");
+            cleanUrl.searchParams.delete("phone");
+          }
           window.history.replaceState(
             {
               __vexisoStorefront: true,
@@ -1926,6 +1965,77 @@ export default function App() {
     applyNavSnapshot,
   ]);
 
+  // Deep-link support: open Public Order Tracking directly when ?track=<orderCode> is in the URL
+  const handledTrackDeepLinkRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (lpSlug || isLoadingStore || typeof window === "undefined") {
+      return;
+    }
+
+    const params = new URLSearchParams(window.location.search);
+    const trackParam = (params.get("track") || "").trim();
+    if (!trackParam) {
+      handledTrackDeepLinkRef.current = null;
+      return;
+    }
+
+    const phoneParam = (params.get("phone") || "").trim();
+    const handleKey = `${activeStore.id || "store"}:${trackParam}:${phoneParam}`;
+    if (handledTrackDeepLinkRef.current === handleKey) {
+      return;
+    }
+    handledTrackDeepLinkRef.current = handleKey;
+
+    const homeUrl = new URL(window.location.href);
+    homeUrl.searchParams.delete("track");
+    homeUrl.searchParams.delete("phone");
+    const trackUrl = new URL(window.location.href);
+
+    const homeSnap: NavSnapshot = { ...ROOT_BASE_SNAPSHOT };
+    const trackSnap: NavSnapshot = {
+      ...ROOT_BASE_SNAPSHOT,
+      view: "track_order",
+      previousView: "home",
+      trackOrderCode: trackParam,
+      trackOrderPhone: phoneParam,
+    };
+
+    try {
+      window.history.replaceState(
+        {
+          __vexisoStorefront: true,
+          depth: 0,
+          snapshot: homeSnap,
+        },
+        "",
+        homeUrl.toString()
+      );
+      window.history.pushState(
+        {
+          __vexisoStorefront: true,
+          depth: 1,
+          snapshot: trackSnap,
+        },
+        "",
+        trackUrl.toString()
+      );
+      navStackRef.current = [homeSnap, trackSnap];
+      historyDepthRef.current = 1;
+    } catch {
+      navStackRef.current = [trackSnap];
+      historyDepthRef.current = 0;
+    }
+
+    applyNavSnapshot(trackSnap);
+    window.scrollTo({ top: 0, behavior: "auto" });
+  }, [
+    lpSlug,
+    isLoadingStore,
+    activeStore.id,
+    ROOT_BASE_SNAPSHOT,
+    applyNavSnapshot,
+  ]);
+
   const handleDeleteRecentlyViewed = useCallback(
     (productIds: string[]) => {
       const idSet = new Set(productIds);
@@ -2121,6 +2231,29 @@ export default function App() {
     ]);
     setCart([]);
     setOrdersError(null);
+
+    if (activeStore.storePixelId) {
+      trackFacebookPixelPurchase({
+        pixelId: activeStore.storePixelId,
+        value: savedOrder.grand_total,
+        currency: "BDT",
+        contentIds: savedOrder.items
+          .map((item) => item.product_id)
+          .filter(Boolean),
+        contentName:
+          savedOrder.items
+            .map((item) => item.name)
+            .join(", ")
+            .slice(0, 120) ||
+          activeStore.name ||
+          "Store Order",
+        numItems: savedOrder.items.reduce(
+          (sum, item) => sum + Math.max(1, item.quantity),
+          0
+        ),
+        orderCode: savedOrder.order_code || savedOrder.order_id,
+      });
+    }
 
     dispatchNotification("orderUpdates", {
       category: "order",
@@ -2806,6 +2939,9 @@ export default function App() {
       try {
         const url = new URL(window.location.href);
         url.searchParams.delete("lp");
+        if (orderCode) {
+          url.searchParams.set("track", orderCode);
+        }
         window.history.replaceState(window.history.state, "", url.toString());
       } catch {
         // ignore
@@ -2815,9 +2951,9 @@ export default function App() {
       commitRootAtDepthZero(
         {
           ...ROOT_BASE_SNAPSHOT,
-          view: "account",
-          accountInitialOrderFilter: "all",
-          expandedOrderId: orderCode || null,
+          view: "track_order",
+          trackOrderCode: orderCode || "",
+          trackOrderPhone: normalizedPhone || phone || "",
         },
         true
       );
@@ -3225,6 +3361,29 @@ export default function App() {
             onBack={stepBack}
           />
         )}
+
+        {view === "track_order" && (
+          <OrderTrackingPage
+            store={activeStore}
+            initialOrderCode={trackOrderCode}
+            initialPhone={trackOrderPhone}
+            language={language}
+            onBack={goHome}
+            onOrderTracked={(code) => {
+              try {
+                const url = new URL(window.location.href);
+                url.searchParams.set("track", code);
+                window.history.replaceState(
+                  window.history.state,
+                  "",
+                  url.toString()
+                );
+              } catch {
+                // ignore
+              }
+            }}
+          />
+        )}
       </div>
 
       {/* Strictly Multi-Tenant Live Seller Footer (ZERO hardcoded categories, hotlines, or emails) */}
@@ -3372,6 +3531,30 @@ export default function App() {
               {t.legalPoliciesHeading}
             </p>
             <ul className="space-y-1.5 text-xs text-zinc-600">
+              <li>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActivePolicyKey(null);
+                    pushNavState(
+                      {
+                        view: "track_order",
+                        previousView:
+                          view === "track_order" ? previousView : view,
+                        trackOrderCode: "",
+                        trackOrderPhone: "",
+                        cartOpen: false,
+                        notificationsOpen: false,
+                        searchPageOpen: false,
+                      },
+                      { scrollTop: true }
+                    );
+                  }}
+                  className="font-semibold text-brand hover:underline transition-colors text-left cursor-pointer"
+                >
+                  {t.trackOrderNav}
+                </button>
+              </li>
               <li>
                 <button
                   type="button"

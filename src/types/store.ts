@@ -336,6 +336,18 @@ export interface StoreCustomerUpsertInput {
   upazila?: string;
 }
 
+export type HomepageSectionKey =
+  | "categories"
+  | "hero"
+  | "flash_sale"
+  | "top_selling"
+  | "just_for_you";
+
+export interface HomepageSectionConfig {
+  key: HomepageSectionKey;
+  visible: boolean;
+}
+
 export interface StoreInfo {
   id: string;
   slug: string;
@@ -374,6 +386,9 @@ export interface StoreInfo {
   customRefundPolicy?: string;
   supportLinks: SupportLinks;
   storePolicies?: StorePolicies;
+  sectionOrder?: HomepageSectionConfig[];
+  autoWelcomeMessage?: string;
+  storePixelId?: string;
   createdAt?: string;
   updatedAt?: string;
 }

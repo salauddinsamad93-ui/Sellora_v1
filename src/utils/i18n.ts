@@ -290,6 +290,29 @@ export interface TranslationDictionary {
   lpBackToStore: string;
   lpNotFoundTitle: string;
   lpNotFoundDesc: string;
+
+  // Public Order Tracking
+  trackOrderNav: string;
+  trackOrderTitle: string;
+  trackOrderSubtitle: string;
+  trackOrderCodeLabel: string;
+  trackOrderCodePlaceholder: string;
+  trackOrderPhoneLabel: string;
+  trackOrderPhonePlaceholder: string;
+  trackOrderSubmitBtn: string;
+  trackOrderSearching: string;
+  trackOrderNotFound: string;
+  trackOrderRequiredFields: string;
+  trackOrderStepPending: string;
+  trackOrderStepConfirmed: string;
+  trackOrderStepPacked: string;
+  trackOrderStepShipped: string;
+  trackOrderStepDelivered: string;
+  trackOrderCancelledTitle: string;
+  trackOrderReturnedTitle: string;
+  trackOrderItemsHeading: string;
+  trackOrderDeliveryHeading: string;
+  trackOrderAnotherBtn: string;
 }
 
 export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
@@ -576,6 +599,31 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
     lpNotFoundTitle: "Offer Page Not Found or Inactive",
     lpNotFoundDesc:
       "This promotional landing page may have ended or is currently unavailable.",
+
+    trackOrderNav: "Track Order",
+    trackOrderTitle: "Track Your Order",
+    trackOrderSubtitle:
+      "Enter your order code and phone number to check live delivery progress.",
+    trackOrderCodeLabel: "Order Code *",
+    trackOrderCodePlaceholder: "e.g. ORD-508005",
+    trackOrderPhoneLabel: "Mobile Number *",
+    trackOrderPhonePlaceholder: "01XXXXXXXXX",
+    trackOrderSubmitBtn: "Track Order",
+    trackOrderSearching: "Searching order...",
+    trackOrderNotFound:
+      "No matching order was found. Please double-check your Order Code and Mobile Number.",
+    trackOrderRequiredFields:
+      "Please enter both your Order Code and Mobile Number.",
+    trackOrderStepPending: "Pending",
+    trackOrderStepConfirmed: "Confirmed",
+    trackOrderStepPacked: "Packed",
+    trackOrderStepShipped: "Shipped",
+    trackOrderStepDelivered: "Delivered",
+    trackOrderCancelledTitle: "This order has been cancelled",
+    trackOrderReturnedTitle: "This order has been returned",
+    trackOrderItemsHeading: "Ordered Items",
+    trackOrderDeliveryHeading: "Delivery & Payment Details",
+    trackOrderAnotherBtn: "Track Another Order",
   },
 
   bn: {
@@ -861,6 +909,31 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
     lpNotFoundTitle: "ল্যান্ডিং পেজটি পাওয়া যায়নি বা নিষ্ক্রিয়",
     lpNotFoundDesc:
       "এই অফার পেজটি বর্তমানে সক্রিয় নেই অথবা মেয়াদ শেষ হয়েছে।",
+
+    trackOrderNav: "অর্ডার ট্র্যাক করুন",
+    trackOrderTitle: "আপনার অর্ডার ট্র্যাক করুন",
+    trackOrderSubtitle:
+      "অর্ডারের সর্বশেষ অবস্থা জানতে অর্ডার কোড এবং মোবাইল নম্বর দিন।",
+    trackOrderCodeLabel: "অর্ডার কোড *",
+    trackOrderCodePlaceholder: "যেমন: ORD-508005",
+    trackOrderPhoneLabel: "মোবাইল নম্বর *",
+    trackOrderPhonePlaceholder: "01XXXXXXXXX",
+    trackOrderSubmitBtn: "অর্ডার ট্র্যাক করুন",
+    trackOrderSearching: "অর্ডার খোঁজা হচ্ছে...",
+    trackOrderNotFound:
+      "কোনো মিল পাওয়া যায়নি। অনুগ্রহ করে অর্ডার কোড ও মোবাইল নম্বর আবার যাচাই করুন।",
+    trackOrderRequiredFields:
+      "অনুগ্রহ করে অর্ডার কোড এবং মোবাইল নম্বর উভয়ই লিখুন।",
+    trackOrderStepPending: "পেন্ডিং",
+    trackOrderStepConfirmed: "কনফার্মড",
+    trackOrderStepPacked: "প্যাকড",
+    trackOrderStepShipped: "শিপড",
+    trackOrderStepDelivered: "ডেলিভারড",
+    trackOrderCancelledTitle: "এই অর্ডারটি বাতিল করা হয়েছে",
+    trackOrderReturnedTitle: "এই অর্ডারটি রিটার্ন করা হয়েছে",
+    trackOrderItemsHeading: "অর্ডারকৃত পণ্যসমূহ",
+    trackOrderDeliveryHeading: "ডেলিভারি ও পেমেন্টের তথ্য",
+    trackOrderAnotherBtn: "অন্য অর্ডার ট্র্যাক করুন",
   },
 };
 

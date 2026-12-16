@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback } from "react";
 import { createPortal } from "react-dom";
-import { ChevronDown, Search, Check, X } from "lucide-react";
+import { ChevronDown, Search, X } from "lucide-react";
 
 interface SearchableSelectOption {
   value: string;
@@ -44,6 +44,10 @@ export default function SearchableSelect({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const sheetIdRef = useRef(
+    `loc_sheet_${Math.random().toString(36).slice(2, 10)}`
+  );
+  const pushedHistoryRef = useRef(false);
 
   const normalizedOptions: SearchableSelectOption[] = options.map((opt) =>
     typeof opt === "string" ? { value: opt, label: opt } : opt
@@ -95,6 +99,21 @@ export default function SearchableSelect({
     });
   }, []);
 
+  const closeCleanly = useCallback(() => {
+    const shouldPop = pushedHistoryRef.current;
+    pushedHistoryRef.current = false;
+    setOpen(false);
+    if (shouldPop && typeof window !== "undefined") {
+      try {
+        if (window.history.state?.__vexisoSheetOpen === sheetIdRef.current) {
+          window.history.back();
+        }
+      } catch {
+        // ignore
+      }
+    }
+  }, []);
+
   useEffect(() => {
     if (!open) {
       setQuery("");
@@ -116,11 +135,11 @@ export default function SearchableSelect({
       ) {
         return;
       }
-      setOpen(false);
+      closeCleanly();
     };
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape") closeCleanly();
     };
 
     const handleReposition = () => {
@@ -139,21 +158,61 @@ export default function SearchableSelect({
       window.removeEventListener("resize", handleReposition);
       window.removeEventListener("scroll", handleReposition, true);
     };
-  }, [open, updatePosition]);
+  }, [open, updatePosition, closeCleanly]);
 
-  // Lock body scroll when mobile bottom-sheet is open
+  // Lock body scroll & push history entry when mobile bottom-sheet is open
   useEffect(() => {
-    if (!open || !isMobileSheet) return;
+    if (!open || !isMobileSheet || typeof window === "undefined") return;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+
+    try {
+      const currentState =
+        window.history.state && typeof window.history.state === "object"
+          ? window.history.state
+          : {};
+      if (currentState.__vexisoSheetOpen !== sheetIdRef.current) {
+        window.history.pushState(
+          {
+            ...currentState,
+            __vexisoSheetOpen: sheetIdRef.current,
+          },
+          ""
+        );
+        pushedHistoryRef.current = true;
+      }
+    } catch {
+      pushedHistoryRef.current = false;
+    }
+
+    const handlePopState = (event: PopStateEvent) => {
+      if (!pushedHistoryRef.current) return;
+      if (event.state?.__vexisoSheetOpen !== sheetIdRef.current) {
+        pushedHistoryRef.current = false;
+        setOpen(false);
+      }
+    };
+
+    window.addEventListener("popstate", handlePopState);
     return () => {
       document.body.style.overflow = prevOverflow;
+      window.removeEventListener("popstate", handlePopState);
+      if (pushedHistoryRef.current) {
+        pushedHistoryRef.current = false;
+        try {
+          if (window.history.state?.__vexisoSheetOpen === sheetIdRef.current) {
+            window.history.back();
+          }
+        } catch {
+          // ignore
+        }
+      }
     };
   }, [open, isMobileSheet]);
 
   const handleSelect = (val: string) => {
     onChange(val);
-    setOpen(false);
+    closeCleanly();
   };
 
   const renderSearchBar = () => (
@@ -209,7 +268,18 @@ export default function SearchableSelect({
                 }`}
               >
                 <span className="truncate">{opt.label}</span>
-                {isSelected && <Check className="w-4 h-4 shrink-0" />}
+                <span
+                  aria-hidden="true"
+                  className={`w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 transition-colors ${
+                    isSelected
+                      ? "border-brand bg-white"
+                      : "border-zinc-300 bg-white"
+                  }`}
+                >
+                  {isSelected && (
+                    <span className="w-2 h-2 rounded-full bg-brand" />
+                  )}
+                </span>
               </button>
             </li>
           );
@@ -230,7 +300,7 @@ export default function SearchableSelect({
             >
               <div
                 className="fixed inset-0 bg-zinc-950/60 backdrop-blur-[2px]"
-                onClick={() => setOpen(false)}
+                onClick={closeCleanly}
               />
               <div
                 ref={dropdownRef}
@@ -242,7 +312,7 @@ export default function SearchableSelect({
                   </span>
                   <button
                     type="button"
-                    onClick={() => setOpen(false)}
+                    onClick={closeCleanly}
                     aria-label="Close selector"
                     className="w-8 h-8 rounded-lg hover:bg-zinc-100 text-zinc-500 flex items-center justify-center shrink-0"
                   >

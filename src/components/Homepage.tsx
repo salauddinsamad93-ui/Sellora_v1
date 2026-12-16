@@ -11,8 +11,16 @@ import {
   RefreshCw,
   ArrowUpDown,
   RotateCcw,
+  ChevronDown,
 } from "lucide-react";
-import { CategoryId, Product, StoreBanner, StoreInfo } from "../types/store";
+import {
+  CategoryId,
+  HomepageSectionConfig,
+  HomepageSectionKey,
+  Product,
+  StoreBanner,
+  StoreInfo,
+} from "../types/store";
 import {
   formatTaka,
   getFlashSaleStockProgress,
@@ -28,6 +36,7 @@ import { getProductImageUrl } from "../lib/supabase";
 import { useLongPress } from "../hooks/useLongPress";
 import ProductCard from "./ProductCard";
 import ProductVisual from "./ProductVisual";
+import WhiteSelectSheet, { WhiteSelectOption } from "./WhiteSelectSheet";
 
 interface HomepageProps {
   store?: StoreInfo;
@@ -245,11 +254,42 @@ export default function Homepage({
   const [visibleCount, setVisibleCount] = useState(INITIAL_FEED_COUNT);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [jfySortBy, setJfySortBy] = useState<JustForYouSort>("recommended");
+  const [sortSheetOpen, setSortSheetOpen] = useState(false);
   const [jfyFilterPills, setJfyFilterPills] = useState<JustForYouFilterPill[]>(
     []
   );
   const [jfyMaxPrice, setJfyMaxPrice] = useState<number | null>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
+
+  const sortOptions: WhiteSelectOption<JustForYouSort>[] = useMemo(
+    () => [
+      {
+        value: "recommended",
+        label: language === "bn" ? "প্রস্তাবিত" : "Recommended",
+      },
+      {
+        value: "price_asc",
+        label: language === "bn" ? "দাম: কম থেকে বেশি" : "Price: Low to High",
+      },
+      {
+        value: "price_desc",
+        label: language === "bn" ? "দাম: বেশি থেকে কম" : "Price: High to Low",
+      },
+      {
+        value: "top_rated",
+        label: language === "bn" ? "সেরা রেটিং" : "Top Rated",
+      },
+      {
+        value: "best_selling",
+        label: language === "bn" ? "সর্বোচ্চ বিক্রিত" : "Best Selling",
+      },
+    ],
+    [language]
+  );
+
+  const activeSortLabel =
+    sortOptions.find((o) => o.value === jfySortBy)?.label ||
+    sortOptions[0].label;
 
   // Auto-slide live Supabase banners only when more than 1 banner exists
   useEffect(() => {
@@ -463,11 +503,37 @@ export default function Homepage({
   const currentSlide = banners.length > 0 ? banners[slideIdx % banners.length] : null;
   const visibleJustForYou = filteredJustForYouFeed.slice(0, visibleCount);
 
-  return (
-    <div className="bg-[#f5f5f5]">
-      {/* 1. Dynamic Single-Row Horizontally Scrollable Category Strip (Hidden cleanly if none exist) */}
-      {categories.length > 0 && (
+  const defaultSectionOrder: HomepageSectionConfig[] = [
+    { key: "categories", visible: true },
+    { key: "hero", visible: true },
+    { key: "flash_sale", visible: true },
+    { key: "top_selling", visible: true },
+    { key: "just_for_you", visible: true },
+  ];
+
+  const activeSectionOrder: HomepageSectionConfig[] =
+    store?.sectionOrder && store.sectionOrder.length > 0
+      ? store.sectionOrder.filter((s) => s.visible)
+      : defaultSectionOrder;
+
+  const isTopCategories =
+    activeSectionOrder.length > 0 && activeSectionOrder[0].key === "categories";
+
+  const productShelfKeys = new Set<HomepageSectionKey>([
+    "flash_sale",
+    "top_selling",
+    "just_for_you",
+  ]);
+  const firstProductShelfIndex = activeSectionOrder.findIndex((s) =>
+    productShelfKeys.has(s.key)
+  );
+
+  const renderCategoriesSection = (asTopBar: boolean) => {
+    if (categories.length === 0) return null;
+    if (asTopBar) {
+      return (
         <nav
+          key="section-categories"
           aria-label={t.categoriesHeading}
           className="bg-white border-b border-zinc-200/80"
         >
@@ -487,503 +553,573 @@ export default function Homepage({
             </div>
           </div>
         </nav>
-      )}
-
-      <main className="max-w-7xl mx-auto px-3 sm:px-5 pt-3 pb-8 space-y-4 sm:space-y-5">
-        {/* Live Supabase Store Banner (Rendered from stores.banner_url / banners table) */}
-        {currentSlide && (
-          <section aria-label="Promotional banner">
-            {currentSlide.image &&
-            !currentSlide.kicker &&
-            !currentSlide.category &&
-            !currentSlide.searchQuery ? (
-              <div className="relative rounded-xl overflow-hidden bg-zinc-900 h-[156px] sm:h-[230px] md:h-[260px] shadow-xs">
-                <ProductVisual
-                  src={currentSlide.image}
-                  alt={currentSlide.title || "Store banner"}
-                  className="w-full h-full object-cover"
-                />
-                {(currentSlide.title || currentSlide.subtitle) && (
-                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 via-black/35 to-transparent px-4 py-3 sm:px-7 sm:py-5">
-                    {currentSlide.title && (
-                      <h1 className="text-base sm:text-2xl lg:text-3xl font-extrabold tracking-tight leading-tight text-white line-clamp-1">
-                        {language === "bn"
-                          ? currentSlide.titleBn || currentSlide.title
-                          : currentSlide.title}
-                      </h1>
-                    )}
-                    {currentSlide.subtitle && (
-                      <p className="text-xs sm:text-sm text-white/90 line-clamp-1 mt-0.5">
-                        {language === "bn"
-                          ? currentSlide.subtitleBn || currentSlide.subtitle
-                          : currentSlide.subtitle}
-                      </p>
-                    )}
-                  </div>
-                )}
-              </div>
-            ) : (
-              <div
-                className={`relative rounded-xl overflow-hidden bg-gradient-to-r ${
-                  currentSlide.gradient || "from-zinc-900 via-zinc-800 to-zinc-900"
-                } text-white h-[148px] sm:h-[215px] shadow-xs`}
-              >
-                <div className="grid grid-cols-12 h-full items-stretch">
-                  <div className="col-span-8 sm:col-span-7 p-4 sm:px-8 sm:py-6 flex flex-col justify-between z-10">
-                    <div className="space-y-1 sm:space-y-1.5">
-                      {(currentSlide.kicker || currentSlide.kickerBn) && (
-                        <p className="text-[11px] sm:text-xs font-medium text-white/80 truncate">
-                          {language === "bn"
-                            ? currentSlide.kickerBn || currentSlide.kicker
-                            : currentSlide.kicker}
-                        </p>
-                      )}
-                      <h1 className="text-base sm:text-2xl lg:text-3xl font-extrabold tracking-tight leading-tight text-white line-clamp-2">
-                        {language === "bn"
-                          ? currentSlide.titleBn || currentSlide.title
-                          : currentSlide.title}
-                      </h1>
-                      {(currentSlide.subtitle || currentSlide.subtitleBn) && (
-                        <p className="hidden sm:block text-xs sm:text-sm text-zinc-200/90 line-clamp-1">
-                          {language === "bn"
-                            ? currentSlide.subtitleBn || currentSlide.subtitle
-                            : currentSlide.subtitle}
-                        </p>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-3">
-                      {(currentSlide.category || currentSlide.searchQuery) && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            currentSlide.category
-                              ? onSelectCategory(currentSlide.category)
-                              : onSearchQuery(currentSlide.searchQuery || "")
-                          }
-                          className="inline-flex items-center gap-1.5 bg-brand hover:bg-brand-hover text-brand-fg font-semibold text-xs sm:text-sm px-3.5 sm:px-5 py-1.5 sm:py-2 rounded-md transition-colors whitespace-nowrap shrink-0"
-                        >
-                          <span>
-                            {language === "bn"
-                              ? currentSlide.ctaBn || currentSlide.cta || "দেখুন"
-                              : currentSlide.cta || "Shop Now"}
-                          </span>
-                          <ArrowRight className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-
-                      {banners.length > 1 && (
-                        <div className="flex items-center gap-1.5">
-                          {banners.map((s, idx) => (
-                            <button
-                              key={s.id}
-                              type="button"
-                              onClick={() => setSlideIdx(idx)}
-                              aria-label={`Banner ${idx + 1}`}
-                              className={`h-1.5 rounded-full transition-all ${
-                                idx === slideIdx % banners.length
-                                  ? "w-5 bg-brand"
-                                  : "w-1.5 bg-white/45 hover:bg-white/75"
-                              }`}
-                            />
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="col-span-4 sm:col-span-5 relative h-full overflow-hidden">
-                    <ProductVisual
-                      src={currentSlide.image}
-                      alt={currentSlide.title}
-                      className="w-full h-full object-cover"
-                    />
-                    <div className="absolute inset-y-0 left-0 w-10 sm:w-16 bg-gradient-to-r from-zinc-900/70 to-transparent pointer-events-none" />
-                  </div>
-                </div>
-
-                {banners.length > 1 && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setSlideIdx(
-                          (prev) => (prev - 1 + banners.length) % banners.length
-                        )
-                      }
-                      aria-label="Previous slide"
-                      className="hidden sm:flex absolute left-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/30 hover:bg-black/55 text-white items-center justify-center transition-colors"
-                    >
-                      <ChevronLeft className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setSlideIdx((prev) => (prev + 1) % banners.length)
-                      }
-                      aria-label="Next slide"
-                      className="hidden sm:flex absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/30 hover:bg-black/55 text-white items-center justify-center transition-colors"
-                    >
-                      <ChevronRight className="w-4 h-4" />
-                    </button>
-                  </>
-                )}
-              </div>
-            )}
-          </section>
-        )}
-
-        {isLoadingProducts ? (
-          <section
-            aria-label="Loading products"
-            className="bg-white rounded-xl border border-zinc-200/80 p-8 sm:p-12 flex flex-col items-center justify-center gap-3 text-center"
-          >
-            <Loader2 className="w-7 h-7 animate-spin text-brand" />
-            <p className="text-sm font-medium text-zinc-600">
-              {language === "bn"
-                ? "পণ্য লোড হচ্ছে..."
-                : "Loading products..."}
-            </p>
-          </section>
-        ) : products.length === 0 ? (
-          <section
-            aria-label="No products available yet"
-            className="bg-white rounded-xl border border-zinc-200/80 px-6 py-16 sm:py-20 text-center flex flex-col items-center justify-center gap-3"
-          >
-            <div className="w-14 h-14 rounded-2xl bg-[#f5f5f5] text-zinc-400 flex items-center justify-center">
-              <PackageOpen className="w-7 h-7" />
-            </div>
-            <div className="space-y-1 max-w-sm">
-              <h1 className="text-lg sm:text-xl font-bold text-zinc-900">
-                No products available yet
-              </h1>
-              {language === "bn" && (
-                <p className="text-xs sm:text-sm text-zinc-500">
-                  এখনো কোনো পণ্য যুক্ত করা হয়নি।
-                </p>
-              )}
-            </div>
+      );
+    }
+    return (
+      <nav
+        key="section-categories"
+        aria-label={t.categoriesHeading}
+        className="bg-white rounded-xl border border-zinc-200/80 px-3 py-2"
+      >
+        <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar">
+          {categories.map((cat) => (
             <button
+              key={cat}
               type="button"
-              onClick={onRefreshProducts}
-              className="mt-2 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-zinc-200 hover:border-brand text-xs sm:text-sm font-semibold text-zinc-700 hover:text-brand bg-white transition-colors"
+              onClick={() => onSelectCategory(cat)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#f5f5f5] hover:bg-brand hover:text-brand-fg text-zinc-800 text-xs sm:text-[13px] font-medium whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand group"
             >
-              <RefreshCw className="w-3.5 h-3.5" />
-              <span>{language === "bn" ? "রিফ্রেশ করুন" : "Refresh"}</span>
+              <Tag className="w-3.5 h-3.5 text-brand group-hover:text-brand-fg shrink-0 transition-colors" />
+              <span>{getCategoryLabel(cat, language)}</span>
             </button>
-          </section>
-        ) : (
-          <>
-            {/* 3. Live Horizontal "Flash Sale" Shelf (Rendered ONLY when discounted products exist) */}
-            {flashSaleProducts.length > 0 && (
-              <section
-                aria-labelledby="flash-sale-heading"
-                className="bg-white rounded-xl border border-zinc-200/80 p-3 sm:p-4 space-y-3"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="w-6 h-6 rounded-md bg-amber-50 text-[#F59E0B] flex items-center justify-center shrink-0">
-                      <Zap className="w-3.5 h-3.5 fill-[#F59E0B] text-[#F59E0B]" />
-                    </span>
-                    <h2
-                      id="flash-sale-heading"
-                      className="text-sm sm:text-base font-extrabold tracking-tight text-zinc-950"
-                    >
-                      {t.flashSale}
-                    </h2>
-                  </div>
+          ))}
+        </div>
+      </nav>
+    );
+  };
 
-                  <button
-                    type="button"
-                    onClick={onOpenFlashSaleMore}
-                    className="inline-flex items-center gap-0.5 text-xs sm:text-sm font-semibold text-[#2563EB] hover:underline whitespace-nowrap shrink-0"
-                  >
-                    <span>{t.shopMore}</span>
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
-                </div>
-
-                <div className="flex items-stretch gap-2.5 overflow-x-auto no-scrollbar pb-1">
-                  {flashSaleProducts.map((product) => {
-                    const discountPct = Math.round(
-                      ((product.compare_at_price - product.selling_price) /
-                        product.compare_at_price) *
-                        100
-                    );
-
-                    return (
-                      <FlashSaleCard
-                        key={`flash-${product.id}`}
-                        product={product}
-                        discountPct={discountPct}
-                        outOfStockText={t.outOfStock}
-                        language={language}
-                        onOpenProduct={onOpenProduct}
-                        onFindSimilar={onFindSimilar}
-                      />
-                    );
-                  })}
-                </div>
-              </section>
-            )}
-
-            {/* 4. Live Horizontal "Top Selling / Top Ranking" Shelf */}
-            {topRankingProducts.length > 0 && (
-              <section
-                aria-labelledby="top-ranking-heading"
-                className="bg-white rounded-xl border border-zinc-200/80 p-3 sm:p-4 space-y-3"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="w-6 h-6 rounded-md bg-amber-50 text-[#F59E0B] flex items-center justify-center shrink-0">
-                      <Trophy className="w-3.5 h-3.5 text-[#F59E0B]" />
-                    </span>
-                    <h2
-                      id="top-ranking-heading"
-                      className="text-sm sm:text-base font-extrabold tracking-tight text-zinc-950"
-                    >
-                      {t.topRanking}
-                    </h2>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={onOpenTopRankingAll}
-                    className="inline-flex items-center gap-0.5 text-xs sm:text-sm font-semibold text-[#2563EB] hover:underline whitespace-nowrap shrink-0"
-                  >
-                    <span>{t.viewAll}</span>
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
-                </div>
-
-                <div className="flex items-stretch gap-2.5 overflow-x-auto no-scrollbar pb-1">
-                  {topRankingProducts.map((product, idx) => {
-                    const rank = idx + 1;
-                    const medalClass =
-                      rank === 1
-                        ? "bg-[#F59E0B] text-white shadow"
-                        : rank === 2
-                        ? "bg-amber-500 text-white shadow"
-                        : rank === 3
-                        ? "bg-amber-600 text-white shadow"
-                        : "bg-zinc-900/85 text-[#F59E0B]";
-
-                    return (
-                      <TopRankingCard
-                        key={`rank-${product.id}`}
-                        product={product}
-                        rank={rank}
-                        medalClass={medalClass}
-                        categoryLabel={getCategoryLabel(product.category, language)}
-                        soldText={t.soldCount(product.sold_count)}
-                        onOpenProduct={onOpenProduct}
-                        onFindSimilar={onFindSimilar}
-                      />
-                    );
-                  })}
-                </div>
-              </section>
-            )}
-
-            {/* 5. Dense 2-Column Mobile "Just For You" Infinite-Scroll Feed with Interactive Filters & Price Slider */}
-            <section aria-labelledby="just-for-you-heading" className="space-y-3 pt-1">
-              <div className="flex flex-wrap items-center justify-between gap-2.5">
-                <div className="flex items-center gap-2 min-w-0">
-                  <h2
-                    id="just-for-you-heading"
-                    className="text-base sm:text-lg font-bold tracking-tight text-zinc-900"
-                  >
-                    {t.justForYou}
-                  </h2>
-                  <span className="bg-zinc-200/80 text-zinc-800 text-[11px] sm:text-xs font-bold px-2 py-0.5 rounded-md tabular-nums whitespace-nowrap">
+  const renderHeroSection = () => {
+    if (!currentSlide) return null;
+    return (
+      <section key="section-hero" aria-label="Promotional banner">
+        {currentSlide.image &&
+        !currentSlide.kicker &&
+        !currentSlide.category &&
+        !currentSlide.searchQuery ? (
+          <div className="relative rounded-xl overflow-hidden bg-zinc-900 h-[156px] sm:h-[230px] md:h-[260px] shadow-xs">
+            <ProductVisual
+              src={currentSlide.image}
+              alt={currentSlide.title || "Store banner"}
+              className="w-full h-full object-cover"
+            />
+            {(currentSlide.title || currentSlide.subtitle) && (
+              <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 via-black/35 to-transparent px-4 py-3 sm:px-7 sm:py-5">
+                {currentSlide.title && (
+                  <h1 className="text-base sm:text-2xl lg:text-3xl font-extrabold tracking-tight leading-tight text-white line-clamp-1">
                     {language === "bn"
-                      ? `${filteredJustForYouFeed.length}টি পণ্য`
-                      : `${filteredJustForYouFeed.length} items`}
-                  </span>
-                </div>
-
-                <div className="relative flex items-center shrink-0">
-                  <ArrowUpDown className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 pointer-events-none" />
-                  <select
-                    value={jfySortBy}
-                    onChange={(e) => setJfySortBy(e.target.value as JustForYouSort)}
-                    aria-label="Sort Just For You products"
-                    className="h-8 sm:h-9 pl-8 pr-7 rounded-lg bg-white border border-zinc-200 text-xs font-semibold text-zinc-800 focus:border-brand outline-none cursor-pointer"
-                  >
-                    <option value="recommended">
-                      {language === "bn" ? "প্রস্তাবিত" : "Recommended"}
-                    </option>
-                    <option value="price_asc">
-                      {language === "bn"
-                        ? "দাম: কম থেকে বেশি"
-                        : "Price: Low to High"}
-                    </option>
-                    <option value="price_desc">
-                      {language === "bn"
-                        ? "দাম: বেশি থেকে কম"
-                        : "Price: High to Low"}
-                    </option>
-                    <option value="top_rated">
-                      {language === "bn" ? "সেরা রেটিং" : "Top Rated"}
-                    </option>
-                    <option value="best_selling">
-                      {language === "bn" ? "সর্বোচ্চ বিক্রিত" : "Best Selling"}
-                    </option>
-                  </select>
-                </div>
+                      ? currentSlide.titleBn || currentSlide.title
+                      : currentSlide.title}
+                  </h1>
+                )}
+                {currentSlide.subtitle && (
+                  <p className="text-xs sm:text-sm text-white/90 line-clamp-1 mt-0.5">
+                    {language === "bn"
+                      ? currentSlide.subtitleBn || currentSlide.subtitle
+                      : currentSlide.subtitle}
+                  </p>
+                )}
               </div>
-
-              {/* Quick Filter Pills + Interactive Max Price Range Slider */}
-              <div className="bg-white rounded-xl border border-zinc-200/80 p-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  {(
-                    [
-                      {
-                        id: "best_seller" as const,
-                        label: language === "bn" ? "বেস্ট সেলার" : "Best Seller",
-                      },
-                      {
-                        id: "free_delivery" as const,
-                        label:
-                          language === "bn" ? "ফ্রি ডেলিভারি" : "Free Delivery",
-                      },
-                      {
-                        id: "flash_deals" as const,
-                        label:
-                          language === "bn" ? "ফ্ল্যাশ ডিলস" : "Flash Deals",
-                      },
-                      {
-                        id: "rating_4_5" as const,
-                        label:
-                          language === "bn" ? "৪.৫+ রেটেড" : "4.5+ Rated",
-                      },
-                    ] as const
-                  ).map((pill) => {
-                    const active = jfyFilterPills.includes(pill.id);
-                    return (
-                      <button
-                        key={pill.id}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => toggleJfyPill(pill.id)}
-                        className={`h-8 px-3 rounded-full border text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
-                          active
-                            ? "bg-brand text-brand-fg border-brand shadow-xs"
-                            : "bg-[#f5f5f5] hover:bg-zinc-200/70 text-zinc-700 border-zinc-200/90"
-                        }`}
-                      >
-                        {pill.label}
-                      </button>
-                    );
-                  })}
-
-                  {hasActiveJfyFilters && (
-                    <button
-                      type="button"
-                      onClick={resetJfyFilters}
-                      className="h-8 px-2.5 rounded-full text-xs font-semibold text-brand hover:bg-brand/10 inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
-                    >
-                      <RotateCcw className="w-3 h-3" />
-                      <span>{language === "bn" ? "রিসেট" : "Reset"}</span>
-                    </button>
+            )}
+          </div>
+        ) : (
+          <div
+            className={`relative rounded-xl overflow-hidden bg-gradient-to-r ${
+              currentSlide.gradient || "from-zinc-900 via-zinc-800 to-zinc-900"
+            } text-white h-[148px] sm:h-[215px] shadow-xs`}
+          >
+            <div className="grid grid-cols-12 h-full items-stretch">
+              <div className="col-span-8 sm:col-span-7 p-4 sm:px-8 sm:py-6 flex flex-col justify-between z-10">
+                <div className="space-y-1 sm:space-y-1.5">
+                  {(currentSlide.kicker || currentSlide.kickerBn) && (
+                    <p className="text-[11px] sm:text-xs font-medium text-white/80 truncate">
+                      {language === "bn"
+                        ? currentSlide.kickerBn || currentSlide.kicker
+                        : currentSlide.kicker}
+                    </p>
+                  )}
+                  <h1 className="text-base sm:text-2xl lg:text-3xl font-extrabold tracking-tight leading-tight text-white line-clamp-2">
+                    {language === "bn"
+                      ? currentSlide.titleBn || currentSlide.title
+                      : currentSlide.title}
+                  </h1>
+                  {(currentSlide.subtitle || currentSlide.subtitleBn) && (
+                    <p className="hidden sm:block text-xs sm:text-sm text-zinc-200/90 line-clamp-1">
+                      {language === "bn"
+                        ? currentSlide.subtitleBn || currentSlide.subtitle
+                        : currentSlide.subtitle}
+                    </p>
                   )}
                 </div>
 
-                <div className="w-full lg:w-72 shrink-0 space-y-1">
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="font-semibold text-zinc-700 tabular-nums">
-                      {language === "bn" ? "সর্বোচ্চ দাম:" : "Max Price:"}{" "}
-                      <span className="text-brand font-extrabold">
-                        {formatTaka(effectiveMaxPrice)}
+                <div className="flex items-center gap-3">
+                  {(currentSlide.category || currentSlide.searchQuery) && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        currentSlide.category
+                          ? onSelectCategory(currentSlide.category)
+                          : onSearchQuery(currentSlide.searchQuery || "")
+                      }
+                      className="inline-flex items-center gap-1.5 bg-brand hover:bg-brand-hover text-brand-fg font-semibold text-xs sm:text-sm px-3.5 sm:px-5 py-1.5 sm:py-2 rounded-md transition-colors whitespace-nowrap shrink-0"
+                    >
+                      <span>
+                        {language === "bn"
+                          ? currentSlide.ctaBn || currentSlide.cta || "দেখুন"
+                          : currentSlide.cta || "Shop Now"}
                       </span>
-                    </span>
-                    <span className="text-[11px] text-zinc-400 tabular-nums">
-                      {formatTaka(sliderMinPrice)} –{" "}
-                      {formatTaka(highestProductPrice)}
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={sliderMinPrice}
-                    max={highestProductPrice}
-                    step={1}
-                    value={effectiveMaxPrice}
-                    onChange={(e) => setJfyMaxPrice(Number(e.target.value))}
-                    aria-label="Maximum product price filter"
-                    className="w-full h-1.5 rounded-lg accent-brand cursor-pointer"
-                  />
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+
+                  {banners.length > 1 && (
+                    <div className="flex items-center gap-1.5">
+                      {banners.map((s, idx) => (
+                        <button
+                          key={s.id}
+                          type="button"
+                          onClick={() => setSlideIdx(idx)}
+                          aria-label={`Banner ${idx + 1}`}
+                          className={`h-1.5 rounded-full transition-all ${
+                            idx === slideIdx % banners.length
+                              ? "w-5 bg-brand"
+                              : "w-1.5 bg-white/45 hover:bg-white/75"
+                          }`}
+                        />
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
 
-              {filteredJustForYouFeed.length === 0 ? (
-                <div className="bg-white rounded-xl border border-zinc-200/80 px-5 py-10 text-center space-y-3">
-                  <p className="text-sm font-semibold text-zinc-800">
-                    {language === "bn"
-                      ? "এই ফিল্টার অনুযায়ী কোনো পণ্য পাওয়া যায়নি"
-                      : "No products match your selected filters"}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={resetJfyFilters}
-                    className="px-4 py-2 rounded-lg bg-brand text-brand-fg hover:bg-brand-hover text-xs font-bold transition-colors cursor-pointer"
-                  >
-                    {language === "bn" ? "ফিল্টার রিসেট করুন" : "Reset Filters"}
-                  </button>
-                </div>
-              ) : (
-                <>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5 sm:gap-3.5">
-                    {visibleJustForYou.map((product) => (
-                      <ProductCard
-                        key={`jfy-${product.id}`}
-                        product={product}
-                        language={language}
-                        isWishlisted={wishlistIds.includes(product.id)}
-                        onOpenProduct={onOpenProduct}
-                        onQuickAdd={onQuickAdd}
-                        onToggleWishlist={onToggleWishlist}
-                        onFindSimilar={onFindSimilar}
-                      />
-                    ))}
-                  </div>
+              <div className="col-span-4 sm:col-span-5 relative h-full overflow-hidden">
+                <ProductVisual
+                  src={currentSlide.image}
+                  alt={currentSlide.title}
+                  className="w-full h-full object-cover"
+                />
+                <div className="absolute inset-y-0 left-0 w-10 sm:w-16 bg-gradient-to-r from-zinc-900/70 to-transparent pointer-events-none" />
+              </div>
+            </div>
 
-                  {/* Infinite Scroll Sentinel & Smooth Loader */}
-                  <div
-                    ref={sentinelRef}
-                    className="pt-4 flex flex-col items-center justify-center"
-                  >
-                    {isLoadingMore ? (
-                      <div className="inline-flex items-center gap-2 text-xs font-medium text-zinc-500 py-2">
-                        <Loader2 className="w-4 h-4 animate-spin text-brand" />
-                        <span>{t.loadingMore}</span>
-                      </div>
-                    ) : hasMore ? (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setVisibleCount((prev) =>
-                            Math.min(
-                              filteredJustForYouFeed.length,
-                              prev + FEED_BATCH_SIZE
-                            )
-                          )
-                        }
-                        className="px-6 py-2 rounded-md border border-brand text-brand hover:bg-brand hover:text-brand-fg text-xs sm:text-sm font-semibold transition-colors"
-                      >
-                        {t.loadMoreProducts}
-                      </button>
-                    ) : (
-                      <p className="text-xs text-zinc-400 py-2">
-                        {t.allProductsViewed}
-                      </p>
-                    )}
-                  </div>
-                </>
-              )}
-            </section>
-          </>
+            {banners.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSlideIdx(
+                      (prev) => (prev - 1 + banners.length) % banners.length
+                    )
+                  }
+                  aria-label="Previous slide"
+                  className="hidden sm:flex absolute left-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/30 hover:bg-black/55 text-white items-center justify-center transition-colors"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSlideIdx((prev) => (prev + 1) % banners.length)
+                  }
+                  aria-label="Next slide"
+                  className="hidden sm:flex absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/30 hover:bg-black/55 text-white items-center justify-center transition-colors"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </>
+            )}
+          </div>
         )}
+      </section>
+    );
+  };
+
+  const renderFlashSaleSection = () => {
+    if (flashSaleProducts.length === 0) return null;
+    return (
+      <section
+        key="section-flash-sale"
+        aria-labelledby="flash-sale-heading"
+        className="bg-white rounded-xl border border-zinc-200/80 p-3 sm:p-4 space-y-3"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className="w-6 h-6 rounded-md bg-amber-50 text-[#F59E0B] flex items-center justify-center shrink-0">
+              <Zap className="w-3.5 h-3.5 fill-[#F59E0B] text-[#F59E0B]" />
+            </span>
+            <h2
+              id="flash-sale-heading"
+              className="text-sm sm:text-base font-extrabold tracking-tight text-zinc-950"
+            >
+              {t.flashSale}
+            </h2>
+          </div>
+
+          <button
+            type="button"
+            onClick={onOpenFlashSaleMore}
+            className="inline-flex items-center gap-0.5 text-xs sm:text-sm font-semibold text-[#2563EB] hover:underline whitespace-nowrap shrink-0"
+          >
+            <span>{t.shopMore}</span>
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="flex items-stretch gap-2.5 overflow-x-auto no-scrollbar pb-1">
+          {flashSaleProducts.map((product) => {
+            const discountPct = Math.round(
+              ((product.compare_at_price - product.selling_price) /
+                product.compare_at_price) *
+                100
+            );
+
+            return (
+              <FlashSaleCard
+                key={`flash-${product.id}`}
+                product={product}
+                discountPct={discountPct}
+                outOfStockText={t.outOfStock}
+                language={language}
+                onOpenProduct={onOpenProduct}
+                onFindSimilar={onFindSimilar}
+              />
+            );
+          })}
+        </div>
+      </section>
+    );
+  };
+
+  const renderTopSellingSection = () => {
+    if (topRankingProducts.length === 0) return null;
+    return (
+      <section
+        key="section-top-selling"
+        aria-labelledby="top-ranking-heading"
+        className="bg-white rounded-xl border border-zinc-200/80 p-3 sm:p-4 space-y-3"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className="w-6 h-6 rounded-md bg-amber-50 text-[#F59E0B] flex items-center justify-center shrink-0">
+              <Trophy className="w-3.5 h-3.5 text-[#F59E0B]" />
+            </span>
+            <h2
+              id="top-ranking-heading"
+              className="text-sm sm:text-base font-extrabold tracking-tight text-zinc-950"
+            >
+              {t.topRanking}
+            </h2>
+          </div>
+
+          <button
+            type="button"
+            onClick={onOpenTopRankingAll}
+            className="inline-flex items-center gap-0.5 text-xs sm:text-sm font-semibold text-[#2563EB] hover:underline whitespace-nowrap shrink-0"
+          >
+            <span>{t.viewAll}</span>
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="flex items-stretch gap-2.5 overflow-x-auto no-scrollbar pb-1">
+          {topRankingProducts.map((product, idx) => {
+            const rank = idx + 1;
+            const medalClass =
+              rank === 1
+                ? "bg-[#F59E0B] text-white shadow"
+                : rank === 2
+                ? "bg-amber-500 text-white shadow"
+                : rank === 3
+                ? "bg-amber-600 text-white shadow"
+                : "bg-zinc-900/85 text-[#F59E0B]";
+
+            return (
+              <TopRankingCard
+                key={`rank-${product.id}`}
+                product={product}
+                rank={rank}
+                medalClass={medalClass}
+                categoryLabel={getCategoryLabel(product.category, language)}
+                soldText={t.soldCount(product.sold_count)}
+                onOpenProduct={onOpenProduct}
+                onFindSimilar={onFindSimilar}
+              />
+            );
+          })}
+        </div>
+      </section>
+    );
+  };
+
+  const renderJustForYouSection = () => (
+    <section
+      key="section-just-for-you"
+      aria-labelledby="just-for-you-heading"
+      className="space-y-3 pt-1"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2 min-w-0">
+          <h2
+            id="just-for-you-heading"
+            className="text-base sm:text-lg font-bold tracking-tight text-zinc-900"
+          >
+            {t.justForYou}
+          </h2>
+          <span className="bg-zinc-200/80 text-zinc-800 text-[11px] sm:text-xs font-bold px-2 py-0.5 rounded-md tabular-nums whitespace-nowrap">
+            {language === "bn"
+              ? `${filteredJustForYouFeed.length}টি পণ্য`
+              : `${filteredJustForYouFeed.length} items`}
+          </span>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setSortSheetOpen(true)}
+          aria-label="Sort Just For You products"
+          aria-haspopup="dialog"
+          className="h-8 sm:h-9 px-3 rounded-lg bg-white border border-zinc-200 hover:border-brand text-xs font-semibold text-zinc-800 inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+        >
+          <ArrowUpDown className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+          <span>{activeSortLabel}</span>
+          <ChevronDown className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+        </button>
+      </div>
+
+      {/* Quick Filter Pills + Interactive Max Price Range Slider */}
+      <div className="bg-white rounded-xl border border-zinc-200/80 p-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex items-center gap-1.5 flex-wrap">
+          {(
+            [
+              {
+                id: "best_seller" as const,
+                label: language === "bn" ? "বেস্ট সেলার" : "Best Seller",
+              },
+              {
+                id: "free_delivery" as const,
+                label: language === "bn" ? "ফ্রি ডেলিভারি" : "Free Delivery",
+              },
+              {
+                id: "flash_deals" as const,
+                label: language === "bn" ? "ফ্ল্যাশ ডিলস" : "Flash Deals",
+              },
+              {
+                id: "rating_4_5" as const,
+                label: language === "bn" ? "৪.৫+ রেটেড" : "4.5+ Rated",
+              },
+            ] as const
+          ).map((pill) => {
+            const active = jfyFilterPills.includes(pill.id);
+            return (
+              <button
+                key={pill.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => toggleJfyPill(pill.id)}
+                className={`h-8 px-3 rounded-full border text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+                  active
+                    ? "bg-brand text-brand-fg border-brand shadow-xs"
+                    : "bg-[#f5f5f5] hover:bg-zinc-200/70 text-zinc-700 border-zinc-200/90"
+                }`}
+              >
+                {pill.label}
+              </button>
+            );
+          })}
+
+          {hasActiveJfyFilters && (
+            <button
+              type="button"
+              onClick={resetJfyFilters}
+              className="h-8 px-2.5 rounded-full text-xs font-semibold text-brand hover:bg-brand/10 inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <RotateCcw className="w-3 h-3" />
+              <span>{language === "bn" ? "রিসেট" : "Reset"}</span>
+            </button>
+          )}
+        </div>
+
+        <div className="w-full lg:w-72 shrink-0 space-y-1">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-zinc-700 tabular-nums">
+              {language === "bn" ? "সর্বোচ্চ দাম:" : "Max Price:"}{" "}
+              <span className="text-brand font-extrabold">
+                {formatTaka(effectiveMaxPrice)}
+              </span>
+            </span>
+            <span className="text-[11px] text-zinc-400 tabular-nums">
+              {formatTaka(sliderMinPrice)} – {formatTaka(highestProductPrice)}
+            </span>
+          </div>
+          <input
+            type="range"
+            min={sliderMinPrice}
+            max={highestProductPrice}
+            step={1}
+            value={effectiveMaxPrice}
+            onChange={(e) => setJfyMaxPrice(Number(e.target.value))}
+            aria-label="Maximum product price filter"
+            className="w-full h-1.5 rounded-lg accent-brand cursor-pointer"
+          />
+        </div>
+      </div>
+
+      {filteredJustForYouFeed.length === 0 ? (
+        <div className="bg-white rounded-xl border border-zinc-200/80 px-5 py-10 text-center space-y-3">
+          <p className="text-sm font-semibold text-zinc-800">
+            {language === "bn"
+              ? "এই ফিল্টার অনুযায়ী কোনো পণ্য পাওয়া যায়নি"
+              : "No products match your selected filters"}
+          </p>
+          <button
+            type="button"
+            onClick={resetJfyFilters}
+            className="px-4 py-2 rounded-lg bg-brand text-brand-fg hover:bg-brand-hover text-xs font-bold transition-colors cursor-pointer"
+          >
+            {language === "bn" ? "ফিল্টার রিসেট করুন" : "Reset Filters"}
+          </button>
+        </div>
+      ) : (
+        <>
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5 sm:gap-3.5">
+            {visibleJustForYou.map((product) => (
+              <ProductCard
+                key={`jfy-${product.id}`}
+                product={product}
+                language={language}
+                isWishlisted={wishlistIds.includes(product.id)}
+                onOpenProduct={onOpenProduct}
+                onQuickAdd={onQuickAdd}
+                onToggleWishlist={onToggleWishlist}
+                onFindSimilar={onFindSimilar}
+              />
+            ))}
+          </div>
+
+          {/* Infinite Scroll Sentinel & Smooth Loader */}
+          <div
+            ref={sentinelRef}
+            className="pt-4 flex flex-col items-center justify-center"
+          >
+            {isLoadingMore ? (
+              <div className="inline-flex items-center gap-2 text-xs font-medium text-zinc-500 py-2">
+                <Loader2 className="w-4 h-4 animate-spin text-brand" />
+                <span>{t.loadingMore}</span>
+              </div>
+            ) : hasMore ? (
+              <button
+                type="button"
+                onClick={() =>
+                  setVisibleCount((prev) =>
+                    Math.min(
+                      filteredJustForYouFeed.length,
+                      prev + FEED_BATCH_SIZE
+                    )
+                  )
+                }
+                className="px-6 py-2 rounded-md border border-brand text-brand hover:bg-brand hover:text-brand-fg text-xs sm:text-sm font-semibold transition-colors"
+              >
+                {t.loadMoreProducts}
+              </button>
+            ) : (
+              <p className="text-xs text-zinc-400 py-2">
+                {t.allProductsViewed}
+              </p>
+            )}
+          </div>
+        </>
+      )}
+    </section>
+  );
+
+  const renderProductsEmptyOrLoading = () => {
+    if (isLoadingProducts) {
+      return (
+        <section
+          key="section-loading-products"
+          aria-label="Loading products"
+          className="bg-white rounded-xl border border-zinc-200/80 p-8 sm:p-12 flex flex-col items-center justify-center gap-3 text-center"
+        >
+          <Loader2 className="w-7 h-7 animate-spin text-brand" />
+          <p className="text-sm font-medium text-zinc-600">
+            {language === "bn" ? "পণ্য লোড হচ্ছে..." : "Loading products..."}
+          </p>
+        </section>
+      );
+    }
+
+    return (
+      <section
+        key="section-empty-products"
+        aria-label="No products available yet"
+        className="bg-white rounded-xl border border-zinc-200/80 px-6 py-16 sm:py-20 text-center flex flex-col items-center justify-center gap-3"
+      >
+        <div className="w-14 h-14 rounded-2xl bg-[#f5f5f5] text-zinc-400 flex items-center justify-center">
+          <PackageOpen className="w-7 h-7" />
+        </div>
+        <div className="space-y-1 max-w-sm">
+          <h1 className="text-lg sm:text-xl font-bold text-zinc-900">
+            No products available yet
+          </h1>
+          {language === "bn" && (
+            <p className="text-xs sm:text-sm text-zinc-500">
+              এখনো কোনো পণ্য যুক্ত করা হয়নি।
+            </p>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={onRefreshProducts}
+          className="mt-2 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-zinc-200 hover:border-brand text-xs sm:text-sm font-semibold text-zinc-700 hover:text-brand bg-white transition-colors"
+        >
+          <RefreshCw className="w-3.5 h-3.5" />
+          <span>{language === "bn" ? "রিফ্রেশ করুন" : "Refresh"}</span>
+        </button>
+      </section>
+    );
+  };
+
+  const mainSections = isTopCategories
+    ? activeSectionOrder.slice(1)
+    : activeSectionOrder;
+
+  const adjustedFirstShelfIdx = mainSections.findIndex((s) =>
+    productShelfKeys.has(s.key)
+  );
+  const showEmptyOrLoadingFallback = isLoadingProducts || products.length === 0;
+
+  return (
+    <div className="bg-[#f5f5f5]">
+      {isTopCategories && renderCategoriesSection(true)}
+
+      <main className="max-w-7xl mx-auto px-3 sm:px-5 pt-3 pb-8 space-y-4 sm:space-y-5">
+        {mainSections.map((sec, idx) => {
+          if (sec.key === "categories") {
+            return renderCategoriesSection(false);
+          }
+          if (sec.key === "hero") {
+            return renderHeroSection();
+          }
+
+          if (showEmptyOrLoadingFallback) {
+            return idx === adjustedFirstShelfIdx
+              ? renderProductsEmptyOrLoading()
+              : null;
+          }
+
+          if (sec.key === "flash_sale") {
+            return renderFlashSaleSection();
+          }
+          if (sec.key === "top_selling") {
+            return renderTopSellingSection();
+          }
+          if (sec.key === "just_for_you") {
+            return renderJustForYouSection();
+          }
+          return null;
+        })}
+
+        {showEmptyOrLoadingFallback &&
+          firstProductShelfIndex === -1 &&
+          renderProductsEmptyOrLoading()}
       </main>
+
+      <WhiteSelectSheet
+        isOpen={sortSheetOpen}
+        title={language === "bn" ? "সাজান (Sort By)" : "Sort Products"}
+        value={jfySortBy}
+        options={sortOptions}
+        onSelect={(val) => setJfySortBy(val)}
+        onClose={() => setSortSheetOpen(false)}
+      />
     </div>
   );
 }

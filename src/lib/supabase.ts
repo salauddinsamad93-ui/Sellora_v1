@@ -4,6 +4,8 @@ import {
   CustomDeliveryArea,
   CustomerNotificationRecord,
   CustomerReviewRecord,
+  HomepageSectionConfig,
+  HomepageSectionKey,
   LandingPageFaq,
   LandingPagePackage,
   LandingPageRecord,
@@ -29,8 +31,15 @@ const DEFAULT_SUBDOMAIN = "deshbajar.vexiso.com";
 const VEXISO_ROOT_SUFFIX = ".vexiso.com";
 const DEFAULT_FALLBACK_THEME_COLOR = "#18181b";
 
-const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL || "").trim();
-const supabaseAnonKey = (import.meta.env.VITE_SUPABASE_ANON_KEY || "").trim();
+export const RESOLVED_SUPABASE_URL = (
+  import.meta.env.VITE_SUPABASE_URL ||
+  "https://nmbjamddeviahkohaidh.supabase.co"
+).trim();
+const supabaseUrl = RESOLVED_SUPABASE_URL;
+const supabaseAnonKey = (
+  import.meta.env.VITE_SUPABASE_ANON_KEY ||
+  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5tYmphbWRkZXZpYWhrb2hhaWRoIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYyNjg4OTksImV4cCI6MjExMTg0NDg5OX0.DGC0hFbdUsBQsX6AtPo8GFVjhbsb4ZlhmZM8J7ffmhY"
+).trim();
 
 function isConfiguredValue(val: string): boolean {
   if (!val) return false;
@@ -1041,6 +1050,103 @@ export function normalizeSupabaseStore(
     liveChat: liveChatEnabled || undefined,
   };
 
+  const normalizeSectionKey = (raw: unknown): HomepageSectionKey | null => {
+    if (typeof raw !== "string") return null;
+    const val = raw.trim().toLowerCase().replace(/[\s-]+/g, "_");
+    if (["hero", "banner", "banners", "hero_banner", "slider"].includes(val)) {
+      return "hero";
+    }
+    if (["categories", "category", "category_strip", "categories_strip"].includes(val)) {
+      return "categories";
+    }
+    if (["flash_sale", "flash_sales", "flash", "flashsale"].includes(val)) {
+      return "flash_sale";
+    }
+    if (["top_selling", "top_ranking", "topselling", "bestsellers", "best_sellers"].includes(val)) {
+      return "top_selling";
+    }
+    if (["just_for_you", "justforyou", "products", "featured", "all_products"].includes(val)) {
+      return "just_for_you";
+    }
+    return null;
+  };
+
+  const parseSectionOrder = (raw: unknown): HomepageSectionConfig[] | undefined => {
+    const parsed = parseJsonIfString<unknown>(raw, null);
+    if (!parsed) return undefined;
+
+    const entries: HomepageSectionConfig[] = [];
+    const seen = new Set<HomepageSectionKey>();
+
+    const pushEntry = (keyRaw: unknown, visible: boolean) => {
+      const key = normalizeSectionKey(keyRaw);
+      if (!key || seen.has(key)) return;
+      seen.add(key);
+      entries.push({ key, visible });
+    };
+
+    if (Array.isArray(parsed)) {
+      for (const item of parsed) {
+        if (typeof item === "string") {
+          pushEntry(item, true);
+        } else if (item && typeof item === "object") {
+          const obj = item as Record<string, unknown>;
+          const keyRaw = obj.key ?? obj.id ?? obj.section ?? obj.type ?? obj.name;
+          const visible =
+            obj.visible !== false &&
+            obj.enabled !== false &&
+            obj.active !== false &&
+            obj.is_visible !== false &&
+            obj.is_active !== false &&
+            obj.hidden !== true;
+          pushEntry(keyRaw, visible);
+        }
+      }
+    } else if (typeof parsed === "object") {
+      const obj = parsed as Record<string, unknown>;
+      if (Array.isArray(obj.order)) {
+        const hiddenSet = new Set(
+          Array.isArray(obj.hidden)
+            ? obj.hidden.map(normalizeSectionKey).filter(Boolean)
+            : []
+        );
+        for (const item of obj.order) {
+          const key = normalizeSectionKey(item);
+          if (key) {
+            pushEntry(key, !hiddenSet.has(key));
+          }
+        }
+      }
+    }
+
+    return entries.length > 0 ? entries : undefined;
+  };
+
+  const sectionOrder = parseSectionOrder(
+    row.section_order ?? settingsObj?.section_order
+  );
+
+  const autoWelcomeMessage =
+    pickString(
+      row.auto_welcome_message,
+      row.welcome_message,
+      row.chat_welcome_message,
+      settingsObj?.auto_welcome_message,
+      settingsObj?.welcome_message,
+      rawSupportLinks?.auto_welcome_message
+    ) || undefined;
+
+  const storePixelId =
+    pickString(
+      row.store_pixel_id,
+      row.fb_pixel_id,
+      row.facebook_pixel_id,
+      row.pixel_id,
+      settingsObj?.store_pixel_id,
+      settingsObj?.fb_pixel_id,
+      settingsObj?.facebook_pixel_id
+    ) || undefined;
+
   return {
     id,
     slug,
@@ -1081,6 +1187,9 @@ export function normalizeSupabaseStore(
     customRefundPolicy,
     supportLinks,
     storePolicies: hasAnyPolicy ? parsedPolicies : undefined,
+    sectionOrder,
+    autoWelcomeMessage,
+    storePixelId,
     createdAt: typeof row.created_at === "string" ? row.created_at : undefined,
     updatedAt: typeof row.updated_at === "string" ? row.updated_at : undefined,
   };
@@ -3739,4 +3848,88 @@ export async function upsertStoreCustomerInSupabase(
     };
   }
 }
+
+export interface PublicTrackOrderResult {
+  ok: boolean;
+  order: Order | null;
+  errorMessage?: string;
+}
+
+/**
+ * Public Order Tracking lookup from Supabase `orders` table (works even when logged out).
+ */
+export async function fetchPublicTrackedOrderFromSupabase(params: {
+  orderCode: string;
+  phone?: string;
+  storeId?: string;
+  requirePhoneMatch?: boolean;
+}): Promise<PublicTrackOrderResult> {
+  const rawCode = (params.orderCode || "").trim();
+  const normalizedTargetCode = rawCode.replace(/^#+/, "").trim().toUpperCase();
+  const targetPhone = normalizePhoneForMatch(params.phone);
+  const storeId = (params.storeId || "").trim();
+
+  if (!normalizedTargetCode) {
+    return { ok: false, order: null, errorMessage: "Order code is required." };
+  }
+  if (params.requirePhoneMatch && !targetPhone) {
+    return { ok: false, order: null, errorMessage: "Mobile number is required." };
+  }
+
+  const matchesOrderRow = (row: Record<string, unknown>): boolean => {
+    const candidateCodes = [row.order_code, row.order_id, row.id]
+      .filter((v) => v !== null && v !== undefined)
+      .map((v) => String(v).trim().replace(/^#+/, "").toUpperCase())
+      .filter(Boolean);
+
+    const codeMatched = candidateCodes.some((c) => c === normalizedTargetCode);
+    if (!codeMatched) return false;
+
+    if (params.requirePhoneMatch || targetPhone) {
+      return rowMatchesCustomer(row, targetPhone);
+    }
+    return true;
+  };
+
+  if (supabase) {
+    try {
+      let queryBuilder = supabase.from("orders").select("*");
+      if (storeId) {
+        queryBuilder = queryBuilder.eq("store_id", storeId);
+      }
+      const { data, error } = await queryBuilder;
+      if (error) {
+        return {
+          ok: false,
+          order: null,
+          errorMessage: formatSupabaseErrorMessage(error),
+        };
+      }
+      const rows = Array.isArray(data)
+        ? (data as Record<string, unknown>[])
+        : [];
+      const matched = rows.find(matchesOrderRow);
+      return {
+        ok: true,
+        order: matched ? normalizeSupabaseOrder(matched) : null,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        order: null,
+        errorMessage:
+          err instanceof Error
+            ? err.message
+            : "Failed to track order from Supabase.",
+      };
+    }
+  }
+
+  return {
+    ok: false,
+    order: null,
+    errorMessage: "Supabase client is unavailable.",
+  };
+}
+
 

@@ -483,17 +483,35 @@ export default function MessagesPage({
           {/* Scrollable Message Bubbles */}
           <div className="h-[52vh] min-h-[300px] max-h-[520px] overflow-y-auto bg-[#f5f6f8] p-3.5 sm:p-4 space-y-2.5">
             {sortedChatMessages.length === 0 ? (
-              <div className="h-full flex flex-col items-center justify-center text-center px-4 py-8 space-y-2">
-                <div className="w-12 h-12 rounded-full bg-brand/10 text-brand flex items-center justify-center">
-                  <MessageCircle className="w-6 h-6" />
+              store.autoWelcomeMessage?.trim() ? (
+                <div className="space-y-4">
+                  <div className="flex flex-col items-start">
+                    <span className="text-[10px] font-semibold text-zinc-500 mb-0.5 px-1">
+                      {storeDisplayName}
+                    </span>
+                    <div className="max-w-[85%] sm:max-w-[74%] px-3.5 py-2.5 text-xs sm:text-sm leading-relaxed break-words shadow-xs bg-white border border-zinc-200 text-zinc-900 rounded-2xl rounded-bl-sm">
+                      <p className="whitespace-pre-line">
+                        {store.autoWelcomeMessage.trim()}
+                      </p>
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-zinc-400 text-center pt-1">
+                    {t.liveChatEmptyDesc}
+                  </p>
                 </div>
-                <p className="text-sm font-bold text-zinc-900">
-                  {t.liveChatEmptyTitle}
-                </p>
-                <p className="text-xs text-zinc-500 max-w-xs leading-relaxed">
-                  {t.liveChatEmptyDesc}
-                </p>
-              </div>
+              ) : (
+                <div className="h-full flex flex-col items-center justify-center text-center px-4 py-8 space-y-2">
+                  <div className="w-12 h-12 rounded-full bg-brand/10 text-brand flex items-center justify-center">
+                    <MessageCircle className="w-6 h-6" />
+                  </div>
+                  <p className="text-sm font-bold text-zinc-900">
+                    {t.liveChatEmptyTitle}
+                  </p>
+                  <p className="text-xs text-zinc-500 max-w-xs leading-relaxed">
+                    {t.liveChatEmptyDesc}
+                  </p>
+                </div>
+              )
             ) : (
               sortedChatMessages.map((msg) => {
                 const isCustomer = msg.sender_role === "customer";

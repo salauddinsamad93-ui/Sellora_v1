@@ -6,6 +6,7 @@ import {
   ArrowUpDown,
   RotateCcw,
   Info,
+  ChevronDown,
 } from "lucide-react";
 import { CategoryId, Product, SortOption } from "../types/store";
 import {
@@ -20,6 +21,7 @@ import {
   getTranslations,
 } from "../utils/i18n";
 import ProductCard from "./ProductCard";
+import WhiteSelectSheet, { WhiteSelectOption } from "./WhiteSelectSheet";
 
 interface SearchResultsPageProps {
   products: Product[];
@@ -54,9 +56,23 @@ export default function SearchResultsPage({
 }: SearchResultsPageProps) {
   const t = getTranslations(language);
   const [sortBy, setSortBy] = useState<SortOption>(initialSort);
+  const [sortSheetOpen, setSortSheetOpen] = useState(false);
   const [selectedSpecs, setSelectedSpecs] = useState<Record<string, string[]>>({});
   const [maxPriceFilter, setMaxPriceFilter] = useState<number | null>(null);
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
+
+  const sortOptions: WhiteSelectOption<SortOption>[] = useMemo(
+    () => [
+      { value: "recommended", label: t.sortRecommended },
+      { value: "top_selling", label: t.sortTopSelling },
+      { value: "price_asc", label: t.sortPriceAsc },
+      { value: "price_desc", label: t.sortPriceDesc },
+    ],
+    [t.sortRecommended, t.sortTopSelling, t.sortPriceAsc, t.sortPriceDesc]
+  );
+
+  const activeSortLabel =
+    sortOptions.find((o) => o.value === sortBy)?.label || sortOptions[0].label;
 
   const scopedProducts = useMemo(() => {
     if (collectionMode === "flash") {
@@ -317,20 +333,19 @@ export default function SearchResultsPage({
             </button>
           )}
 
-          <div className="relative flex items-center flex-1 sm:flex-initial">
-            <ArrowUpDown className="w-3.5 h-3.5 text-zinc-400 absolute left-3 pointer-events-none" />
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as SortOption)}
-              aria-label="Sort products"
-              className="w-full sm:w-auto h-9 pl-8 pr-7 rounded-lg bg-[#f5f5f5] border border-zinc-300 text-xs sm:text-sm font-medium text-zinc-800 focus:border-brand outline-none cursor-pointer"
-            >
-              <option value="recommended">{t.sortRecommended}</option>
-              <option value="top_selling">{t.sortTopSelling}</option>
-              <option value="price_asc">{t.sortPriceAsc}</option>
-              <option value="price_desc">{t.sortPriceDesc}</option>
-            </select>
-          </div>
+          <button
+            type="button"
+            onClick={() => setSortSheetOpen(true)}
+            aria-label="Sort products"
+            aria-haspopup="dialog"
+            className="flex-1 sm:flex-initial h-9 px-3 rounded-lg bg-[#f5f5f5] border border-zinc-300 hover:border-brand text-xs sm:text-sm font-medium text-zinc-800 inline-flex items-center justify-between gap-2 transition-colors cursor-pointer"
+          >
+            <span className="inline-flex items-center gap-1.5 truncate">
+              <ArrowUpDown className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+              <span className="truncate">{activeSortLabel}</span>
+            </span>
+            <ChevronDown className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+          </button>
         </div>
       </div>
 
@@ -528,6 +543,15 @@ export default function SearchResultsPage({
           </div>
         </div>
       )}
+
+      <WhiteSelectSheet
+        isOpen={sortSheetOpen}
+        title={language === "bn" ? "সাজান (Sort By)" : "Sort Products"}
+        value={sortBy}
+        options={sortOptions}
+        onSelect={(val) => setSortBy(val)}
+        onClose={() => setSortSheetOpen(false)}
+      />
     </main>
   );
 }
