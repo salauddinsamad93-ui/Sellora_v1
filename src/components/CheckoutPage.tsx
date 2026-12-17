@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   Clock,
@@ -19,6 +19,7 @@ import {
   StoreInfo,
 } from "../types/store";
 import { calculatePromoDiscount } from "../lib/supabase";
+import { trackInitiateCheckout } from "../lib/tracking";
 import {
   calculateDeliveryFee,
   formatTaka,
@@ -133,6 +134,14 @@ export default function CheckoutPage({
     0,
     subtotal - promoDiscount - advanceDiscount + deliveryCharge
   );
+
+  const initiateCheckoutTrackedRef = useRef(false);
+  useEffect(() => {
+    if (confirmedOrder || items.length === 0) return;
+    if (initiateCheckoutTrackedRef.current) return;
+    initiateCheckoutTrackedRef.current = true;
+    trackInitiateCheckout(items, grandTotal);
+  }, [confirmedOrder, items, grandTotal]);
 
   const handleConfirmOrder = async (e: React.FormEvent) => {
     e.preventDefault();

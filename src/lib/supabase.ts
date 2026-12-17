@@ -1151,6 +1151,43 @@ export function normalizeSupabaseStore(
       settingsObj?.facebook_pixel_id
     ) || undefined;
 
+  const tiktokPixelId =
+    pickString(
+      row.tiktok_pixel_id,
+      row.tiktok_id,
+      settingsObj?.tiktok_pixel_id,
+      settingsObj?.tiktok_id
+    ) || undefined;
+
+  const ga4MeasurementId =
+    pickString(
+      row.ga4_measurement_id,
+      row.ga4_id,
+      row.google_analytics_id,
+      settingsObj?.ga4_measurement_id,
+      settingsObj?.ga4_id,
+      settingsObj?.google_analytics_id
+    ) || undefined;
+
+  const gtmContainerId =
+    pickString(
+      row.gtm_container_id,
+      row.gtm_id,
+      row.google_tag_manager_id,
+      settingsObj?.gtm_container_id,
+      settingsObj?.gtm_id,
+      settingsObj?.google_tag_manager_id
+    ) || undefined;
+
+  const customPixelCode =
+    pickString(
+      row.custom_pixel_code,
+      row.custom_pixel,
+      row.head_scripts,
+      settingsObj?.custom_pixel_code,
+      settingsObj?.custom_pixel
+    ) || undefined;
+
   return {
     id,
     slug,
@@ -1194,6 +1231,10 @@ export function normalizeSupabaseStore(
     sectionOrder,
     autoWelcomeMessage,
     storePixelId,
+    tiktokPixelId,
+    ga4MeasurementId,
+    gtmContainerId,
+    customPixelCode,
     createdAt: typeof row.created_at === "string" ? row.created_at : undefined,
     updatedAt: typeof row.updated_at === "string" ? row.updated_at : undefined,
   };
@@ -3842,6 +3883,17 @@ export function normalizeSupabaseLandingPage(
     packages: normalizeLandingPagePackages(row.packages),
     fb_pixel_id:
       pickString(row.fb_pixel_id, row.facebook_pixel_id, row.pixel_id) ||
+      undefined,
+    tiktok_pixel_id:
+      pickString(row.tiktok_pixel_id, row.tiktok_id) || undefined,
+    ga4_measurement_id:
+      pickString(row.ga4_measurement_id, row.ga4_id, row.google_analytics_id) ||
+      undefined,
+    gtm_container_id:
+      pickString(row.gtm_container_id, row.gtm_id, row.google_tag_manager_id) ||
+      undefined,
+    custom_pixel_code:
+      pickString(row.custom_pixel_code, row.custom_pixel, row.head_scripts) ||
       undefined,
     views_count: pickNumber(0, row.views_count, row.view_count, row.views),
   };

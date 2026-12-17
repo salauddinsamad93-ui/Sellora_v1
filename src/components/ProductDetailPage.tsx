@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import {
   ArrowLeft,
   Star,
@@ -28,6 +28,7 @@ import {
 } from "../types/store";
 import { formatTaka } from "../utils/formatters";
 import { getProductImageUrl, isVideoMediaUrl } from "../lib/supabase";
+import { trackViewContent } from "../lib/tracking";
 import {
   AppLanguage,
   getCategoryLabel,
@@ -132,6 +133,8 @@ export default function ProductDetailPage({
     null
   );
 
+  const trackedProductViewRef = useRef<string | null>(null);
+
   useEffect(() => {
     setActiveMedia({ type: "image", idx: 0 });
     setSelectedVariant(product.variants[0] || null);
@@ -142,6 +145,13 @@ export default function ProductDetailPage({
     setAllReviewsState({ open: false, initialFilter: "all" });
     setPreviewLightboxIndex(null);
     window.scrollTo({ top: 0, behavior: "smooth" });
+  }, [product]);
+
+  useEffect(() => {
+    if (!product?.id) return;
+    if (trackedProductViewRef.current === product.id) return;
+    trackedProductViewRef.current = product.id;
+    trackViewContent(product);
   }, [product]);
 
   // Merge product-embedded reviews with live Supabase `reviews` rows for this product

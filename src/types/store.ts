@@ -367,6 +367,10 @@ export interface LandingPageRecord {
   faqs: LandingPageFaq[];
   packages: LandingPagePackage[];
   fb_pixel_id?: string;
+  tiktok_pixel_id?: string;
+  ga4_measurement_id?: string;
+  gtm_container_id?: string;
+  custom_pixel_code?: string;
   views_count: number;
 }
 
@@ -433,6 +437,10 @@ export interface StoreInfo {
   sectionOrder?: HomepageSectionConfig[];
   autoWelcomeMessage?: string;
   storePixelId?: string;
+  tiktokPixelId?: string;
+  ga4MeasurementId?: string;
+  gtmContainerId?: string;
+  customPixelCode?: string;
   createdAt?: string;
   updatedAt?: string;
 }

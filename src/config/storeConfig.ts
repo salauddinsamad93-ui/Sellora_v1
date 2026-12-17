@@ -48,4 +48,8 @@ export const DEFAULT_STORE_SETTINGS: StoreInfo = {
   sectionOrder: undefined,
   autoWelcomeMessage: undefined,
   storePixelId: undefined,
+  tiktokPixelId: undefined,
+  ga4MeasurementId: undefined,
+  gtmContainerId: undefined,
+  customPixelCode: undefined,
 };

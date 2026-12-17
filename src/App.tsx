@@ -76,9 +76,12 @@ import {
 } from "./lib/supabase";
 import { formatTaka, normalizeBDPhone } from "./utils/formatters";
 import {
-  initFacebookPixel,
-  trackFacebookPixelPurchase,
-} from "./utils/fbPixel";
+  initTrackingPixels,
+  mergeTrackingConfig,
+  trackAddToCart,
+  trackPageView,
+  trackPurchase,
+} from "./lib/tracking";
 import { searchProducts } from "./utils/searchEngine";
 import {
   AppLanguage,
@@ -580,18 +583,14 @@ export default function App() {
     void loadLiveCatalog();
   }, [loadLiveCatalog]);
 
-  // Store-Wide Meta Pixel (PageView once on standard storefront load when store_pixel_id is set)
+  // Store-Wide Multi-Platform Tracking (Meta, TikTok, GA4, GTM, Custom Pixel)
   useEffect(() => {
-    if (
-      lpSlug ||
-      isLoadingStore ||
-      !activeStore.id ||
-      !activeStore.storePixelId
-    ) {
+    if (lpSlug || isLoadingStore || !activeStore.id) {
       return;
     }
-    initFacebookPixel(activeStore.storePixelId, `store:${activeStore.id}`);
-  }, [lpSlug, isLoadingStore, activeStore.id, activeStore.storePixelId]);
+    initTrackingPixels(mergeTrackingConfig(activeStore));
+    trackPageView(`store:${activeStore.id}`);
+  }, [lpSlug, isLoadingStore, activeStore]);
 
   // Fetch & track active Landing Page when ?lp=<slug> is present
   useEffect(() => {
@@ -624,6 +623,9 @@ export default function App() {
       setIsLoadingLandingPage(false);
 
       if (res.landingPage) {
+        initTrackingPixels(mergeTrackingConfig(activeStore, res.landingPage));
+        trackPageView(`lp:${res.landingPage.id}:${res.landingPage.slug}`);
+
         if (res.landingPage.id && !viewedLpIdsRef.current.has(res.landingPage.id)) {
           viewedLpIdsRef.current.add(res.landingPage.id);
           const sessionKey = `vexiso_lp_viewed_${res.landingPage.id}`;
@@ -642,12 +644,6 @@ export default function App() {
               res.landingPage.views_count
             );
           }
-        }
-        if (res.landingPage.fb_pixel_id) {
-          initFacebookPixel(
-            res.landingPage.fb_pixel_id,
-            `${res.landingPage.id}:${res.landingPage.slug}`
-          );
         }
         if (res.landingPage.headline || activeStore.name) {
           document.title = [res.landingPage.headline, activeStore.name]
@@ -1696,6 +1692,19 @@ export default function App() {
         return [...prev, nextItem];
       });
 
+      const addedQty = Math.min(maxStock || 99, Math.max(1, quantity));
+      trackAddToCart(
+        {
+          id: product.id,
+          name: product.name,
+          category: product.category,
+          variant: chosenVariant?.label || undefined,
+          price: unitPrice,
+          quantity: addedQty,
+        },
+        addedQty
+      );
+
       recordCategoryInterest(product.category, 2);
 
       if (openDrawer) {
@@ -2260,28 +2269,11 @@ export default function App() {
     setCart([]);
     setOrdersError(null);
 
-    if (activeStore.storePixelId) {
-      trackFacebookPixelPurchase({
-        pixelId: activeStore.storePixelId,
-        value: savedOrder.grand_total,
-        currency: "BDT",
-        contentIds: savedOrder.items
-          .map((item) => item.product_id)
-          .filter(Boolean),
-        contentName:
-          savedOrder.items
-            .map((item) => item.name)
-            .join(", ")
-            .slice(0, 120) ||
-          activeStore.name ||
-          "Store Order",
-        numItems: savedOrder.items.reduce(
-          (sum, item) => sum + Math.max(1, item.quantity),
-          0
-        ),
-        orderCode: savedOrder.order_code || savedOrder.order_id,
-      });
-    }
+    trackPurchase(
+      savedOrder.order_code || savedOrder.order_id,
+      savedOrder.items,
+      savedOrder.grand_total
+    );
 
     dispatchNotification("orderUpdates", {
       category: "order",

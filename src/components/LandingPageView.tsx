@@ -44,9 +44,10 @@ import {
   validateBDPhone,
 } from "../utils/formatters";
 import {
-  trackFacebookPixelInitiateCheckout,
-  trackFacebookPixelPurchase,
-} from "../utils/fbPixel";
+  trackInitiateCheckout,
+  trackPurchase,
+  trackViewContent,
+} from "../lib/tracking";
 import { AppLanguage, getTranslations } from "../utils/i18n";
 import ProductVisual from "./ProductVisual";
 import PromoCodeBox from "./PromoCodeBox";
@@ -449,17 +450,43 @@ export default function LandingPageView({
 
   const lpContentName = landingPage.title || displayHeadline;
 
+  const viewContentTrackedRef = useRef<string | null>(null);
+  useEffect(() => {
+    const key = landingPage.id || landingPage.slug;
+    if (!key || viewContentTrackedRef.current === key) return;
+    viewContentTrackedRef.current = key;
+    trackViewContent({
+      id: landingPage.product_id || linkedProduct?.id || landingPage.id,
+      name: lpContentName,
+      category: linkedProduct?.category,
+      price: selectedPackage?.price || linkedProduct?.selling_price || 0,
+      quantity: 1,
+    });
+  }, [
+    landingPage.id,
+    landingPage.slug,
+    landingPage.product_id,
+    linkedProduct,
+    lpContentName,
+    selectedPackage?.price,
+  ]);
+
   const fireInitiateCheckout = (overrideTotal?: number, force = false) => {
     if (!force && initiateCheckoutFiredRef.current) return;
     initiateCheckoutFiredRef.current = true;
-    trackFacebookPixelInitiateCheckout({
-      pixelId: landingPage.fb_pixel_id,
-      contentName: lpContentName,
-      value: overrideTotal !== undefined ? overrideTotal : grandTotal,
-      currency: "BDT",
-      contentIds: [landingPage.product_id || linkedProduct?.id || landingPage.id],
-      numItems: (selectedPackage?.quantity || 1) * quantity,
-    });
+    trackInitiateCheckout(
+      [
+        {
+          id: landingPage.product_id || linkedProduct?.id || landingPage.id,
+          name: lpContentName,
+          category: linkedProduct?.category,
+          variant: selectedPackage?.title,
+          price: selectedPackage?.price || linkedProduct?.selling_price || 0,
+          quantity: (selectedPackage?.quantity || 1) * quantity,
+        },
+      ],
+      overrideTotal !== undefined ? overrideTotal : grandTotal
+    );
   };
 
   const handleSelectPackage = (pkg: LandingPagePackage) => {
@@ -626,18 +653,13 @@ export default function LandingPageView({
         district: deliveryZoneName,
       });
 
-      // Fire Meta Pixel Purchase conversion event if configured
-      trackFacebookPixelPurchase({
-        pixelId: landingPage.fb_pixel_id,
-        value: grandTotal,
-        currency: "BDT",
-        contentIds: [landingPage.product_id || linkedProduct?.id || landingPage.id],
-        contentName: lpContentName,
-        numItems: (selectedPackage?.quantity || 1) * quantity,
-        orderCode,
-      });
-
       const finalOrder = insertRes.order || order;
+      trackPurchase(
+        finalOrder.order_code || finalOrder.order_id,
+        finalOrder.items,
+        finalOrder.grand_total
+      );
+
       setConfirmedOrder(finalOrder);
       onOrderSuccess?.(finalOrder, { name: cleanName, phone: cleanPhone });
       scrollToCheckout();
