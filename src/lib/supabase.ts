@@ -18,6 +18,7 @@ import {
   ProductReview,
   ProductSpecs,
   ProductVariant,
+  PromoCodeRecord,
   ReturnRequestRecord,
   StoreBanner,
   StoreCustomerUpsertInput,
@@ -2047,6 +2048,8 @@ export interface SupabaseOrderInsertPayload {
   subtotal: number;
   delivery_charge: number;
   advance_discount: number;
+  promo_code?: string;
+  promo_discount?: number;
   grand_total: number;
   payment_method: "COD" | "bKash" | "Nagad";
   sender_phone: string;
@@ -2081,6 +2084,8 @@ export function buildSupabaseOrderInsertPayload(
     order.delivery_address?.exactAddress ||
     order.delivery_address?.address ||
     "";
+  const cleanPromoCode = order.promo_code?.trim().toUpperCase();
+  const cleanPromoDiscount = Math.max(0, Number(order.promo_discount) || 0);
 
   return {
     store_id: order.store_id.trim(),
@@ -2097,6 +2102,12 @@ export function buildSupabaseOrderInsertPayload(
     subtotal: Number(order.subtotal) || 0,
     delivery_charge: Number(order.delivery_charge) || 0,
     advance_discount: Number(order.advance_discount) || 0,
+    ...(cleanPromoCode
+      ? {
+          promo_code: cleanPromoCode,
+          promo_discount: cleanPromoDiscount,
+        }
+      : {}),
     grand_total: Number(order.grand_total) || 0,
     payment_method: dbPaymentMethod,
     sender_phone: customerPhone || deliveryPhone,
@@ -2215,6 +2226,8 @@ export function normalizeSupabaseOrder(row: Record<string, unknown>): Order {
     subtotal: pickNumber(0, row.subtotal),
     delivery_charge: pickNumber(0, row.delivery_charge),
     advance_discount: pickNumber(0, row.advance_discount),
+    promo_code: pickString(row.promo_code) || undefined,
+    promo_discount: pickNumber(0, row.promo_discount) || undefined,
     grand_total: pickNumber(0, row.grand_total),
     payment_method: mapDbPaymentMethodToUi(row.payment_method),
     advance_sender_phone: senderPhone || undefined,
@@ -2401,16 +2414,41 @@ export async function createOrderInSupabase(
 
   if (supabase) {
     try {
-      const { data, error } = await supabase
+      let { data, error } = await supabase
         .from("orders")
         .insert([insertPayload])
         .select("*");
+
+      if (
+        error &&
+        insertPayload.promo_code &&
+        /promo_code|promo_discount/i.test(error.message || "")
+      ) {
+        const {
+          promo_code: _omitCode,
+          promo_discount: _omitDiscount,
+          ...fallbackPayload
+        } = insertPayload;
+        const retry = await supabase
+          .from("orders")
+          .insert([fallbackPayload])
+          .select("*");
+        data = retry.data;
+        error = retry.error;
+      }
 
       if (error) {
         return {
           ok: false,
           errorMessage: formatSupabaseErrorMessage(error),
         };
+      }
+
+      if (insertPayload.promo_code) {
+        await incrementPromoCodeUsageInSupabase(
+          insertPayload.store_id,
+          insertPayload.promo_code
+        );
       }
 
       const insertedRow =
@@ -4136,5 +4174,250 @@ export async function fetchPublicTrackedOrderFromSupabase(params: {
     errorMessage: "Supabase client is unavailable.",
   };
 }
+
+export type PromoValidationResult =
+  | {
+      ok: true;
+      promo: PromoCodeRecord;
+      discount: number;
+    }
+  | {
+      ok: false;
+      reason: "invalid" | "expired" | "limit_reached" | "min_order" | "error";
+      minOrderAmount?: number;
+      errorMessage?: string;
+    };
+
+export function calculatePromoDiscount(
+  promo: PromoCodeRecord,
+  subtotal: number
+): number {
+  const safeSubtotal = Math.max(0, Number(subtotal) || 0);
+  if (safeSubtotal <= 0 || promo.discount_value <= 0) return 0;
+
+  if (promo.discount_type === "percent") {
+    let discount = Math.round((safeSubtotal * promo.discount_value) / 100);
+    if (
+      promo.max_discount !== undefined &&
+      promo.max_discount !== null &&
+      promo.max_discount > 0
+    ) {
+      discount = Math.min(discount, promo.max_discount);
+    }
+    return Math.max(0, Math.min(discount, safeSubtotal));
+  }
+
+  return Math.max(0, Math.min(Math.round(promo.discount_value), safeSubtotal));
+}
+
+function parsePromoExpiryMs(raw: unknown): number | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const dateOnlyMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (dateOnlyMatch) {
+    const year = Number(dateOnlyMatch[1]);
+    const month = Number(dateOnlyMatch[2]);
+    const day = Number(dateOnlyMatch[3]);
+    return new Date(year, month - 1, day, 23, 59, 59, 999).getTime();
+  }
+  const parsed = Date.parse(trimmed);
+  return Number.isNaN(parsed) ? null : parsed;
+}
+
+export async function validatePromoCodeInSupabase(
+  storeId: string,
+  rawCode: string,
+  subtotal: number
+): Promise<PromoValidationResult> {
+  const cleanStoreId = storeId.trim();
+  const cleanCode = rawCode.trim().toUpperCase();
+  if (!cleanStoreId || !cleanCode) {
+    return { ok: false, reason: "invalid" };
+  }
+  if (!supabase) {
+    return {
+      ok: false,
+      reason: "error",
+      errorMessage: "Supabase client is unavailable.",
+    };
+  }
+
+  try {
+    const { data, error } = await supabase
+      .from("promo_codes")
+      .select("*")
+      .eq("store_id", cleanStoreId);
+
+    if (error) {
+      return {
+        ok: false,
+        reason: "error",
+        errorMessage: formatSupabaseErrorMessage(error),
+      };
+    }
+
+    const rows = Array.isArray(data)
+      ? (data as Record<string, unknown>[])
+      : [];
+    const matched = rows.find(
+      (row) =>
+        pickString(row.code, row.promo_code).trim().toUpperCase() === cleanCode
+    );
+
+    if (!matched) {
+      return { ok: false, reason: "invalid" };
+    }
+
+    const activeFlag = matched.is_active ?? matched.active;
+    const statusText =
+      typeof matched.status === "string"
+        ? matched.status.trim().toLowerCase()
+        : "";
+    const isInactive =
+      activeFlag === false ||
+      activeFlag === 0 ||
+      (typeof activeFlag === "string" &&
+        ["false", "0", "no", "inactive"].includes(activeFlag.trim().toLowerCase())) ||
+      ["inactive", "disabled", "expired", "deleted"].includes(statusText);
+    if (isInactive) {
+      return { ok: false, reason: "invalid" };
+    }
+
+    const expiresAtStr =
+      pickString(matched.expires_at, matched.expiry_date) || null;
+    const expiresAtMs = parsePromoExpiryMs(expiresAtStr);
+    if (expiresAtMs !== null && expiresAtMs < Date.now()) {
+      return { ok: false, reason: "expired" };
+    }
+
+    const rawLimit = matched.usage_limit ?? matched.max_uses;
+    const usageLimit =
+      rawLimit !== null &&
+      rawLimit !== undefined &&
+      rawLimit !== "" &&
+      Number.isFinite(Number(rawLimit)) &&
+      Number(rawLimit) > 0
+        ? Math.floor(Number(rawLimit))
+        : null;
+    const usedCount = Math.max(
+      0,
+      pickNumber(0, matched.used_count, matched.uses_count)
+    );
+    if (usageLimit !== null && usedCount >= usageLimit) {
+      return { ok: false, reason: "limit_reached" };
+    }
+
+    const minOrder = Math.max(
+      0,
+      pickNumber(
+        0,
+        matched.min_order_amount,
+        matched.min_order,
+        matched.min_spend
+      )
+    );
+    if (minOrder > 0 && subtotal < minOrder) {
+      return {
+        ok: false,
+        reason: "min_order",
+        minOrderAmount: minOrder,
+      };
+    }
+
+    const rawType = pickString(
+      matched.discount_type,
+      matched.type
+    ).toLowerCase();
+    const discountType: "percent" | "fixed" =
+      rawType === "percent" || rawType === "percentage" || rawType === "%"
+        ? "percent"
+        : "fixed";
+    const discountValue = Math.max(
+      0,
+      pickNumber(0, matched.discount_value, matched.value, matched.amount)
+    );
+    const rawMax = matched.max_discount ?? matched.max_discount_amount;
+    const maxDiscount =
+      rawMax !== null &&
+      rawMax !== undefined &&
+      rawMax !== "" &&
+      Number.isFinite(Number(rawMax)) &&
+      Number(rawMax) > 0
+        ? Number(rawMax)
+        : null;
+
+    const promo: PromoCodeRecord = {
+      id: pickString(matched.id, matched.promo_id) || cleanCode,
+      store_id: cleanStoreId,
+      code: cleanCode,
+      discount_type: discountType,
+      discount_value: discountValue,
+      min_order_amount: minOrder,
+      max_discount: maxDiscount,
+      expires_at: expiresAtStr,
+      usage_limit: usageLimit,
+      used_count: usedCount,
+      is_active: true,
+    };
+
+    const discount = calculatePromoDiscount(promo, subtotal);
+    return { ok: true, promo, discount };
+  } catch (err) {
+    return {
+      ok: false,
+      reason: "error",
+      errorMessage:
+        err instanceof Error ? err.message : "Failed to validate promo code.",
+    };
+  }
+}
+
+export async function incrementPromoCodeUsageInSupabase(
+  storeId: string,
+  promoCode: string
+): Promise<void> {
+  const cleanStoreId = storeId.trim();
+  const cleanCode = promoCode.trim().toUpperCase();
+  if (!supabase || !cleanStoreId || !cleanCode) return;
+
+  try {
+    const { data, error } = await supabase
+      .from("promo_codes")
+      .select("*")
+      .eq("store_id", cleanStoreId);
+
+    if (error || !Array.isArray(data)) return;
+    const matched = (data as Record<string, unknown>[]).find(
+      (row) =>
+        pickString(row.code, row.promo_code).trim().toUpperCase() === cleanCode
+    );
+    if (!matched) return;
+
+    const hasUsedCountCol = Object.prototype.hasOwnProperty.call(
+      matched,
+      "used_count"
+    );
+    if (!hasUsedCountCol) return;
+
+    const currentUsed = Math.max(0, pickNumber(0, matched.used_count));
+    const rowId = pickString(matched.id);
+    if (rowId) {
+      await supabase
+        .from("promo_codes")
+        .update({ used_count: currentUsed + 1 })
+        .eq("id", rowId);
+    } else {
+      await supabase
+        .from("promo_codes")
+        .update({ used_count: currentUsed + 1 })
+        .eq("store_id", cleanStoreId)
+        .eq("code", pickString(matched.code));
+    }
+  } catch {
+    // Non-blocking: never fail checkout if used_count update is restricted
+  }
+}
+
 
 

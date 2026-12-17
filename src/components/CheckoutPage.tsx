@@ -15,8 +15,10 @@ import {
   CustomerUser,
   Order,
   PaymentMethod,
+  PromoCodeRecord,
   StoreInfo,
 } from "../types/store";
+import { calculatePromoDiscount } from "../lib/supabase";
 import {
   calculateDeliveryFee,
   formatTaka,
@@ -26,6 +28,7 @@ import {
 } from "../utils/formatters";
 import { AppLanguage, getTranslations } from "../utils/i18n";
 import ProductVisual from "./ProductVisual";
+import PromoCodeBox from "./PromoCodeBox";
 import SearchableSelect from "./SearchableSelect";
 
 interface CheckoutPageProps {
@@ -66,6 +69,7 @@ export default function CheckoutPage({
   const [selectedCustomAreaId, setSelectedCustomAreaId] = useState<string>("");
   const [senderPhone, setSenderPhone] = useState(currentUser.mobile);
   const [trxId, setTrxId] = useState("");
+  const [appliedPromo, setAppliedPromo] = useState<PromoCodeRecord | null>(null);
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [confirmedOrder, setConfirmedOrder] = useState<Order | null>(null);
@@ -122,7 +126,13 @@ export default function CheckoutPage({
     : address.district || "Outside Dhaka";
   const isAdvance = paymentMethod !== "COD";
   const advanceDiscount = isAdvance ? store.advancePaymentDiscount : 0;
-  const grandTotal = Math.max(0, subtotal + deliveryCharge - advanceDiscount);
+  const promoDiscount = appliedPromo
+    ? calculatePromoDiscount(appliedPromo, subtotal)
+    : 0;
+  const grandTotal = Math.max(
+    0,
+    subtotal - promoDiscount - advanceDiscount + deliveryCharge
+  );
 
   const handleConfirmOrder = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -230,6 +240,8 @@ export default function CheckoutPage({
       subtotal,
       delivery_charge: deliveryCharge,
       advance_discount: advanceDiscount,
+      promo_code: appliedPromo ? appliedPromo.code : undefined,
+      promo_discount: appliedPromo ? promoDiscount : undefined,
       grand_total: grandTotal,
       payment_method: normalizedMethod,
       advance_sender_phone: isAdvance ? normalizedSenderPhone : undefined,
@@ -351,6 +363,17 @@ export default function CheckoutPage({
                 {formatTaka(confirmedOrder.delivery_charge)}
               </span>
             </div>
+            {confirmedOrder.promo_discount !== undefined &&
+              confirmedOrder.promo_discount > 0 && (
+                <div className="flex justify-between text-emerald-700 font-medium">
+                  <span>
+                    {t.promoCouponDiscount(confirmedOrder.promo_code || "PROMO")}
+                  </span>
+                  <span className="tabular-nums">
+                    -{formatTaka(confirmedOrder.promo_discount)}
+                  </span>
+                </div>
+              )}
             {confirmedOrder.advance_discount > 0 && (
               <div className="flex justify-between text-emerald-700 font-medium">
                 <span>{t.advanceDiscount}</span>
@@ -807,7 +830,18 @@ export default function CheckoutPage({
             ))}
           </ul>
 
-          <div className="space-y-1.5 text-sm pt-3 border-t border-zinc-200">
+          <div className="pt-3 border-t border-zinc-200">
+            <PromoCodeBox
+              storeId={store.id}
+              subtotal={subtotal}
+              appliedPromo={appliedPromo}
+              promoDiscount={promoDiscount}
+              language={language}
+              onChangePromo={setAppliedPromo}
+            />
+          </div>
+
+          <div className="space-y-1.5 text-sm pt-2.5 border-t border-zinc-200/80">
             <div className="flex justify-between text-zinc-600">
               <span>{t.subtotal}</span>
               <span className="font-semibold text-zinc-900 tabular-nums">
@@ -822,6 +856,14 @@ export default function CheckoutPage({
                 {formatTaka(deliveryCharge)}
               </span>
             </div>
+            {appliedPromo && promoDiscount > 0 && (
+              <div className="flex justify-between text-emerald-700 font-medium">
+                <span>{t.promoCouponDiscount(appliedPromo.code)}</span>
+                <span className="tabular-nums">
+                  -{formatTaka(promoDiscount)}
+                </span>
+              </div>
+            )}
             {advanceDiscount > 0 && (
               <div className="flex justify-between text-emerald-700 font-medium">
                 <span>{t.advanceDiscount}</span>

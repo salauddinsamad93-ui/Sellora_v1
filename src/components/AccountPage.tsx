@@ -1191,6 +1191,13 @@ function OrderHistoryCard({
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-zinc-200/70">
               <div className="space-y-0.5">
+                {order.promo_discount !== undefined &&
+                  order.promo_discount > 0 && (
+                    <p className="text-emerald-700 font-semibold tabular-nums">
+                      {t.promoCouponDiscount(order.promo_code || "PROMO")}: -
+                      {formatTaka(order.promo_discount)}
+                    </p>
+                  )}
                 {order.advance_discount > 0 && (
                   <p className="text-emerald-700 font-semibold tabular-nums">
                     {t.advanceDiscount}: -{formatTaka(order.advance_discount)}

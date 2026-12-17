@@ -144,6 +144,16 @@ export interface TranslationDictionary {
   advanceNagad: string;
   orderSummary: string;
   placeOrder: string;
+  promoPlaceholder: string;
+  promoApply: string;
+  promoApplying: string;
+  promoRemove: string;
+  promoCouponDiscount: (code: string) => string;
+  promoInvalid: string;
+  promoExpired: string;
+  promoLimitReached: string;
+  promoMinOrderError: (amountFormatted: string) => string;
+  promoAutoRemovedMinOrder: (amountFormatted: string) => string;
 
   // Account Hub & Orders
   welcomeGuest: (store: string) => string;
@@ -457,6 +467,18 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
     advanceNagad: "Advance Payment via Nagad",
     orderSummary: "Order Summary",
     placeOrder: "Place Order",
+    promoPlaceholder: "Have a promo code?",
+    promoApply: "Apply",
+    promoApplying: "Applying...",
+    promoRemove: "Remove",
+    promoCouponDiscount: (code) => `Coupon Discount (${code})`,
+    promoInvalid: "Invalid promo code",
+    promoExpired: "This coupon has expired",
+    promoLimitReached: "Coupon usage limit reached",
+    promoMinOrderError: (amountFormatted) =>
+      `Minimum order ${amountFormatted} required`,
+    promoAutoRemovedMinOrder: (amountFormatted) =>
+      `Coupon removed: Minimum order ${amountFormatted} required`,
 
     welcomeGuest: (store) => `Welcome to ${store}`,
     signInRegister: "Sign In / Register",
@@ -772,6 +794,18 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
     advanceNagad: "নগদ অগ্রিম পেমেন্ট",
     orderSummary: "অর্ডারের সারসংক্ষেপ",
     placeOrder: "অর্ডার কনফার্ম করুন",
+    promoPlaceholder: "কুপন কোড আছে?",
+    promoApply: "প্রয়োগ",
+    promoApplying: "যাচাই হচ্ছে...",
+    promoRemove: "সরান",
+    promoCouponDiscount: (code) => `কুপন ছাড় (${code})`,
+    promoInvalid: "অকার্যকর প্রোমো কোড",
+    promoExpired: "এই কুপন কোডের মেয়াদ শেষ হয়ে গেছে",
+    promoLimitReached: "কুপন ব্যবহারের সীমা শেষ হয়ে গেছে",
+    promoMinOrderError: (amountFormatted) =>
+      `সর্বনিম্ন ${amountFormatted} অর্ডার প্রয়োজন`,
+    promoAutoRemovedMinOrder: (amountFormatted) =>
+      `কুপন সরানো হয়েছে: সর্বনিম্ন ${amountFormatted} অর্ডার প্রয়োজন`,
 
     welcomeGuest: (store) => `${store}-এ স্বাগতম`,
     signInRegister: "সাইন ইন / রেজিস্টার",

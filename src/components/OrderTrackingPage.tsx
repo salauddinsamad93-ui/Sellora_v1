@@ -471,6 +471,15 @@ export default function OrderTrackingPage({
                 <span>{t.deliveryCharge}</span>
                 <span>{formatTaka(trackedOrder.delivery_charge)}</span>
               </div>
+              {trackedOrder.promo_discount !== undefined &&
+                trackedOrder.promo_discount > 0 && (
+                  <div className="flex justify-between text-emerald-700 font-medium tabular-nums">
+                    <span>
+                      {t.promoCouponDiscount(trackedOrder.promo_code || "PROMO")}
+                    </span>
+                    <span>-{formatTaka(trackedOrder.promo_discount)}</span>
+                  </div>
+                )}
               {trackedOrder.advance_discount > 0 && (
                 <div className="flex justify-between text-emerald-700 font-medium tabular-nums">
                   <span>{t.advanceDiscount}</span>

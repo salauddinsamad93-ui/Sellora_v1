@@ -27,9 +27,11 @@ import {
   PaymentMethod,
   Product,
   ProductReview,
+  PromoCodeRecord,
   StoreInfo,
 } from "../types/store";
 import {
+  calculatePromoDiscount,
   createOrderInSupabase,
   getContrastTextColor,
   getProductImageUrl,
@@ -47,6 +49,7 @@ import {
 } from "../utils/fbPixel";
 import { AppLanguage, getTranslations } from "../utils/i18n";
 import ProductVisual from "./ProductVisual";
+import PromoCodeBox from "./PromoCodeBox";
 import ReviewMediaLightbox, { LightboxMediaItem } from "./ReviewMediaLightbox";
 
 interface LandingPageViewProps {
@@ -390,6 +393,7 @@ export default function LandingPageView({
     useState<PaymentMethod>(defaultPaymentMethod);
   const [senderPhone, setSenderPhone] = useState("");
   const [trxId, setTrxId] = useState("");
+  const [appliedPromo, setAppliedPromo] = useState<PromoCodeRecord | null>(null);
   const [submitError, setSubmitError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [confirmedOrder, setConfirmedOrder] = useState<Order | null>(null);
@@ -435,7 +439,13 @@ export default function LandingPageView({
     isAdvance && (store.paymentConfig?.advanceDiscount ?? store.advancePaymentDiscount) > 0
       ? store.paymentConfig?.advanceDiscount ?? store.advancePaymentDiscount
       : 0;
-  const grandTotal = Math.max(0, subtotal + deliveryCharge - advanceDiscount);
+  const promoDiscount = appliedPromo
+    ? calculatePromoDiscount(appliedPromo, subtotal)
+    : 0;
+  const grandTotal = Math.max(
+    0,
+    subtotal - promoDiscount - advanceDiscount + deliveryCharge
+  );
 
   const lpContentName = landingPage.title || displayHeadline;
 
@@ -455,7 +465,16 @@ export default function LandingPageView({
   const handleSelectPackage = (pkg: LandingPagePackage) => {
     setSelectedPackageId(pkg.id);
     const nextSubtotal = Math.max(0, (pkg.price || 0) * quantity);
-    const nextTotal = Math.max(0, nextSubtotal + deliveryCharge - advanceDiscount);
+    const nextPromoDiscount =
+      appliedPromo &&
+      (appliedPromo.min_order_amount === 0 ||
+        nextSubtotal >= appliedPromo.min_order_amount)
+        ? calculatePromoDiscount(appliedPromo, nextSubtotal)
+        : 0;
+    const nextTotal = Math.max(
+      0,
+      nextSubtotal - nextPromoDiscount - advanceDiscount + deliveryCharge
+    );
     fireInitiateCheckout(nextTotal, true);
   };
 
@@ -573,6 +592,8 @@ export default function LandingPageView({
       subtotal,
       delivery_charge: deliveryCharge,
       advance_discount: advanceDiscount,
+      promo_code: appliedPromo ? appliedPromo.code : undefined,
+      promo_discount: appliedPromo ? promoDiscount : undefined,
       grand_total: grandTotal,
       payment_method: paymentMethod,
       advance_sender_phone: isAdvance ? effectiveSenderPhone : undefined,
@@ -1100,6 +1121,17 @@ export default function LandingPageView({
                     {confirmedOrder.payment_method}
                   </span>
                 </div>
+                {confirmedOrder.promo_discount !== undefined &&
+                  confirmedOrder.promo_discount > 0 && (
+                    <div className="flex justify-between gap-2 text-emerald-700 font-medium">
+                      <span>
+                        {t.promoCouponDiscount(confirmedOrder.promo_code || "PROMO")}
+                      </span>
+                      <span className="tabular-nums">
+                        -{formatTaka(confirmedOrder.promo_discount)}
+                      </span>
+                    </div>
+                  )}
                 <div className="flex justify-between gap-2 pt-2 border-t border-zinc-200 font-extrabold text-base">
                   <span className="text-zinc-900">{t.grandTotal}</span>
                   <span className="text-[#F85606] tabular-nums">
@@ -1606,7 +1638,16 @@ export default function LandingPageView({
                       </div>
                     </div>
 
-                    <div className="space-y-2 text-sm">
+                    <PromoCodeBox
+                      storeId={(landingPage.store_id || store.id || "").trim()}
+                      subtotal={subtotal}
+                      appliedPromo={appliedPromo}
+                      promoDiscount={promoDiscount}
+                      language={language}
+                      onChangePromo={setAppliedPromo}
+                    />
+
+                    <div className="space-y-2 text-sm pt-2 border-t border-zinc-200/80">
                       <div className="flex justify-between text-zinc-600">
                         <span>{t.subtotal}</span>
                         <span className="font-semibold text-zinc-900 tabular-nums">
@@ -1621,6 +1662,14 @@ export default function LandingPageView({
                           {formatTaka(deliveryCharge)}
                         </span>
                       </div>
+                      {appliedPromo && promoDiscount > 0 && (
+                        <div className="flex justify-between text-emerald-700 font-medium">
+                          <span>{t.promoCouponDiscount(appliedPromo.code)}</span>
+                          <span className="tabular-nums">
+                            -{formatTaka(promoDiscount)}
+                          </span>
+                        </div>
+                      )}
                       {advanceDiscount > 0 && (
                         <div className="flex justify-between text-emerald-700 font-medium">
                           <span>{t.advanceDiscount}</span>

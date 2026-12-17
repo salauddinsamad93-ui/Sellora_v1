@@ -208,6 +208,20 @@ export interface OrderItem {
   visualKey?: string;
 }
 
+export interface PromoCodeRecord {
+  id: string;
+  store_id: string;
+  code: string;
+  discount_type: "percent" | "fixed";
+  discount_value: number;
+  min_order_amount: number;
+  max_discount?: number | null;
+  expires_at?: string | null;
+  usage_limit?: number | null;
+  used_count: number;
+  is_active: boolean;
+}
+
 export interface Order {
   order_id: string;
   order_code?: string;
@@ -223,6 +237,8 @@ export interface Order {
   subtotal: number;
   delivery_charge: number;
   advance_discount: number;
+  promo_code?: string;
+  promo_discount?: number;
   grand_total: number;
   payment_method: PaymentMethod;
   advance_sender_phone?: string;
