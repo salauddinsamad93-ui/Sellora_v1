@@ -964,6 +964,24 @@ async function startServer() {
 
       const rows = Array.isArray(data) ? (data as Record<string, unknown>[]) : [];
       const matched = rows.filter((row) => {
+        const rawType = (
+          (typeof row.type === "string" && row.type) ||
+          (typeof row.category === "string" && row.category) ||
+          (typeof row.notification_type === "string" && row.notification_type) ||
+          ""
+        )
+          .trim()
+          .toLowerCase();
+        if (
+          rawType === "chat" ||
+          rawType === "message" ||
+          rawType === "messages" ||
+          rawType === "live_chat" ||
+          rawType === "seller_reply" ||
+          rawType === "chat_reply"
+        ) {
+          return false;
+        }
         const rawPhone =
           (typeof row.customer_phone === "string" && row.customer_phone) ||
           (typeof row.phone === "string" && row.phone) ||
@@ -1113,6 +1131,32 @@ async function startServer() {
       });
     } catch {
       res.status(500).json({ ok: false });
+    }
+  });
+
+  app.patch("/api/messages", async (req, res) => {
+    const supabase = getServerSupabase();
+    const storeId =
+      typeof req.body?.store_id === "string" ? req.body.store_id.trim() : "";
+    const ids = Array.isArray(req.body?.ids)
+      ? req.body.ids.filter((id: unknown): id is string => typeof id === "string")
+      : [];
+    if (!supabase || ids.length === 0) {
+      res.json({ ok: false });
+      return;
+    }
+    try {
+      let query = supabase
+        .from("store_messages")
+        .update({ is_read: true })
+        .in("id", ids);
+      if (storeId) {
+        query = query.eq("store_id", storeId);
+      }
+      const { error } = await query;
+      res.json({ ok: !error });
+    } catch {
+      res.json({ ok: false });
     }
   });
 

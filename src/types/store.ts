@@ -118,6 +118,7 @@ export interface StoreMessageRecord {
   customer_phone: string;
   sender_role: "seller" | "customer" | "system";
   message: string;
+  is_read?: boolean;
   created_at: string;
 }
 

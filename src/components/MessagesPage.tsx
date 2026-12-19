@@ -36,12 +36,15 @@ export interface StoreNotification {
   createdAt?: string;
   read: boolean;
   orderId?: string;
+  productId?: string;
 }
 
 interface MessagesPageProps {
   store: StoreInfo;
   currentUser: CustomerUser | null;
   chatMessages: StoreMessageRecord[];
+  unreadChatCount: number;
+  unreadAlertsCount: number;
   guestChatPhone?: string;
   onUpdateGuestChatIdentity?: (identity: { name: string; phone: string }) => void;
   onSendChatMessage: (payload: {
@@ -49,13 +52,16 @@ interface MessagesPageProps {
     customerPhone: string;
     message: string;
   }) => Promise<{ ok: boolean; errorMessage?: string }>;
+  onMarkChatRead: () => void;
+  onMarkAlertsRead: () => void;
   notifications: StoreNotification[];
   language: AppLanguage;
   onMarkRead: (id: string) => void;
   onMarkAllRead: () => void;
   onDeleteNotifications: (ids: string[]) => void;
-  onOpenOrders: () => void;
+  onOpenOrders: (orderId?: string) => void;
   onOpenFlashSale: () => void;
+  onOpenProduct?: (productId: string) => void;
 }
 
 function NotificationItemCard({
@@ -189,9 +195,13 @@ export default function MessagesPage({
   store,
   currentUser,
   chatMessages,
+  unreadChatCount,
+  unreadAlertsCount,
   guestChatPhone = "",
   onUpdateGuestChatIdentity,
   onSendChatMessage,
+  onMarkChatRead,
+  onMarkAlertsRead,
   notifications,
   language,
   onMarkRead,
@@ -199,6 +209,7 @@ export default function MessagesPage({
   onDeleteNotifications,
   onOpenOrders,
   onOpenFlashSale,
+  onOpenProduct,
 }: MessagesPageProps) {
   const t = getTranslations(language);
   const [activeSurface, setActiveSurface] = useState<"chat" | "alerts">("chat");
@@ -236,6 +247,7 @@ export default function MessagesPage({
   const [isSending, setIsSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
+  const composerTextareaRef = useRef<HTMLTextAreaElement>(null);
 
   // Notifications view state
   const [filter, setFilter] = useState<"all" | "order" | "promo">("all");
@@ -265,6 +277,27 @@ export default function MessagesPage({
     }
   }, [sortedChatMessages.length, activeSurface]);
 
+  // Messenger-style immediate unread clearing when viewing Live Chat or Alerts & Updates
+  useEffect(() => {
+    if (activeSurface === "chat" && unreadChatCount > 0) {
+      onMarkChatRead();
+    }
+  }, [activeSurface, unreadChatCount, onMarkChatRead]);
+
+  useEffect(() => {
+    if (activeSurface === "alerts" && unreadAlertsCount > 0) {
+      onMarkAlertsRead();
+    }
+  }, [activeSurface, unreadAlertsCount, onMarkAlertsRead]);
+
+  // Smooth auto-expanding height for multiline textarea up to max-h-32 (128px)
+  useEffect(() => {
+    const el = composerTextareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 128)}px`;
+  }, [draftText, activeSurface]);
+
   const handleSaveGuestIdentity = (e: React.FormEvent) => {
     e.preventDefault();
     const cleanName = guestName.trim();
@@ -284,8 +317,7 @@ export default function MessagesPage({
     onUpdateGuestChatIdentity?.({ name: cleanName, phone: cleanPhone });
   };
 
-  const handleSend = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSend = async () => {
     const text = draftText.trim();
     if (!text || isSending) return;
     if (!effectiveCustomerName || !effectiveCustomerPhone) {
@@ -311,7 +343,7 @@ export default function MessagesPage({
     }
   };
 
-  const unreadCount = notifications.filter((n) => !n.read).length;
+  const unreadCount = unreadAlertsCount;
   const filtered = notifications.filter((n) =>
     filter === "all" ? true : n.category === filter
   );
@@ -358,7 +390,12 @@ export default function MessagesPage({
       <div className="bg-white rounded-xl border border-zinc-200/80 p-1.5 grid grid-cols-2 gap-1.5 shadow-xs">
         <button
           type="button"
-          onClick={() => setActiveSurface("chat")}
+          onClick={() => {
+            setActiveSurface("chat");
+            if (unreadChatCount > 0) {
+              onMarkChatRead();
+            }
+          }}
           className={`h-10 rounded-lg text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors ${
             activeSurface === "chat"
               ? "bg-brand text-brand-fg shadow-xs"
@@ -367,11 +404,27 @@ export default function MessagesPage({
         >
           <MessageCircle className="w-4 h-4 shrink-0" />
           <span>{t.liveChatTab}</span>
+          {unreadChatCount > 0 && (
+            <span
+              className={`min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold inline-flex items-center justify-center tabular-nums ${
+                activeSurface === "chat"
+                  ? "bg-white text-zinc-950"
+                  : "bg-[#EF4444] text-white"
+              }`}
+            >
+              {unreadChatCount}
+            </span>
+          )}
         </button>
 
         <button
           type="button"
-          onClick={() => setActiveSurface("alerts")}
+          onClick={() => {
+            setActiveSurface("alerts");
+            if (unreadAlertsCount > 0) {
+              onMarkAlertsRead();
+            }
+          }}
           className={`h-10 rounded-lg text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors ${
             activeSurface === "alerts"
               ? "bg-brand text-brand-fg shadow-xs"
@@ -490,7 +543,7 @@ export default function MessagesPage({
                       {storeDisplayName}
                     </span>
                     <div className="max-w-[85%] sm:max-w-[74%] px-3.5 py-2.5 text-xs sm:text-sm leading-relaxed break-words shadow-xs bg-white border border-zinc-200 text-zinc-900 rounded-2xl rounded-bl-sm">
-                      <p className="whitespace-pre-line">
+                      <p className="whitespace-pre-wrap break-words">
                         {store.autoWelcomeMessage.trim()}
                       </p>
                     </div>
@@ -545,7 +598,7 @@ export default function MessagesPage({
                           : "bg-white border border-zinc-200 text-zinc-900 rounded-2xl rounded-bl-sm"
                       }`}
                     >
-                      <p className="whitespace-pre-line">{msg.message}</p>
+                      <p className="whitespace-pre-wrap break-words">{msg.message}</p>
                     </div>
                     {timeStr && (
                       <span className="text-[10px] text-zinc-400 mt-0.5 px-1 tabular-nums">
@@ -565,23 +618,29 @@ export default function MessagesPage({
             </div>
           )}
 
-          {/* Sticky Composer Input Bar */}
-          <form
-            onSubmit={handleSend}
-            className="p-2.5 sm:p-3 border-t border-zinc-200 bg-white flex items-center gap-2"
-          >
-            <input
-              type="text"
+          {/* Sticky Multiline Composer Bar (Enter inserts new line; Send button or Ctrl/Cmd+Enter sends) */}
+          <div className="p-2.5 sm:p-3 border-t border-zinc-200 bg-white flex items-end gap-2">
+            <textarea
+              ref={composerTextareaRef}
+              rows={1}
+              enterKeyHint="enter"
               value={draftText}
               onChange={(e) => setDraftText(e.target.value)}
+              onKeyDown={(e) => {
+                if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+                  e.preventDefault();
+                  void handleSend();
+                }
+              }}
               placeholder={t.liveChatPlaceholder}
               disabled={isSending}
-              className="flex-1 min-w-0 h-10 px-3.5 rounded-xl border border-zinc-300 bg-[#fafafa] focus:bg-white text-xs sm:text-sm text-zinc-900 focus:border-brand outline-none transition-colors"
+              className="flex-1 min-w-0 min-h-[40px] max-h-32 py-2.5 px-3.5 rounded-xl border border-zinc-300 bg-[#fafafa] focus:bg-white text-xs sm:text-sm text-zinc-900 focus:border-brand outline-none transition-colors resize-none overflow-y-auto leading-snug"
             />
             <button
-              type="submit"
+              type="button"
+              onClick={() => void handleSend()}
               disabled={isSending || !draftText.trim()}
-              className="h-10 px-4 rounded-xl bg-brand hover:bg-brand-hover text-brand-fg text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-45 shrink-0"
+              className="h-10 px-4 rounded-xl bg-[#F85606] hover:bg-[#e04c05] text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-45 shrink-0 cursor-pointer"
             >
               {isSending ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -590,7 +649,7 @@ export default function MessagesPage({
               )}
               <span className="hidden sm:inline">{t.liveChatSend}</span>
             </button>
-          </form>
+          </div>
         </section>
       ) : (
         /* ALERTS & ORDER NOTIFICATIONS TAB */
@@ -727,8 +786,10 @@ export default function MessagesPage({
                         return;
                       }
                       onMarkRead(item.id);
-                      if (isOrder) {
-                        onOpenOrders();
+                      if (item.orderId || isOrder) {
+                        onOpenOrders(item.orderId);
+                      } else if (item.productId && onOpenProduct) {
+                        onOpenProduct(item.productId);
                       } else if (item.title.toLowerCase().includes("flash")) {
                         onOpenFlashSale();
                       }

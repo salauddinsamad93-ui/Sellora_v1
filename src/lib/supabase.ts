@@ -3120,6 +3120,48 @@ function persistLocallyReadNotificationIds(storeId: string, ids: string[]): void
   }
 }
 
+function isChatLikeNotificationRow(row: Record<string, unknown>): boolean {
+  const rawType = pickString(
+    row.type,
+    row.category,
+    row.notification_type
+  ).toLowerCase();
+  if (
+    rawType === "chat" ||
+    rawType === "message" ||
+    rawType === "messages" ||
+    rawType === "live_chat" ||
+    rawType === "seller_reply" ||
+    rawType === "chat_reply"
+  ) {
+    return true;
+  }
+
+  const hasOrderOrProductRef = Boolean(
+    pickString(row.order_id, row.order_code, row.product_id)
+  );
+  if (hasOrderOrProductRef) return false;
+
+  const title = pickString(row.title, row.subject).toLowerCase();
+  const body = pickString(row.message, row.body, row.description).toLowerCase();
+  const combined = `${title} ${body}`;
+  const hasNonChatEvent =
+    /\b(order|ord-|return|refund|flash|promo|coupon|review|delivery|shipped|cancel|confirm)\b|অর্ডার|রিটার্ন|রিফান্ড|ফ্ল্যাশ|কুপন|ডেলিভারি|রিভিউ/.test(
+      combined
+    );
+  if (hasNonChatEvent) return false;
+
+  if (
+    /\b(new chat|chat reply|chat message|live chat|seller reply|seller message|replied to your chat)\b|নতুন মেসেজ|সেলার মেসেজ|চ্যাট/.test(
+      title
+    )
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
 function normalizeNotificationType(
   raw: unknown
 ): CustomerNotificationRecord["type"] {
@@ -3196,8 +3238,10 @@ export async function fetchStoreNotificationsFromSupabase(params: {
       }
 
       const rows = Array.isArray(data) ? (data as Record<string, unknown>[]) : [];
-      const matched = rows.filter((row) =>
-        notificationMatchesCustomer(row, params.customerPhone)
+      const matched = rows.filter(
+        (row) =>
+          !isChatLikeNotificationRow(row) &&
+          notificationMatchesCustomer(row, params.customerPhone)
       );
       return {
         notifications: sortRowsNewestFirst(matched).map((row) =>
@@ -3232,7 +3276,7 @@ export async function fetchStoreNotificationsFromSupabase(params: {
       errorMessage?: string | null;
     };
     const rows = Array.isArray(payload.notifications)
-      ? payload.notifications
+      ? payload.notifications.filter((row) => !isChatLikeNotificationRow(row))
       : [];
     return {
       notifications: sortRowsNewestFirst(rows).map((row) =>
@@ -3336,8 +3380,41 @@ export async function createStoreNotificationInSupabase(input: {
   }
 }
 
+function getReadMessagesStorageKey(storeId: string): string {
+  return `vexiso_read_chat_msgs_${storeId || "default"}`;
+}
+
+function readLocallyReadMessageIds(storeId: string): Set<string> {
+  if (typeof window === "undefined") return new Set();
+  try {
+    const raw = window.localStorage.getItem(getReadMessagesStorageKey(storeId));
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? new Set(parsed.filter((id): id is string => typeof id === "string"))
+      : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function persistLocallyReadMessageIds(storeId: string, ids: string[]): void {
+  if (typeof window === "undefined" || ids.length === 0) return;
+  try {
+    const existing = readLocallyReadMessageIds(storeId);
+    ids.forEach((id) => existing.add(id));
+    window.localStorage.setItem(
+      getReadMessagesStorageKey(storeId),
+      JSON.stringify(Array.from(existing).slice(-250))
+    );
+  } catch {
+    // ignore storage errors
+  }
+}
+
 function normalizeStoreMessageRow(
-  row: Record<string, unknown>
+  row: Record<string, unknown>,
+  localReadSet: Set<string> = new Set()
 ): StoreMessageRecord {
   const roleRaw = pickString(row.sender_role).toLowerCase();
   const sender_role: StoreMessageRecord["sender_role"] =
@@ -3346,17 +3423,20 @@ function normalizeStoreMessageRow(
       : roleRaw === "system"
       ? "system"
       : "seller";
+  const id =
+    pickString(row.id) ||
+    `msg-${pickString(row.created_at)}-${Math.random()
+      .toString(36)
+      .slice(2, 7)}`;
+  const isReadDb = Boolean(row.is_read ?? row.read);
   return {
-    id:
-      pickString(row.id) ||
-      `msg-${pickString(row.created_at)}-${Math.random()
-        .toString(36)
-        .slice(2, 7)}`,
+    id,
     store_id: pickString(row.store_id),
     customer_name: pickString(row.customer_name) || "Customer",
     customer_phone: pickString(row.customer_phone),
     sender_role,
     message: pickString(row.message, row.body),
+    is_read: isReadDb || localReadSet.has(id),
     created_at: pickString(row.created_at) || new Date().toISOString(),
   };
 }
@@ -3367,6 +3447,7 @@ export async function fetchStoreMessagesFromSupabase(params: {
 }): Promise<{ messages: StoreMessageRecord[]; errorMessage: string | null }> {
   const storeId = params.storeId.trim();
   if (!storeId) return { messages: [], errorMessage: null };
+  const localReadSet = readLocallyReadMessageIds(storeId);
 
   if (supabase) {
     try {
@@ -3387,7 +3468,9 @@ export async function fetchStoreMessagesFromSupabase(params: {
         notificationMatchesCustomer(row, params.customerPhone)
       );
       return {
-        messages: sortRowsNewestFirst(matched).map(normalizeStoreMessageRow),
+        messages: sortRowsNewestFirst(matched).map((row) =>
+          normalizeStoreMessageRow(row, localReadSet)
+        ),
         errorMessage: null,
       };
     } catch (err) {
@@ -3418,7 +3501,9 @@ export async function fetchStoreMessagesFromSupabase(params: {
     };
     const rows = Array.isArray(payload.messages) ? payload.messages : [];
     return {
-      messages: sortRowsNewestFirst(rows).map(normalizeStoreMessageRow),
+      messages: sortRowsNewestFirst(rows).map((row) =>
+        normalizeStoreMessageRow(row, localReadSet)
+      ),
       errorMessage: payload.errorMessage || null,
     };
   } catch (err) {
@@ -3427,6 +3512,41 @@ export async function fetchStoreMessagesFromSupabase(params: {
       errorMessage:
         err instanceof Error ? err.message : "Failed to fetch store messages.",
     };
+  }
+}
+
+export async function markStoreMessagesReadInSupabase(
+  storeId: string,
+  messageIds: string[]
+): Promise<void> {
+  const cleanStoreId = storeId.trim();
+  const ids = messageIds.filter((id) => typeof id === "string" && id.trim());
+  if (!cleanStoreId || ids.length === 0) return;
+
+  persistLocallyReadMessageIds(cleanStoreId, ids);
+
+  if (supabase) {
+    try {
+      await supabase
+        .from("store_messages")
+        .update({ is_read: true })
+        .eq("store_id", cleanStoreId)
+        .in("id", ids);
+    } catch {
+      // local read state already persisted
+    }
+    return;
+  }
+
+  try {
+    await fetch("/api/messages", {
+      method: "PATCH",
+      cache: "no-store",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ store_id: cleanStoreId, ids }),
+    });
+  } catch {
+    // local read state already persisted
   }
 }
 

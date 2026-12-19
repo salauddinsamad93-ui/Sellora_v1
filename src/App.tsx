@@ -65,6 +65,7 @@ import {
   fetchStoreNotificationsFromSupabase,
   getProductImageUrl,
   incrementLandingPageViewsInSupabase,
+  markStoreMessagesReadInSupabase,
   markStoreNotificationsReadInSupabase,
   readCachedStoreTheme,
   RESOLVED_SUPABASE_URL,
@@ -780,11 +781,12 @@ export default function App() {
   useEffect(() => {
     if (view !== "messages" || !activeStore.id) return;
     void loadStoreMessages();
+    void loadStoreNotifications();
     const timer = window.setInterval(() => {
       void loadStoreMessages();
     }, 4000);
     return () => window.clearInterval(timer);
-  }, [view, activeStore.id, loadStoreMessages]);
+  }, [view, activeStore.id, loadStoreMessages, loadStoreNotifications]);
 
   const handleSendChatMessage = useCallback(
     async (payload: {
@@ -842,6 +844,31 @@ export default function App() {
       void markStoreNotificationsReadInSupabase(activeStore.id, unreadIds);
     }
   }, [storeNotifications, activeStore.id]);
+
+  // Ensure any new notifications fetched while the Bell drawer is open immediately clear
+  useEffect(() => {
+    if (notificationsOpen && storeNotifications.some((n) => !n.read)) {
+      handleMarkAllStoreNotificationsRead();
+    }
+  }, [
+    notificationsOpen,
+    storeNotifications,
+    handleMarkAllStoreNotificationsRead,
+  ]);
+
+  const handleMarkUnreadChatMessagesRead = useCallback(() => {
+    const unreadIds = storeMessages
+      .filter((m) => m.sender_role === "seller" && m.is_read === false)
+      .map((m) => m.id);
+    if (unreadIds.length === 0) return;
+    const idSet = new Set(unreadIds);
+    setStoreMessages((prev) =>
+      prev.map((m) => (idSet.has(m.id) ? { ...m, is_read: true } : m))
+    );
+    if (activeStore.id) {
+      void markStoreMessagesReadInSupabase(activeStore.id, unreadIds);
+    }
+  }, [storeMessages, activeStore.id]);
 
   // Global "Find Similar" Sheet Source Product (triggered from PDP pill OR long-press anywhere)
   const [similarSourceProduct, setSimilarSourceProduct] =
@@ -1429,21 +1456,11 @@ export default function App() {
     []
   );
 
-  const readMsgStorageKey = useMemo(
-    () => `vexiso_read_msgs_${activeStore.id || tenantSlugKey}`,
-    [activeStore.id, tenantSlugKey]
-  );
   const dismissedMsgStorageKey = useMemo(
     () => `vexiso_dismissed_msgs_${activeStore.id || tenantSlugKey}`,
     [activeStore.id, tenantSlugKey]
   );
 
-  const [readDbMessageIds, setReadDbMessageIds] = useState<string[]>(() =>
-    readStorage<string[]>(
-      `vexiso_read_msgs_${initialCachedTheme?.id || tenantSlugKey}`,
-      []
-    )
-  );
   const [dismissedDbMessageIds, setDismissedDbMessageIds] = useState<string[]>(
     () =>
       readStorage<string[]>(
@@ -1453,28 +1470,8 @@ export default function App() {
   );
 
   useEffect(() => {
-    setReadDbMessageIds(readStorage<string[]>(readMsgStorageKey, []));
-  }, [readMsgStorageKey]);
-
-  useEffect(() => {
     setDismissedDbMessageIds(readStorage<string[]>(dismissedMsgStorageKey, []));
   }, [dismissedMsgStorageKey]);
-
-  const markDbMessagesRead = useCallback(
-    (ids: string[]) => {
-      if (ids.length === 0) return;
-      setReadDbMessageIds((prev) => {
-        const next = Array.from(new Set([...prev, ...ids])).slice(-200);
-        try {
-          localStorage.setItem(readMsgStorageKey, JSON.stringify(next));
-        } catch {
-          // ignore
-        }
-        return next;
-      });
-    },
-    [readMsgStorageKey]
-  );
 
   const dismissDbMessages = useCallback(
     (ids: string[]) => {
@@ -2092,13 +2089,22 @@ export default function App() {
 
   const handleDeleteNotifications = useCallback(
     (ids: string[]) => {
-      const dbIds = ids.filter((id) => id.startsWith("dbmsg-"));
-      const localIds = new Set(ids.filter((id) => !id.startsWith("dbmsg-")));
-      if (dbIds.length > 0) {
-        dismissDbMessages(dbIds);
-      }
-      if (localIds.size > 0) {
-        setNotifications((prev) => prev.filter((n) => !localIds.has(n.id)));
+      if (ids.length === 0) return;
+      dismissDbMessages(ids);
+      const idSet = new Set(ids);
+      const unreadDeleted = storeNotifications
+        .filter((n) => idSet.has(n.id) && !n.read)
+        .map((n) => n.id);
+      if (unreadDeleted.length > 0) {
+        setStoreNotifications((prev) =>
+          prev.map((n) => (idSet.has(n.id) ? { ...n, read: true } : n))
+        );
+        if (activeStore.id) {
+          void markStoreNotificationsReadInSupabase(
+            activeStore.id,
+            unreadDeleted
+          );
+        }
       }
       showToast(
         language === "bn"
@@ -2106,7 +2112,13 @@ export default function App() {
           : `Deleted ${ids.length} notification${ids.length === 1 ? "" : "s"}`
       );
     },
-    [dismissDbMessages, showToast, language]
+    [
+      dismissDbMessages,
+      storeNotifications,
+      activeStore.id,
+      showToast,
+      language,
+    ]
   );
 
   const requireAuthOrProceedCheckout = () => {
@@ -2828,59 +2840,51 @@ export default function App() {
       ? "sm:grid-cols-2 lg:grid-cols-3"
       : "sm:grid-cols-2";
 
-  const mergedMessages = useMemo<StoreNotification[]>(() => {
-    const readSet = new Set(readDbMessageIds);
+  const visibleStoreNotifications = useMemo(() => {
     const dismissedSet = new Set(dismissedDbMessageIds);
+    return storeNotifications.filter((n) => !dismissedSet.has(n.id));
+  }, [storeNotifications, dismissedDbMessageIds]);
 
-    const dbMapped: StoreNotification[] = storeMessages
-      .filter((msg) => msg.sender_role !== "customer")
-      .map((msg) => {
-        const dbId = `dbmsg-${msg.id}`;
-        const createdDate = new Date(msg.created_at);
-        const timeLabel = Number.isNaN(createdDate.getTime())
-          ? "Recent"
-          : createdDate.toLocaleDateString(
-              language === "bn" ? "bn-BD" : "en-GB",
-              {
-                day: "2-digit",
-                month: "short",
-              }
-            );
-        return {
-          id: dbId,
-          category: "order" as const,
-          prefKey: "orderUpdates" as const,
-          title:
-            msg.sender_role === "seller"
-              ? activeStore.name || (language === "bn" ? "সেলার মেসেজ" : "Seller Message")
-              : language === "bn"
-              ? "অর্ডার আপডেট"
-              : "Order Update",
-          body: msg.message,
-          timeLabel,
-          createdAt: msg.created_at,
-          read: readSet.has(dbId),
-        };
-      })
-      .filter((item) => !dismissedSet.has(item.id));
-
-    return [...dbMapped, ...notifications].sort((a, b) => {
-      const ta = a.createdAt ? new Date(a.createdAt).getTime() : 0;
-      const tb = b.createdAt ? new Date(b.createdAt).getTime() : 0;
-      return tb - ta;
+  const alertsFeed = useMemo<StoreNotification[]>(() => {
+    return visibleStoreNotifications.map((n) => {
+      const createdDate = new Date(n.created_at);
+      const timeLabel = Number.isNaN(createdDate.getTime())
+        ? "Recent"
+        : createdDate.toLocaleDateString(
+            language === "bn" ? "bn-BD" : "en-GB",
+            {
+              day: "2-digit",
+              month: "short",
+            }
+          );
+      return {
+        id: n.id,
+        category: n.type === "promo" ? ("promo" as const) : ("order" as const),
+        title: n.title,
+        body: n.message,
+        timeLabel,
+        createdAt: n.created_at,
+        read: n.read,
+        orderId: n.order_id,
+        productId: n.product_id,
+      };
     });
-  }, [
-    storeMessages,
-    notifications,
-    readDbMessageIds,
-    dismissedDbMessageIds,
-    activeStore.name,
-    language,
-  ]);
+  }, [visibleStoreNotifications, language]);
 
   const cartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
-  const unreadMessagesCount = mergedMessages.filter((n) => !n.read).length;
-  const unreadBellCount = storeNotifications.filter((n) => !n.read).length;
+  const unreadChatCount = useMemo(
+    () =>
+      storeMessages.filter(
+        (m) => m.sender_role === "seller" && m.is_read === false
+      ).length,
+    [storeMessages]
+  );
+  const unreadAlertsCount = useMemo(
+    () => visibleStoreNotifications.filter((n) => !n.read).length,
+    [visibleStoreNotifications]
+  );
+  const unreadBellCount = unreadAlertsCount;
+  const unreadMessagesCount = unreadChatCount + unreadAlertsCount;
 
   const activeBottomTab: BottomNavTab = cartOpen
     ? "cart"
@@ -3049,9 +3053,10 @@ export default function App() {
         unreadNotificationsCount={unreadBellCount}
         language={language}
         onOpenSearchPage={handleOpenSearchPage}
-        onOpenNotifications={() =>
-          pushNavState({ notificationsOpen: true, cartOpen: false })
-        }
+        onOpenNotifications={() => {
+          handleMarkAllStoreNotificationsRead();
+          pushNavState({ notificationsOpen: true, cartOpen: false });
+        }}
         onGoHome={goHome}
         onOpenImageSearch={() =>
           pushNavState({ imageSearchOpen: true, notificationsOpen: false })
@@ -3212,45 +3217,32 @@ export default function App() {
             store={activeStore}
             currentUser={currentUser}
             chatMessages={storeMessages}
+            unreadChatCount={unreadChatCount}
+            unreadAlertsCount={unreadAlertsCount}
             guestChatPhone={guestChatPhone}
             onUpdateGuestChatIdentity={({ phone }) => {
               setGuestChatPhone(phone);
             }}
             onSendChatMessage={handleSendChatMessage}
-            notifications={mergedMessages}
+            onMarkChatRead={handleMarkUnreadChatMessagesRead}
+            onMarkAlertsRead={handleMarkAllStoreNotificationsRead}
+            notifications={alertsFeed}
             language={language}
-            onMarkRead={(id) => {
-              if (id.startsWith("dbmsg-")) {
-                markDbMessagesRead([id]);
-                return;
-              }
-              setNotifications((prev) =>
-                prev.map((n) => (n.id === id ? { ...n, read: true } : n))
-              );
-            }}
-            onMarkAllRead={() => {
-              const dbIds = mergedMessages
-                .filter((n) => n.id.startsWith("dbmsg-") && !n.read)
-                .map((n) => n.id);
-              if (dbIds.length > 0) {
-                markDbMessagesRead(dbIds);
-              }
-              setNotifications((prev) =>
-                prev.map((n) => ({ ...n, read: true }))
-              );
-            }}
+            onMarkRead={handleMarkStoreNotificationRead}
+            onMarkAllRead={handleMarkAllStoreNotificationsRead}
             onDeleteNotifications={handleDeleteNotifications}
-            onOpenOrders={() => {
+            onOpenOrders={(orderId) => {
               pushNavState(
                 {
                   view: "account",
                   accountInitialOrderFilter: "all",
-                  expandedOrderId: null,
+                  expandedOrderId: orderId || null,
                 },
                 { scrollTop: true }
               );
             }}
             onOpenFlashSale={handleOpenFlashSaleMore}
+            onOpenProduct={handleOpenProductById}
           />
         )}
 
@@ -3689,7 +3681,7 @@ export default function App() {
       {/* Customer In-App Notification Drawer (Supabase store_notifications) */}
       <NotificationsDrawer
         isOpen={notificationsOpen}
-        notifications={storeNotifications}
+        notifications={visibleStoreNotifications}
         isLoading={isLoadingStoreNotifications}
         language={language}
         onClose={closeOverlayCleanly}
