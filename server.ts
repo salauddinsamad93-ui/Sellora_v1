@@ -1217,6 +1217,73 @@ async function startServer() {
     }
   });
 
+  app.patch("/api/return-requests", async (req, res) => {
+    const supabase = getServerSupabase();
+    const body = req.body as Record<string, unknown> | undefined;
+    if (
+      !supabase ||
+      !body ||
+      typeof body.store_id !== "string" ||
+      !body.store_id.trim() ||
+      typeof body.order_code !== "string" ||
+      !body.order_code.trim() ||
+      typeof body.reason !== "string" ||
+      !body.reason.trim()
+    ) {
+      res.status(400).json({
+        ok: false,
+        error: "Missing store_id, order_code, or reason in return request update.",
+      });
+      return;
+    }
+
+    const updates: Record<string, unknown> = {
+      reason: body.reason.trim(),
+      proof_images: Array.isArray(body.proof_images) ? body.proof_images : [],
+      status: "Pending",
+    };
+    if (typeof body.request_type === "string" && body.request_type.trim()) {
+      updates.request_type = body.request_type.trim();
+    }
+    if (body.refund_method !== undefined) {
+      updates.refund_method = body.refund_method || null;
+    }
+    if (body.refund_account !== undefined) {
+      updates.refund_account = body.refund_account || null;
+    }
+
+    try {
+      let query = supabase
+        .from("return_requests")
+        .update(updates)
+        .eq("store_id", body.store_id.trim());
+
+      if (typeof body.id === "string" && body.id.trim()) {
+        query = query.eq("id", body.id.trim());
+      } else {
+        query = query.eq("order_code", body.order_code.trim());
+      }
+
+      const { data, error } = await query.select("*");
+      if (error) {
+        res.status(400).json({ ok: false, error: error.message });
+        return;
+      }
+      res.json({
+        ok: true,
+        request: Array.isArray(data) && data.length > 0 ? data[0] : body,
+      });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error:
+          err instanceof Error
+            ? err.message
+            : "Failed to update return request.",
+      });
+    }
+  });
+
   // Live Supabase Landing Pages Endpoints
   app.get("/api/landing-page", async (req, res) => {
     setNoCacheHeaders(res);

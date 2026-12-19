@@ -245,6 +245,29 @@ export interface TranslationDictionary {
   submitReturnRequest: string;
   submittingReturnRequest: string;
   returnRequestSuccess: string;
+  returnRequestUpdatedSuccess: string;
+  returnTypeLabel: string;
+  returnTypeReturn: string;
+  returnTypeRefund: string;
+  returnTypeBoth: string;
+  refundMethodLabel: string;
+  refundMethodPlaceholder: string;
+  refundMethodOptional: string;
+  refundAccountLabel: string;
+  refundAccountPlaceholder: string;
+  updateAndResubmitBtn: string;
+  updatingReturnRequest: string;
+  needInfoPrompt: string;
+  sellerNoteLabel: string;
+  rejectedNotePrefix: string;
+  refundedAmountLabel: string;
+  refundTrxIdLabel: string;
+  returnStatusPending: string;
+  returnStatusNeedInfo: string;
+  returnStatusApproved: string;
+  returnStatusRefunded: string;
+  returnStatusNotEligible: string;
+  returnStatusRejected: string;
 
   // Live Chat (Messenger-style)
   liveChatTab: string;
@@ -571,6 +594,30 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
     submitReturnRequest: "Submit Return Request",
     submittingReturnRequest: "Submitting Request...",
     returnRequestSuccess: "Return & refund request sent to seller!",
+    returnRequestUpdatedSuccess: "Return & refund request updated and resubmitted!",
+    returnTypeLabel: "Request Type",
+    returnTypeReturn: "Return",
+    returnTypeRefund: "Refund",
+    returnTypeBoth: "Return & Refund",
+    refundMethodLabel: "Refund Method (Optional)",
+    refundMethodPlaceholder: "Select bKash / Nagad / Rocket",
+    refundMethodOptional: "Not specified (Optional)",
+    refundAccountLabel: "Refund Account Number (Optional)",
+    refundAccountPlaceholder: "e.g. 017XXXXXXXX",
+    updateAndResubmitBtn: "Update & Resubmit",
+    updatingReturnRequest: "Resubmitting...",
+    needInfoPrompt:
+      "The seller requested additional information. Please update your details or photos and resubmit.",
+    sellerNoteLabel: "Seller Note",
+    rejectedNotePrefix: "Seller explanation",
+    refundedAmountLabel: "Refunded",
+    refundTrxIdLabel: "TrxID",
+    returnStatusPending: "Pending",
+    returnStatusNeedInfo: "Need Info",
+    returnStatusApproved: "Approved",
+    returnStatusRefunded: "Refunded",
+    returnStatusNotEligible: "Not Eligible",
+    returnStatusRejected: "Rejected",
 
     liveChatTab: "Live Chat",
     alertsTab: "Alerts & Updates",
@@ -898,6 +945,30 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
     submitReturnRequest: "রিটার্ন অনুরোধ জমা দিন",
     submittingReturnRequest: "জমা হচ্ছে...",
     returnRequestSuccess: "রিটার্ন ও রিফান্ড অনুরোধ বিক্রেতার কাছে পাঠানো হয়েছে!",
+    returnRequestUpdatedSuccess: "রিটার্ন ও রিফান্ড অনুরোধ আপডেট করে পুনরায় জমা দেওয়া হয়েছে!",
+    returnTypeLabel: "অনুরোধের ধরন",
+    returnTypeReturn: "রিটার্ন",
+    returnTypeRefund: "রিফান্ড",
+    returnTypeBoth: "রিটার্ন ও রিফান্ড",
+    refundMethodLabel: "রিফান্ড মাধ্যম (ঐচ্ছিক)",
+    refundMethodPlaceholder: "বিকাশ / নগদ / রকেট নির্বাচন করুন",
+    refundMethodOptional: "উল্লেখ নেই (ঐচ্ছিক)",
+    refundAccountLabel: "রিফান্ড অ্যাকাউন্ট নম্বর (ঐচ্ছিক)",
+    refundAccountPlaceholder: "যেমন: 017XXXXXXXX",
+    updateAndResubmitBtn: "আপডেট ও পুনরায় জমা দিন",
+    updatingReturnRequest: "পুনরায় জমা হচ্ছে...",
+    needInfoPrompt:
+      "বিক্রেতা অতিরিক্ত তথ্য চেয়েছেন। অনুগ্রহ করে তথ্য বা ছবি আপডেট করে আবার জমা দিন।",
+    sellerNoteLabel: "বিক্রেতার নোট",
+    rejectedNotePrefix: "বিক্রেতার ব্যাখ্যা",
+    refundedAmountLabel: "রিফান্ড সম্পন্ন",
+    refundTrxIdLabel: "TrxID",
+    returnStatusPending: "পেন্ডিং",
+    returnStatusNeedInfo: "তথ্য প্রয়োজন",
+    returnStatusApproved: "অনুমোদিত",
+    returnStatusRefunded: "রিফান্ডেড",
+    returnStatusNotEligible: "প্রযোজ্য নয়",
+    returnStatusRejected: "প্রত্যাখ্যাত",
 
     liveChatTab: "লাইভ চ্যাট",
     alertsTab: "অ্যালার্ট ও আপডেট",

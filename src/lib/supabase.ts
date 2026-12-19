@@ -3555,10 +3555,73 @@ export async function uploadReturnProofImageToSupabase(
   return { ok: true, url: processed.dataUrl };
 }
 
+function normalizeReturnRequestRow(
+  row: Record<string, unknown>,
+  fallback?: Partial<ReturnRequestRecord>
+): ReturnRequestRecord {
+  const refundAmount = pickOptionalNumber(
+    row.refund_amount,
+    row.refunded_amount,
+    fallback?.refund_amount
+  );
+
+  return {
+    id: pickString(row.id, fallback?.id) || undefined,
+    store_id: pickString(row.store_id, fallback?.store_id),
+    order_id: pickString(row.order_id, fallback?.order_id),
+    order_code: pickString(row.order_code, fallback?.order_code),
+    customer_name: pickString(row.customer_name, fallback?.customer_name),
+    customer_phone: pickString(row.customer_phone, fallback?.customer_phone),
+    product_name: pickString(row.product_name, fallback?.product_name),
+    request_type:
+      pickString(row.request_type, row.type, fallback?.request_type) || "Return",
+    refund_method:
+      pickString(row.refund_method, row.payment_method, fallback?.refund_method) ||
+      undefined,
+    refund_account:
+      pickString(
+        row.refund_account,
+        row.refund_account_number,
+        row.account_number,
+        fallback?.refund_account
+      ) || undefined,
+    reason: pickString(row.reason, fallback?.reason),
+    proof_images: Array.isArray(row.proof_images)
+      ? (row.proof_images as string[])
+      : fallback?.proof_images || [],
+    status: pickString(row.status, fallback?.status) || "Pending",
+    seller_note:
+      pickString(row.seller_note, row.admin_note, row.note, fallback?.seller_note) ||
+      undefined,
+    refund_amount: refundAmount !== null ? refundAmount : undefined,
+    refund_trx_id:
+      pickString(
+        row.refund_trx_id,
+        row.trx_id,
+        row.transaction_id,
+        fallback?.refund_trx_id
+      ) || undefined,
+    created_at:
+      pickString(row.created_at, fallback?.created_at) ||
+      new Date().toISOString(),
+    updated_at: pickString(row.updated_at, fallback?.updated_at) || undefined,
+  };
+}
+
+function isMissingColumnSchemaError(message?: string): boolean {
+  if (!message) return false;
+  const lower = message.toLowerCase();
+  return (
+    lower.includes("could not find") ||
+    lower.includes("schema cache") ||
+    (lower.includes("column") && lower.includes("does not exist"))
+  );
+}
+
 export async function createReturnRequestInSupabase(
   input: ReturnRequestRecord
 ): Promise<{ ok: boolean; request?: ReturnRequestRecord; errorMessage?: string }> {
-  const payload = {
+  const basePayload = {
     store_id: input.store_id.trim(),
     order_id: input.order_id.trim(),
     order_code: input.order_code.trim(),
@@ -3569,26 +3632,57 @@ export async function createReturnRequestInSupabase(
     proof_images: Array.isArray(input.proof_images) ? input.proof_images : [],
   };
 
-  if (!payload.store_id || !payload.order_code || !payload.reason) {
+  if (!basePayload.store_id || !basePayload.order_code || !basePayload.reason) {
     return { ok: false, errorMessage: "Missing required return request details." };
   }
 
-  if (payload.proof_images.length < 2 || payload.proof_images.length > 4) {
+  if (basePayload.proof_images.length < 2 || basePayload.proof_images.length > 4) {
     return {
       ok: false,
       errorMessage: "Between 2 and 4 verification photos are required.",
     };
   }
 
+  const requestType = (input.request_type || "Return").trim() || "Return";
+  const wantsRefund = /refund/i.test(requestType);
+  const refundMethod = wantsRefund ? input.refund_method?.trim() || undefined : undefined;
+  const refundAccount = wantsRefund ? input.refund_account?.trim() || undefined : undefined;
+
+  const fullPayload: Record<string, unknown> = {
+    ...basePayload,
+    request_type: requestType,
+    status: "Pending",
+  };
+  if (refundMethod) fullPayload.refund_method = refundMethod;
+  if (refundAccount) fullPayload.refund_account = refundAccount;
+
+  const fallbackRecord: Partial<ReturnRequestRecord> = {
+    ...basePayload,
+    request_type: requestType,
+    refund_method: refundMethod,
+    refund_account: refundAccount,
+    status: "Pending",
+  };
+
   let saved: ReturnRequestRecord | undefined;
   let errorMsg: string | undefined;
 
   if (supabase) {
     try {
-      const { data, error } = await supabase
+      let { data, error } = await supabase
         .from("return_requests")
-        .insert([payload])
+        .insert([fullPayload])
         .select("*");
+
+      if (error && isMissingColumnSchemaError(error.message)) {
+        const retry = await supabase
+          .from("return_requests")
+          .insert([basePayload])
+          .select("*");
+        data = retry.data;
+        error = retry.error;
+      }
+
       if (error) {
         errorMsg = formatSupabaseErrorMessage(error);
       } else {
@@ -3597,26 +3691,8 @@ export async function createReturnRequestInSupabase(
             ? (data[0] as Record<string, unknown>)
             : null;
         saved = row
-          ? {
-              id: pickString(row.id) || undefined,
-              store_id: pickString(row.store_id) || payload.store_id,
-              order_id: pickString(row.order_id) || payload.order_id,
-              order_code: pickString(row.order_code) || payload.order_code,
-              customer_name:
-                pickString(row.customer_name) || payload.customer_name,
-              customer_phone:
-                pickString(row.customer_phone) || payload.customer_phone,
-              product_name:
-                pickString(row.product_name) || payload.product_name,
-              reason: pickString(row.reason) || payload.reason,
-              proof_images: Array.isArray(row.proof_images)
-                ? (row.proof_images as string[])
-                : payload.proof_images,
-              status: pickString(row.status) || "pending",
-              created_at:
-                pickString(row.created_at) || new Date().toISOString(),
-            }
-          : payload;
+          ? normalizeReturnRequestRow(row, fallbackRecord)
+          : normalizeReturnRequestRow(fullPayload, fallbackRecord);
       }
     } catch (err) {
       errorMsg =
@@ -3630,17 +3706,19 @@ export async function createReturnRequestInSupabase(
         method: "POST",
         cache: "no-store",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(fullPayload),
       });
       const body = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
-        request?: ReturnRequestRecord;
+        request?: Record<string, unknown>;
         error?: string;
       };
       if (!res.ok || body.ok === false) {
         errorMsg = body.error || "Failed to submit return request.";
       } else {
-        saved = body.request || payload;
+        saved = body.request
+          ? normalizeReturnRequestRow(body.request, fallbackRecord)
+          : normalizeReturnRequestRow(fullPayload, fallbackRecord);
       }
     } catch (err) {
       errorMsg =
@@ -3654,17 +3732,177 @@ export async function createReturnRequestInSupabase(
     return { ok: false, errorMessage: errorMsg };
   }
 
-  // Notify seller / customer notification log of the new return request
+  // Notify seller / customer notification log preserving existing store_notifications columns
+  const accountSummary =
+    refundMethod || refundAccount
+      ? ` (${[refundMethod, refundAccount].filter(Boolean).join(": ")})`
+      : "";
   void createStoreNotificationInSupabase({
-    store_id: payload.store_id,
-    customer_phone: payload.customer_phone,
-    title: `Return & Refund Request · #${payload.order_code}`,
-    message: `${payload.customer_name} requested a return for ${payload.product_name}: ${payload.reason}`,
+    store_id: basePayload.store_id,
+    customer_phone: basePayload.customer_phone,
+    title: `${requestType} Request · #${basePayload.order_code}`,
+    message: `${basePayload.customer_name} requested ${requestType} for ${basePayload.product_name}${accountSummary}: ${basePayload.reason}`,
     type: "order",
-    order_id: payload.order_code,
+    order_id: basePayload.order_code,
   });
 
-  return { ok: true, request: saved || payload };
+  return {
+    ok: true,
+    request: saved || normalizeReturnRequestRow(fullPayload, fallbackRecord),
+  };
+}
+
+export async function updateReturnRequestInSupabase(
+  input: ReturnRequestRecord
+): Promise<{ ok: boolean; request?: ReturnRequestRecord; errorMessage?: string }> {
+  const storeId = input.store_id.trim();
+  const orderCode = input.order_code.trim();
+  const requestId = input.id?.trim() || "";
+  const reason = input.reason.trim();
+  const proofImages = Array.isArray(input.proof_images) ? input.proof_images : [];
+
+  if (!storeId || !orderCode || !reason) {
+    return { ok: false, errorMessage: "Missing required return request details." };
+  }
+
+  if (proofImages.length < 2 || proofImages.length > 4) {
+    return {
+      ok: false,
+      errorMessage: "Between 2 and 4 verification photos are required.",
+    };
+  }
+
+  const requestType = (input.request_type || "Return").trim() || "Return";
+  const wantsRefund = /refund/i.test(requestType);
+  const refundMethod = wantsRefund ? input.refund_method?.trim() || "" : "";
+  const refundAccount = wantsRefund ? input.refund_account?.trim() || "" : "";
+
+  const fullUpdates: Record<string, unknown> = {
+    request_type: requestType,
+    refund_method: refundMethod || null,
+    refund_account: refundAccount || null,
+    reason,
+    proof_images: proofImages,
+    status: "Pending",
+  };
+
+  const baseUpdates: Record<string, unknown> = {
+    reason,
+    proof_images: proofImages,
+    status: "Pending",
+  };
+
+  const fallbackRecord: Partial<ReturnRequestRecord> = {
+    ...input,
+    store_id: storeId,
+    order_code: orderCode,
+    request_type: requestType,
+    refund_method: refundMethod || undefined,
+    refund_account: refundAccount || undefined,
+    reason,
+    proof_images: proofImages,
+    status: "Pending",
+  };
+
+  let saved: ReturnRequestRecord | undefined;
+  let errorMsg: string | undefined;
+
+  if (supabase) {
+    try {
+      const runUpdate = async (fields: Record<string, unknown>) => {
+        let query = supabase!
+          .from("return_requests")
+          .update(fields)
+          .eq("store_id", storeId);
+        if (requestId) {
+          query = query.eq("id", requestId);
+        } else {
+          query = query.eq("order_code", orderCode);
+        }
+        return query.select("*");
+      };
+
+      let { data, error } = await runUpdate(fullUpdates);
+      if (error && isMissingColumnSchemaError(error.message)) {
+        const retry = await runUpdate(baseUpdates);
+        data = retry.data;
+        error = retry.error;
+      }
+
+      if (error) {
+        errorMsg = formatSupabaseErrorMessage(error);
+      } else {
+        const row =
+          Array.isArray(data) && data.length > 0
+            ? (data[0] as Record<string, unknown>)
+            : null;
+        saved = row
+          ? normalizeReturnRequestRow(row, fallbackRecord)
+          : normalizeReturnRequestRow(fullUpdates, fallbackRecord);
+      }
+    } catch (err) {
+      errorMsg =
+        err instanceof Error
+          ? err.message
+          : "Failed to update return request.";
+    }
+  } else {
+    try {
+      const res = await fetch("/api/return-requests", {
+        method: "PATCH",
+        cache: "no-store",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: requestId || undefined,
+          store_id: storeId,
+          order_code: orderCode,
+          ...fullUpdates,
+        }),
+      });
+      const body = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        request?: Record<string, unknown>;
+        error?: string;
+      };
+      if (!res.ok || body.ok === false) {
+        errorMsg = body.error || "Failed to update return request.";
+      } else {
+        saved = body.request
+          ? normalizeReturnRequestRow(body.request, fallbackRecord)
+          : normalizeReturnRequestRow(fullUpdates, fallbackRecord);
+      }
+    } catch (err) {
+      errorMsg =
+        err instanceof Error
+          ? err.message
+          : "Failed to update return request.";
+    }
+  }
+
+  if (errorMsg) {
+    return { ok: false, errorMessage: errorMsg };
+  }
+
+  const cleanPhone = normalizePhoneForMatch(input.customer_phone);
+  const cleanName = input.customer_name.trim() || "Customer";
+  const accountSummary =
+    refundMethod || refundAccount
+      ? ` (${[refundMethod, refundAccount].filter(Boolean).join(": ")})`
+      : "";
+
+  void createStoreNotificationInSupabase({
+    store_id: storeId,
+    customer_phone: cleanPhone,
+    title: `${requestType} Updated & Resubmitted · #${orderCode}`,
+    message: `${cleanName} updated details for ${input.product_name}${accountSummary}: ${reason}`,
+    type: "order",
+    order_id: orderCode,
+  });
+
+  return {
+    ok: true,
+    request: saved || normalizeReturnRequestRow(fullUpdates, fallbackRecord),
+  };
 }
 
 export async function fetchReturnRequestsFromSupabase(params: {
@@ -3677,21 +3915,7 @@ export async function fetchReturnRequestsFromSupabase(params: {
   const mapRows = (rows: Record<string, unknown>[]): ReturnRequestRecord[] =>
     sortRowsNewestFirst(rows)
       .filter((row) => notificationMatchesCustomer(row, params.customerPhone))
-      .map((row) => ({
-        id: pickString(row.id) || undefined,
-        store_id: pickString(row.store_id),
-        order_id: pickString(row.order_id),
-        order_code: pickString(row.order_code),
-        customer_name: pickString(row.customer_name),
-        customer_phone: pickString(row.customer_phone),
-        product_name: pickString(row.product_name),
-        reason: pickString(row.reason),
-        proof_images: Array.isArray(row.proof_images)
-          ? (row.proof_images as string[])
-          : [],
-        status: pickString(row.status) || "pending",
-        created_at: pickString(row.created_at) || undefined,
-      }));
+      .map((row) => normalizeReturnRequestRow(row));
 
   if (supabase) {
     try {

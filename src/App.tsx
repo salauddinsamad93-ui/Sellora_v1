@@ -3279,9 +3279,28 @@ export default function App() {
             customReturnPolicy={activeStore.customReturnPolicy}
             customRefundPolicy={activeStore.customRefundPolicy}
             submittedReturnOrderCodes={submittedReturnOrderCodes}
-            onReturnSubmitted={(req) => {
-              setReturnRequests((prev) => [req, ...prev]);
-              showToast(t.returnRequestSuccess);
+            returnRequests={returnRequests}
+            onReturnSubmitted={(req, isUpdate) => {
+              setReturnRequests((prev) => {
+                const idx = prev.findIndex(
+                  (r) =>
+                    (req.id && r.id && r.id === req.id) ||
+                    (req.order_code &&
+                      r.order_code &&
+                      r.order_code === req.order_code)
+                );
+                if (idx !== -1) {
+                  const next = [...prev];
+                  next[idx] = req;
+                  return next;
+                }
+                return [req, ...prev];
+              });
+              showToast(
+                isUpdate
+                  ? t.returnRequestUpdatedSuccess
+                  : t.returnRequestSuccess
+              );
             }}
             onToggleExpandOrder={(nextId) => {
               if (nextId) {

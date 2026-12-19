@@ -29,6 +29,10 @@ import {
   Pencil,
   ImagePlus,
   Play,
+  CheckCircle2,
+  Wallet,
+  Ban,
+  Info,
 } from "lucide-react";
 import {
   CustomerReviewRecord,
@@ -37,6 +41,7 @@ import {
   OrderStatus,
   Product,
   ReturnRequestRecord,
+  ReturnRequestType,
 } from "../types/store";
 import { formatTaka, normalizeBDPhone } from "../utils/formatters";
 import {
@@ -44,6 +49,7 @@ import {
   getComplementaryColor,
   getProductImageUrl,
   isVideoMediaUrl,
+  updateReturnRequestInSupabase,
   uploadReturnProofImageToSupabase,
   uploadReviewMediaToSupabase,
 } from "../lib/supabase";
@@ -52,6 +58,7 @@ import { AppLanguage, getTranslations } from "../utils/i18n";
 import { useLongPress } from "../hooks/useLongPress";
 import ProductVisual from "./ProductVisual";
 import ReviewMediaLightbox, { LightboxMediaItem } from "./ReviewMediaLightbox";
+import WhiteSelectSheet, { WhiteSelectOption } from "./WhiteSelectSheet";
 
 export type OrderBucketFilter =
   | "all"
@@ -119,7 +126,11 @@ interface AccountPageProps {
   customReturnPolicy?: string;
   customRefundPolicy?: string;
   submittedReturnOrderCodes?: Set<string>;
-  onReturnSubmitted?: (request: ReturnRequestRecord) => void;
+  returnRequests?: ReturnRequestRecord[];
+  onReturnSubmitted?: (
+    request: ReturnRequestRecord,
+    isUpdate?: boolean
+  ) => void;
 }
 
 const TRACKING_STEPS: {
@@ -162,7 +173,62 @@ function isOrderDeletable(status: OrderStatus): boolean {
   );
 }
 
-function matchesOrderBucket(order: Order, bucket: OrderBucketFilter): boolean {
+function normalizeReturnRequestType(raw?: string): ReturnRequestType {
+  const clean = (raw || "").trim().toLowerCase();
+  if (
+    clean === "return & refund" ||
+    clean === "return_and_refund" ||
+    clean === "return_refund" ||
+    clean === "both"
+  ) {
+    return "Return & Refund";
+  }
+  if (clean === "refund") {
+    return "Refund";
+  }
+  return "Return";
+}
+
+type CanonicalReturnStatus =
+  | "pending"
+  | "need_info"
+  | "approved"
+  | "refunded"
+  | "not_eligible"
+  | "rejected";
+
+function normalizeReturnStatusKey(raw?: string): CanonicalReturnStatus {
+  const clean = (raw || "pending")
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_-]+/g, "_");
+  if (clean === "need_info" || clean === "needinfo" || clean === "info_needed") {
+    return "need_info";
+  }
+  if (clean === "approved" || clean === "approve") {
+    return "approved";
+  }
+  if (clean === "refunded" || clean === "refund_completed") {
+    return "refunded";
+  }
+  if (
+    clean === "not_eligible" ||
+    clean === "noteligible" ||
+    clean === "ineligible"
+  ) {
+    return "not_eligible";
+  }
+  if (clean === "rejected" || clean === "declined" || clean === "denied") {
+    return "rejected";
+  }
+  return "pending";
+}
+
+function matchesOrderBucket(
+  order: Order,
+  bucket: OrderBucketFilter,
+  returnRequest?: ReturnRequestRecord | null
+): boolean {
   switch (bucket) {
     case "pending_12h":
       return order.status === "Pending (12h Window)";
@@ -173,7 +239,11 @@ function matchesOrderBucket(order: Order, bucket: OrderBucketFilter): boolean {
     case "to_review":
       return order.status === "Delivered";
     case "returns_cancellations":
-      return order.status === "Cancelled" || order.status === "Returned";
+      return (
+        order.status === "Cancelled" ||
+        order.status === "Returned" ||
+        Boolean(returnRequest)
+      );
     case "all":
     default:
       return true;
@@ -268,6 +338,7 @@ function OrderHistoryCard({
   onRequestCancel,
   returnPolicyEnabled,
   hasReturnRequested,
+  returnRequest,
   onRequestReturn,
   onReorderOrder,
   onSubmitReview,
@@ -291,7 +362,8 @@ function OrderHistoryCard({
   onRequestCancel: (order: Order) => void;
   returnPolicyEnabled?: boolean;
   hasReturnRequested?: boolean;
-  onRequestReturn?: (order: Order) => void;
+  returnRequest?: ReturnRequestRecord | null;
+  onRequestReturn?: (order: Order, existingRequest?: ReturnRequestRecord | null) => void;
   onReorderOrder?: (order: Order) => void;
   onSubmitReview?: (
     payload: SubmitOrderReviewPayload
@@ -390,16 +462,75 @@ function OrderHistoryCard({
     onToggleExpand();
   };
 
+  const returnStatusKey = returnRequest
+    ? normalizeReturnStatusKey(returnRequest.status)
+    : null;
+  const isNeedInfoReturn = returnStatusKey === "need_info";
+
+  const returnStatusMeta = (() => {
+    if (!returnStatusKey) return null;
+    switch (returnStatusKey) {
+      case "need_info":
+        return {
+          label: t.returnStatusNeedInfo,
+          badgeClass: "bg-amber-100 border-amber-300 text-amber-900",
+          Icon: AlertTriangle,
+        };
+      case "approved":
+        return {
+          label: t.returnStatusApproved,
+          badgeClass: "bg-sky-50 border-sky-200 text-sky-800",
+          Icon: CheckCircle2,
+        };
+      case "refunded":
+        return {
+          label: t.returnStatusRefunded,
+          badgeClass: "bg-emerald-50 border-emerald-200 text-emerald-800",
+          Icon: Wallet,
+        };
+      case "not_eligible":
+        return {
+          label: t.returnStatusNotEligible,
+          badgeClass: "bg-zinc-100 border-zinc-300 text-zinc-700",
+          Icon: Ban,
+        };
+      case "rejected":
+        return {
+          label: t.returnStatusRejected,
+          badgeClass: "bg-rose-50 border-rose-200 text-rose-800",
+          Icon: XCircle,
+        };
+      case "pending":
+      default:
+        return {
+          label: t.returnStatusPending,
+          badgeClass: "bg-amber-50 border-amber-200 text-amber-800",
+          Icon: Clock,
+        };
+    }
+  })();
+
+  const formattedReturnType = returnRequest
+    ? (() => {
+        const kind = normalizeReturnRequestType(returnRequest.request_type);
+        if (kind === "Refund") return t.returnTypeRefund;
+        if (kind === "Return & Refund") return t.returnTypeBoth;
+        return t.returnTypeReturn;
+      })()
+    : null;
+
   return (
     <article
       {...(isDeletable ? handlers : {})}
       aria-pressed={selectMode && isDeletable ? selected : undefined}
-      className={`relative bg-white rounded-xl border overflow-hidden transition-all ${
+      className={`relative rounded-xl border overflow-hidden transition-all ${
         selected && isDeletable
-          ? "border-brand ring-2 ring-brand/80"
+          ? "bg-white border-brand ring-2 ring-brand/80"
+          : isNeedInfoReturn
+          ? "bg-amber-50/45 border-amber-300 ring-1 ring-amber-200/80 shadow-xs"
           : isExpanded
-          ? "border-brand/50 shadow-sm"
-          : "border-zinc-200/80 hover:border-zinc-300"
+          ? "bg-white border-brand/50 shadow-sm"
+          : "bg-white border-zinc-200/80 hover:border-zinc-300"
       }`}
     >
       {/* Subtle Dark/Dim Overlay on Selected Eligible Order Row */}
@@ -486,6 +617,104 @@ function OrderHistoryCard({
           )}
         </div>
       </button>
+
+      {/* LIVE RETURN / REFUND STATUS, SELLER FEEDBACK & RESUBMISSION STRIP */}
+      {returnRequest && returnStatusMeta && !selectMode && (
+        <div
+          className={`px-3 sm:px-4 py-2.5 border-t space-y-2 text-xs ${
+            isNeedInfoReturn
+              ? "bg-amber-50/75 border-amber-200/80"
+              : returnStatusKey === "rejected"
+              ? "bg-rose-50/45 border-rose-200/70"
+              : returnStatusKey === "refunded"
+              ? "bg-emerald-50/45 border-emerald-200/70"
+              : "bg-[#fafafa] border-zinc-100"
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              <span
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] font-bold whitespace-nowrap ${returnStatusMeta.badgeClass}`}
+              >
+                <returnStatusMeta.Icon className="w-3 h-3 shrink-0" />
+                <span>{returnStatusMeta.label}</span>
+              </span>
+
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-600 min-w-0">
+                <span className="font-semibold text-zinc-800">
+                  {formattedReturnType}
+                </span>
+                {(returnRequest.refund_method || returnRequest.refund_account) && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-mono text-zinc-700 truncate">
+                      {[returnRequest.refund_method, returnRequest.refund_account]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {isNeedInfoReturn && onRequestReturn && (
+              <button
+                type="button"
+                onClick={() => onRequestReturn(order, returnRequest)}
+                className="h-8 px-3 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 shadow-xs"
+              >
+                <Pencil className="w-3.5 h-3.5" />
+                <span>{t.updateAndResubmitBtn}</span>
+              </button>
+            )}
+          </div>
+
+          {returnStatusKey === "refunded" &&
+            ((returnRequest.refund_amount !== undefined &&
+              returnRequest.refund_amount > 0) ||
+              Boolean(returnRequest.refund_trx_id)) && (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-emerald-900 bg-white/80 border border-emerald-200/80 rounded-lg px-2.5 py-1.5">
+                {returnRequest.refund_amount !== undefined &&
+                  returnRequest.refund_amount > 0 && (
+                    <span className="font-bold tabular-nums">
+                      {t.refundedAmountLabel}:{" "}
+                      {formatTaka(returnRequest.refund_amount)}
+                    </span>
+                  )}
+                {returnRequest.refund_trx_id && (
+                  <span className="font-mono font-semibold text-emerald-800">
+                    {t.refundTrxIdLabel}: {returnRequest.refund_trx_id}
+                  </span>
+                )}
+              </div>
+            )}
+
+          {isNeedInfoReturn && (
+            <p className="text-[11px] text-amber-900 leading-snug font-medium">
+              {t.needInfoPrompt}
+            </p>
+          )}
+
+          {returnRequest.seller_note && (
+            <div
+              className={`rounded-lg px-2.5 py-2 text-[11px] leading-relaxed border ${
+                returnStatusKey === "rejected"
+                  ? "bg-white/90 border-rose-200 text-rose-900"
+                  : isNeedInfoReturn
+                  ? "bg-white/90 border-amber-200 text-amber-950"
+                  : "bg-white border-zinc-200/80 text-zinc-700"
+              }`}
+            >
+              <span className="font-bold">
+                {returnStatusKey === "rejected"
+                  ? `${t.rejectedNotePrefix}: `
+                  : `${t.sellerNoteLabel}: `}
+              </span>
+              <span className="break-words">{returnRequest.seller_note}</span>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* EXPANDED ORDER DETAILS PANEL */}
       {isExpanded && !selectMode && (
@@ -1209,8 +1438,26 @@ function OrderHistoryCard({
               </div>
 
               <div className="flex flex-wrap items-center gap-2 shrink-0">
-                {isDelivered && returnPolicyEnabled === true && (
-                  hasReturnRequested ? (
+                {isNeedInfoReturn && onRequestReturn ? (
+                  <button
+                    type="button"
+                    onClick={() => onRequestReturn(order, returnRequest)}
+                    className="h-9 px-3 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    <span>{t.updateAndResubmitBtn}</span>
+                  </button>
+                ) : returnRequest && returnStatusMeta ? (
+                  <span
+                    className={`h-9 px-3 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap ${returnStatusMeta.badgeClass}`}
+                  >
+                    <returnStatusMeta.Icon className="w-3.5 h-3.5" />
+                    <span>{returnStatusMeta.label}</span>
+                  </span>
+                ) : (
+                  isDelivered &&
+                  returnPolicyEnabled === true &&
+                  (hasReturnRequested ? (
                     <span className="h-9 px-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap">
                       <RotateCcw className="w-3.5 h-3.5" />
                       <span>{t.returnRequestedBadge}</span>
@@ -1226,7 +1473,7 @@ function OrderHistoryCard({
                         <span>{t.returnAndRefundBtn}</span>
                       </button>
                     )
-                  )
+                  ))
                 )}
 
                 {onReorderOrder && order.items.length > 0 && (
@@ -1285,6 +1532,7 @@ export default function AccountPage({
   customReturnPolicy,
   customRefundPolicy,
   submittedReturnOrderCodes,
+  returnRequests = [],
   onReturnSubmitted,
 }: AccountPageProps) {
   const t = getTranslations(language);
@@ -1325,8 +1573,15 @@ export default function AccountPage({
   const [cancelTargetOrder, setCancelTargetOrder] = useState<Order | null>(null);
   const [wishlistOpen, setWishlistOpen] = useState(false);
 
-  // Return & Refund Modal State
+  // Return & Refund Modal State (Create + Need Info Resubmit)
   const [returnTargetOrder, setReturnTargetOrder] = useState<Order | null>(null);
+  const [editingReturnRequest, setEditingReturnRequest] =
+    useState<ReturnRequestRecord | null>(null);
+  const [returnRequestType, setReturnRequestType] =
+    useState<ReturnRequestType>("Return");
+  const [refundMethod, setRefundMethod] = useState<string>("");
+  const [refundMethodSheetOpen, setRefundMethodSheetOpen] = useState(false);
+  const [refundAccount, setRefundAccount] = useState<string>("");
   const [returnReason, setReturnReason] = useState("");
   const [returnProofPhotos, setReturnProofPhotos] = useState<string[]>([]);
   const [isUploadingReturnProof, setIsUploadingReturnProof] = useState(false);
@@ -1420,20 +1675,49 @@ export default function AccountPage({
     return () => clearInterval(timer);
   }, [userOrders]);
 
+  const findReturnRequestForOrder = useMemo(() => {
+    const map = new Map<string, ReturnRequestRecord>();
+    returnRequests.forEach((req) => {
+      const code = (req.order_code || "").trim();
+      const id = (req.order_id || "").trim();
+      if (code && !map.has(code)) map.set(code, req);
+      if (id && !map.has(id)) map.set(id, req);
+    });
+    return (order: Order): ReturnRequestRecord | null => {
+      const keys = [order.order_code, order.order_id, order.db_id]
+        .map((k) => (k || "").trim())
+        .filter(Boolean);
+      for (const k of keys) {
+        const hit = map.get(k);
+        if (hit) return hit;
+      }
+      return null;
+    };
+  }, [returnRequests]);
+
   const bucketCounts = useMemo(
     () => ({
-      pending_12h: userOrders.filter((o) => matchesOrderBucket(o, "pending_12h"))
-        .length,
-      to_ship: userOrders.filter((o) => matchesOrderBucket(o, "to_ship")).length,
-      to_receive: userOrders.filter((o) => matchesOrderBucket(o, "to_receive"))
-        .length,
-      to_review: userOrders.filter((o) => matchesOrderBucket(o, "to_review"))
-        .length,
+      pending_12h: userOrders.filter((o) =>
+        matchesOrderBucket(o, "pending_12h", findReturnRequestForOrder(o))
+      ).length,
+      to_ship: userOrders.filter((o) =>
+        matchesOrderBucket(o, "to_ship", findReturnRequestForOrder(o))
+      ).length,
+      to_receive: userOrders.filter((o) =>
+        matchesOrderBucket(o, "to_receive", findReturnRequestForOrder(o))
+      ).length,
+      to_review: userOrders.filter((o) =>
+        matchesOrderBucket(o, "to_review", findReturnRequestForOrder(o))
+      ).length,
       returns_cancellations: userOrders.filter((o) =>
-        matchesOrderBucket(o, "returns_cancellations")
+        matchesOrderBucket(
+          o,
+          "returns_cancellations",
+          findReturnRequestForOrder(o)
+        )
       ).length,
     }),
-    [userOrders]
+    [userOrders, findReturnRequestForOrder]
   );
 
   const statusShortcuts: {
@@ -1495,12 +1779,46 @@ export default function AccountPage({
   // SUB-VIEW: Filtered Order History List (Clickable Products + Delivered & Returns/Cancellations Multi-Select Delete)
   if (ordersViewFilter !== null) {
     const filteredOrders = userOrders.filter((o) =>
-      matchesOrderBucket(o, ordersViewFilter)
+      matchesOrderBucket(o, ordersViewFilter, findReturnRequestForOrder(o))
     );
     const deletableOrdersInView = filteredOrders.filter((o) =>
       isOrderDeletable(o.status)
     );
     const hasDeletableInView = deletableOrdersInView.length > 0;
+
+    const refundMethodOptions: WhiteSelectOption<string>[] = [
+      { value: "", label: t.refundMethodOptional },
+      { value: "bKash", label: "bKash", description: "Mobile Banking Wallet" },
+      { value: "Nagad", label: "Nagad", description: "Mobile Banking Wallet" },
+      { value: "Rocket", label: "Rocket", description: "DBBL Mobile Banking" },
+    ];
+
+    const openReturnModalForOrder = (
+      targetOrder: Order,
+      existingReq?: ReturnRequestRecord | null
+    ) => {
+      setReturnTargetOrder(targetOrder);
+      if (existingReq) {
+        setEditingReturnRequest(existingReq);
+        setReturnRequestType(
+          normalizeReturnRequestType(existingReq.request_type)
+        );
+        setRefundMethod(existingReq.refund_method || "");
+        setRefundAccount(existingReq.refund_account || "");
+        setReturnReason(existingReq.reason || "");
+        setReturnProofPhotos(
+          Array.isArray(existingReq.proof_images) ? existingReq.proof_images : []
+        );
+      } else {
+        setEditingReturnRequest(null);
+        setReturnRequestType("Return");
+        setRefundMethod("");
+        setRefundAccount("");
+        setReturnReason("");
+        setReturnProofPhotos([]);
+      }
+      setReturnModalError(null);
+    };
 
     const filterTabs: { id: OrderBucketFilter; label: string; count: number }[] = [
       { id: "all", label: t.allOrders, count: userOrders.length },
@@ -1742,8 +2060,10 @@ export default function AccountPage({
           <section className="space-y-2.5">
             {filteredOrders.map((order) => {
               const orderKey = (order.order_code || order.order_id).trim();
+              const matchedReturnReq = findReturnRequestForOrder(order);
               const hasReturnReq = Boolean(
-                submittedReturnOrderCodes?.has(orderKey) ||
+                matchedReturnReq ||
+                  submittedReturnOrderCodes?.has(orderKey) ||
                   submittedReturnOrderCodes?.has(order.order_id) ||
                   order.status === "Returned"
               );
@@ -1762,12 +2082,8 @@ export default function AccountPage({
                   customerReviews={customerReviews}
                   returnPolicyEnabled={returnPolicyEnabled}
                   hasReturnRequested={hasReturnReq}
-                  onRequestReturn={(targetOrder) => {
-                    setReturnTargetOrder(targetOrder);
-                    setReturnReason("");
-                    setReturnProofPhotos([]);
-                    setReturnModalError(null);
-                  }}
+                  returnRequest={matchedReturnReq}
+                  onRequestReturn={openReturnModalForOrder}
                   onToggleExpand={() =>
                     setExpandedOrder(
                       activeExpandedOrderId === order.order_id
@@ -1902,7 +2218,10 @@ export default function AccountPage({
             <div
               className="fixed inset-0 bg-zinc-950/60 backdrop-blur-[2px]"
               onClick={() => {
-                if (!isSubmittingReturn) setReturnTargetOrder(null);
+                if (!isSubmittingReturn) {
+                  setReturnTargetOrder(null);
+                  setEditingReturnRequest(null);
+                }
               }}
             />
             <form
@@ -1924,7 +2243,11 @@ export default function AccountPage({
                 setReturnModalError(null);
                 setIsSubmittingReturn(true);
                 try {
-                  const res = await createReturnRequestInSupabase({
+                  const includesRefund =
+                    returnRequestType === "Refund" ||
+                    returnRequestType === "Return & Refund";
+                  const commonPayload = {
+                    id: editingReturnRequest?.id,
                     store_id: storeId,
                     order_id:
                       returnTargetOrder.db_id || returnTargetOrder.order_id,
@@ -1942,9 +2265,21 @@ export default function AccountPage({
                     product_name:
                       returnTargetOrder.items.map((i) => i.name).join(", ") ||
                       "Order Item",
+                    request_type: returnRequestType,
+                    refund_method: includesRefund
+                      ? refundMethod.trim() || undefined
+                      : undefined,
+                    refund_account: includesRefund
+                      ? refundAccount.trim() || undefined
+                      : undefined,
                     reason: returnReason.trim(),
                     proof_images: returnProofPhotos,
-                  });
+                  };
+
+                  const isResubmission = Boolean(editingReturnRequest);
+                  const res = isResubmission
+                    ? await updateReturnRequestInSupabase(commonPayload)
+                    : await createReturnRequestInSupabase(commonPayload);
 
                   if (!res.ok) {
                     setReturnModalError(
@@ -1954,9 +2289,13 @@ export default function AccountPage({
                   }
 
                   if (res.request) {
-                    onReturnSubmitted?.(res.request);
+                    onReturnSubmitted?.(res.request, isResubmission);
                   }
                   setReturnTargetOrder(null);
+                  setEditingReturnRequest(null);
+                  setReturnRequestType("Return");
+                  setRefundMethod("");
+                  setRefundAccount("");
                   setReturnReason("");
                   setReturnProofPhotos([]);
                 } finally {
@@ -1972,7 +2311,9 @@ export default function AccountPage({
                   </span>
                   <div className="min-w-0">
                     <h3 className="text-sm sm:text-base font-bold text-zinc-950 truncate">
-                      {t.returnModalTitle}
+                      {editingReturnRequest
+                        ? t.updateAndResubmitBtn
+                        : t.returnModalTitle}
                     </h3>
                     <p className="text-[11px] font-mono text-zinc-500 truncate">
                       #{returnTargetOrder.order_code || returnTargetOrder.order_id}
@@ -1982,7 +2323,10 @@ export default function AccountPage({
                 <button
                   type="button"
                   disabled={isSubmittingReturn}
-                  onClick={() => setReturnTargetOrder(null)}
+                  onClick={() => {
+                    setReturnTargetOrder(null);
+                    setEditingReturnRequest(null);
+                  }}
                   aria-label={t.close}
                   className="w-8 h-8 rounded-lg hover:bg-zinc-100 text-zinc-500 flex items-center justify-center shrink-0"
                 >
@@ -1991,6 +2335,100 @@ export default function AccountPage({
               </div>
 
               <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
+                {editingReturnRequest?.seller_note && (
+                  <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 flex items-start gap-2 text-xs text-amber-950">
+                    <Info className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                    <div className="space-y-0.5 min-w-0">
+                      <p className="font-bold">{t.sellerNoteLabel}</p>
+                      <p className="leading-relaxed break-words">
+                        {editingReturnRequest.seller_note}
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                {/* Request Type Selector Pills */}
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-zinc-900 block">
+                    {t.returnTypeLabel}
+                  </label>
+                  <div
+                    role="radiogroup"
+                    aria-label={t.returnTypeLabel}
+                    className="grid grid-cols-3 gap-2"
+                  >
+                    {(
+                      [
+                        { value: "Return", label: t.returnTypeReturn },
+                        { value: "Refund", label: t.returnTypeRefund },
+                        { value: "Return & Refund", label: t.returnTypeBoth },
+                      ] as { value: ReturnRequestType; label: string }[]
+                    ).map((opt) => {
+                      const active = returnRequestType === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          onClick={() => setReturnRequestType(opt.value)}
+                          className={`h-10 px-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
+                            active
+                              ? "border-brand bg-brand text-brand-fg shadow-xs"
+                              : "border-zinc-200 bg-white text-zinc-700 hover:border-zinc-400"
+                          }`}
+                        >
+                          {active && <Check className="w-3.5 h-3.5 shrink-0" />}
+                          <span className="truncate">{opt.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Refund Method & Account Number when Refund or Return & Refund is selected */}
+                {(returnRequestType === "Refund" ||
+                  returnRequestType === "Return & Refund") && (
+                  <div className="rounded-xl bg-[#fafafa] border border-zinc-200 p-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-bold text-zinc-800 block">
+                        {t.refundMethodLabel}
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setRefundMethodSheetOpen(true)}
+                        className="w-full h-10 px-3 rounded-xl border border-zinc-300 bg-white hover:border-zinc-400 text-xs font-semibold text-left flex items-center justify-between gap-2 transition-colors cursor-pointer"
+                      >
+                        <span
+                          className={`truncate ${
+                            refundMethod ? "text-zinc-950" : "text-zinc-400"
+                          }`}
+                        >
+                          {refundMethod || t.refundMethodPlaceholder}
+                        </span>
+                        <ChevronDown className="w-4 h-4 text-zinc-400 shrink-0" />
+                      </button>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-bold text-zinc-800 block">
+                        {t.refundAccountLabel}
+                      </label>
+                      <input
+                        type="tel"
+                        inputMode="numeric"
+                        maxLength={15}
+                        value={refundAccount}
+                        onChange={(e) =>
+                          setRefundAccount(e.target.value.replace(/[^\d+\s-]/g, ""))
+                        }
+                        placeholder={t.refundAccountPlaceholder}
+                        className="w-full h-10 px-3 rounded-xl border border-zinc-300 bg-white text-xs font-mono text-zinc-900 focus:border-brand outline-none"
+                      />
+                    </div>
+                  </div>
+                )}
+
                 {(customReturnPolicy?.trim() || customRefundPolicy?.trim()) && (
                   <div className="rounded-xl bg-[#fafafa] border border-zinc-200 p-3 space-y-1.5 text-xs">
                     <p className="font-bold text-zinc-900">
@@ -2142,7 +2580,10 @@ export default function AccountPage({
                 <button
                   type="button"
                   disabled={isSubmittingReturn}
-                  onClick={() => setReturnTargetOrder(null)}
+                  onClick={() => {
+                    setReturnTargetOrder(null);
+                    setEditingReturnRequest(null);
+                  }}
                   className="h-9 px-3.5 rounded-lg border border-zinc-300 text-xs sm:text-sm font-semibold text-zinc-700 hover:bg-zinc-100"
                 >
                   {t.cancel}
@@ -2162,7 +2603,11 @@ export default function AccountPage({
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
                   )}
                   <span>
-                    {isSubmittingReturn
+                    {editingReturnRequest
+                      ? isSubmittingReturn
+                        ? t.updatingReturnRequest
+                        : t.updateAndResubmitBtn
+                      : isSubmittingReturn
                       ? t.submittingReturnRequest
                       : t.submitReturnRequest}
                   </span>
@@ -2171,6 +2616,16 @@ export default function AccountPage({
             </form>
           </div>
         )}
+
+        {/* White Bottom-Sheet Selector for Refund Method (bKash / Nagad / Rocket) */}
+        <WhiteSelectSheet
+          isOpen={refundMethodSheetOpen}
+          title={t.refundMethodLabel}
+          value={refundMethod}
+          options={refundMethodOptions}
+          onSelect={(val) => setRefundMethod(val)}
+          onClose={() => setRefundMethodSheetOpen(false)}
+        />
 
         {/* Review Photo & Video Lightbox */}
         <ReviewMediaLightbox

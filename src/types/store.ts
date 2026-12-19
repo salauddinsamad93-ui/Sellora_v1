@@ -305,6 +305,8 @@ export interface SupportLinks {
   liveChat?: boolean;
 }
 
+export type ReturnRequestType = "Return" | "Refund" | "Return & Refund";
+
 export interface ReturnRequestRecord {
   id?: string;
   store_id: string;
@@ -313,10 +315,17 @@ export interface ReturnRequestRecord {
   customer_name: string;
   customer_phone: string;
   product_name: string;
+  request_type?: ReturnRequestType | string;
+  refund_method?: string;
+  refund_account?: string;
   reason: string;
   proof_images: string[];
   status?: string;
+  seller_note?: string;
+  refund_amount?: number;
+  refund_trx_id?: string;
   created_at?: string;
+  updated_at?: string;
 }
 
 export interface StorePaymentConfig {
