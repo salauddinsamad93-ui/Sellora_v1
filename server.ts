@@ -738,11 +738,62 @@ async function startServer() {
     }
   });
 
+  app.post("/api/storage/delete", async (req, res) => {
+    const supabase = getServerSupabase();
+    if (!supabase) {
+      res.status(503).json({ ok: false, error: "Supabase is not configured." });
+      return;
+    }
+    const rawTargets = Array.isArray(req.body?.targets) ? req.body.targets : [];
+    const ALLOWED_BUCKETS = new Set(["review-media", "product-images", "return-proofs"]);
+    let deletedCount = 0;
+    const errors: string[] = [];
+
+    for (const entry of rawTargets) {
+      if (!entry || typeof entry !== "object") continue;
+      const bucket = typeof entry.bucket === "string" ? entry.bucket.trim() : "";
+      if (!ALLOWED_BUCKETS.has(bucket)) continue;
+      const paths = Array.isArray(entry.paths)
+        ? entry.paths.filter(
+            (p: unknown): p is string =>
+              typeof p === "string" &&
+              p.trim().length > 0 &&
+              !p.includes("..") &&
+              !p.startsWith("/")
+          )
+        : [];
+      if (paths.length === 0) continue;
+      try {
+        const { error } = await supabase.storage.from(bucket).remove(paths);
+        if (error) {
+          errors.push(`${bucket}: ${error.message}`);
+        } else {
+          deletedCount += paths.length;
+        }
+      } catch (err) {
+        errors.push(
+          err instanceof Error ? `${bucket}: ${err.message}` : `${bucket}: failed`
+        );
+      }
+    }
+
+    if (errors.length > 0) {
+      res.status(400).json({ ok: false, deletedCount, error: errors.join(" | ") });
+      return;
+    }
+    res.json({ ok: true, deletedCount });
+  });
+
   app.delete("/api/orders", async (req, res) => {
     const supabase = getServerSupabase();
     const orderCodes = Array.isArray(req.body?.orderIds)
-      ? req.body.orderIds.filter((id: unknown): id is string => typeof id === "string")
+      ? req.body.orderIds.filter((id: unknown): id is string => typeof id === "string" && id.trim().length > 0)
       : [];
+    const dbIds = Array.isArray(req.body?.dbIds)
+      ? req.body.dbIds.filter((id: unknown): id is string => typeof id === "string" && id.trim().length > 0)
+      : [];
+    const storeId =
+      typeof req.body?.store_id === "string" ? req.body.store_id.trim() : "";
     if (!supabase || orderCodes.length === 0) {
       res.status(400).json({
         ok: false,
@@ -752,15 +803,76 @@ async function startServer() {
       return;
     }
     try {
-      const { error } = await supabase
+      const codeSet = new Set(orderCodes.map((c: string) => c.trim()));
+      const idSet = new Set(dbIds.map((d: string) => d.trim()));
+      let reqQuery = supabase.from("return_requests").select("*");
+      if (storeId) reqQuery = reqQuery.eq("store_id", storeId);
+      const { data: reqRows } = await reqQuery;
+      const deletedReturnRequestIds: string[] = [];
+      const proofUrls: string[] = [];
+
+      if (Array.isArray(reqRows)) {
+        for (const row of reqRows as Record<string, unknown>[]) {
+          const rCode = typeof row.order_code === "string" ? row.order_code.trim() : "";
+          const rOrderId = typeof row.order_id === "string" ? row.order_id.trim() : "";
+          if (
+            (rCode && codeSet.has(rCode)) ||
+            (rOrderId && (codeSet.has(rOrderId) || idSet.has(rOrderId)))
+          ) {
+            if (typeof row.id === "string" && row.id.trim()) {
+              deletedReturnRequestIds.push(row.id.trim());
+            }
+            if (Array.isArray(row.proof_images)) {
+              for (const u of row.proof_images) {
+                if (typeof u === "string" && u.trim()) proofUrls.push(u.trim());
+              }
+            }
+          }
+        }
+      }
+
+      if (proofUrls.length > 0) {
+        const byBucket = new Map<string, string[]>();
+        for (const raw of proofUrls) {
+          try {
+            const parsed = new URL(raw);
+            const m = /^\/storage\/v1\/object\/(?:public|sign|authenticated\/)?([^/]+)\/(.+)$/.exec(parsed.pathname);
+            if (!m) continue;
+            const bucket = decodeURIComponent(m[1]);
+            const objPath = decodeURIComponent(m[2]).replace(/^\/+/, "");
+            if (!objPath || objPath.includes("..")) continue;
+            const arr = byBucket.get(bucket) || [];
+            arr.push(objPath);
+            byBucket.set(bucket, arr);
+          } catch {
+            // ignore non-URL
+          }
+        }
+        for (const [bucket, paths] of byBucket.entries()) {
+          await supabase.storage.from(bucket).remove(paths);
+        }
+      }
+
+      if (deletedReturnRequestIds.length > 0) {
+        let delReq = supabase
+          .from("return_requests")
+          .delete()
+          .in("id", deletedReturnRequestIds);
+        if (storeId) delReq = delReq.eq("store_id", storeId);
+        await delReq;
+      }
+
+      let ordDel = supabase
         .from("orders")
         .delete()
         .in("order_code", orderCodes);
+      if (storeId) ordDel = ordDel.eq("store_id", storeId);
+      const { error } = await ordDel;
       if (error) {
         res.status(400).json({ ok: false, connected: true, error: error.message });
         return;
       }
-      res.json({ ok: true, connected: true });
+      res.json({ ok: true, connected: true, deletedReturnRequestIds });
     } catch (err) {
       res.status(500).json({
         ok: false,
@@ -927,6 +1039,32 @@ async function startServer() {
     }
   });
 
+  app.delete("/api/reviews/:id", async (req, res) => {
+    const supabase = getServerSupabase();
+    const reviewId = (req.params.id || "").trim();
+    const storeId =
+      typeof req.body?.store_id === "string" ? req.body.store_id.trim() : "";
+    if (!supabase || !reviewId) {
+      res.status(400).json({ ok: false, error: "Missing Supabase connection or review ID." });
+      return;
+    }
+    try {
+      let query = supabase.from("reviews").delete().eq("id", reviewId);
+      if (storeId) query = query.eq("store_id", storeId);
+      const { error } = await query;
+      if (error) {
+        res.status(400).json({ ok: false, error: error.message });
+        return;
+      }
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : "Failed to delete review.",
+      });
+    }
+  });
+
   // Live Supabase Store Notifications Endpoints
   app.get("/api/notifications", async (req, res) => {
     setNoCacheHeaders(res);
@@ -1055,6 +1193,36 @@ async function startServer() {
     }
   });
 
+  app.delete("/api/notifications", async (req, res) => {
+    const supabase = getServerSupabase();
+    const storeId =
+      typeof req.body?.store_id === "string" ? req.body.store_id.trim() : "";
+    const ids = Array.isArray(req.body?.ids)
+      ? req.body.ids.filter((id: unknown): id is string => typeof id === "string" && id.trim().length > 0)
+      : [];
+    if (!supabase || !storeId || ids.length === 0) {
+      res.status(400).json({ ok: false, error: "Missing store_id or notification IDs." });
+      return;
+    }
+    try {
+      const { error } = await supabase
+        .from("store_notifications")
+        .delete()
+        .eq("store_id", storeId)
+        .in("id", ids);
+      if (error) {
+        res.status(400).json({ ok: false, error: error.message });
+        return;
+      }
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : "Failed to delete notifications.",
+      });
+    }
+  });
+
   // Live Supabase Store Messages Endpoints
   app.get("/api/messages", async (req, res) => {
     setNoCacheHeaders(res);
@@ -1157,6 +1325,35 @@ async function startServer() {
       res.json({ ok: !error });
     } catch {
       res.json({ ok: false });
+    }
+  });
+
+  app.delete("/api/messages/:id", async (req, res) => {
+    const supabase = getServerSupabase();
+    const messageId = (req.params.id || "").trim();
+    const storeId =
+      typeof req.body?.store_id === "string" ? req.body.store_id.trim() : "";
+    if (!supabase || !storeId || !messageId) {
+      res.status(400).json({ ok: false, error: "Missing store_id or message ID." });
+      return;
+    }
+    try {
+      const { error } = await supabase
+        .from("store_messages")
+        .delete()
+        .eq("store_id", storeId)
+        .eq("id", messageId)
+        .eq("sender_role", "customer");
+      if (error) {
+        res.status(400).json({ ok: false, error: error.message });
+        return;
+      }
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : "Failed to delete message.",
+      });
     }
   });
 
@@ -1328,6 +1525,37 @@ async function startServer() {
     }
   });
 
+  app.delete("/api/return-requests", async (req, res) => {
+    const supabase = getServerSupabase();
+    const storeId =
+      typeof req.body?.store_id === "string" ? req.body.store_id.trim() : "";
+    const requestId = typeof req.body?.id === "string" ? req.body.id.trim() : "";
+    const orderCode =
+      typeof req.body?.order_code === "string" ? req.body.order_code.trim() : "";
+    if (!supabase || !storeId || (!requestId && !orderCode)) {
+      res.status(400).json({ ok: false, error: "Missing store_id or return request identifier." });
+      return;
+    }
+    try {
+      let query = supabase.from("return_requests").delete().eq("store_id", storeId);
+      query = requestId ? query.eq("id", requestId) : query.eq("order_code", orderCode);
+      const { error } = await query;
+      if (error) {
+        res.status(400).json({ ok: false, error: error.message });
+        return;
+      }
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error:
+          err instanceof Error
+            ? err.message
+            : "Failed to cancel return request.",
+      });
+    }
+  });
+
   // Live Supabase Landing Pages Endpoints
   app.get("/api/landing-page", async (req, res) => {
     setNoCacheHeaders(res);
@@ -1475,6 +1703,95 @@ async function startServer() {
         ok: false,
         error:
           err instanceof Error ? err.message : "Failed to save store customer.",
+      });
+    }
+  });
+
+  app.delete("/api/store-customers", async (req, res) => {
+    const supabase = getServerSupabase();
+    const storeId =
+      typeof req.body?.store_id === "string" ? req.body.store_id.trim() : "";
+    const phone =
+      typeof req.body?.phone === "string" ? normalizeServerPhone(req.body.phone) : "";
+    if (!supabase || !storeId || !phone) {
+      res.status(400).json({ ok: false, error: "Missing store_id or customer phone." });
+      return;
+    }
+    const matchesTarget = (raw: unknown): boolean => {
+      const norm = normalizeServerPhone(raw);
+      return Boolean(norm) && (norm === phone || norm.slice(-10) === phone.slice(-10));
+    };
+    try {
+      const { data: custRows } = await supabase
+        .from("store_customers")
+        .select("*")
+        .eq("store_id", storeId);
+      const custIds = (Array.isArray(custRows) ? (custRows as Record<string, unknown>[]) : [])
+        .filter((r) => matchesTarget(r.phone ?? r.mobile ?? r.customer_phone))
+        .map((r) => (typeof r.id === "string" ? r.id : ""))
+        .filter(Boolean);
+      if (custIds.length > 0) {
+        const { error } = await supabase
+          .from("store_customers")
+          .delete()
+          .eq("store_id", storeId)
+          .in("id", custIds);
+        if (error) {
+          res.status(400).json({ ok: false, error: error.message });
+          return;
+        }
+      }
+
+      const { data: msgRows } = await supabase
+        .from("store_messages")
+        .select("*")
+        .eq("store_id", storeId);
+      const msgIds = (Array.isArray(msgRows) ? (msgRows as Record<string, unknown>[]) : [])
+        .filter((r) => matchesTarget(r.customer_phone ?? r.phone))
+        .map((r) => (typeof r.id === "string" ? r.id : ""))
+        .filter(Boolean);
+      if (msgIds.length > 0) {
+        const { error } = await supabase
+          .from("store_messages")
+          .delete()
+          .eq("store_id", storeId)
+          .in("id", msgIds);
+        if (error) {
+          res.status(400).json({ ok: false, error: error.message });
+          return;
+        }
+      }
+
+      const { data: notifRows } = await supabase
+        .from("store_notifications")
+        .select("*")
+        .eq("store_id", storeId);
+      const notifIds = (Array.isArray(notifRows) ? (notifRows as Record<string, unknown>[]) : [])
+        .filter(
+          (r) =>
+            r.is_broadcast !== true &&
+            matchesTarget(r.customer_phone ?? r.phone ?? r.target_phone)
+        )
+        .map((r) => (typeof r.id === "string" ? r.id : ""))
+        .filter(Boolean);
+      if (notifIds.length > 0) {
+        const { error } = await supabase
+          .from("store_notifications")
+          .delete()
+          .eq("store_id", storeId)
+          .in("id", notifIds);
+        if (error) {
+          res.status(400).json({ ok: false, error: error.message });
+          return;
+        }
+      }
+
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error:
+          err instanceof Error ? err.message : "Failed to delete customer data.",
       });
     }
   });

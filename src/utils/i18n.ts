@@ -167,6 +167,7 @@ export interface TranslationDictionary {
   statusToReceive: string;
   statusToReview: string;
   statusReturns: string;
+  statusCancellationsOnly: string;
   recentlyViewed: string;
   allOrders: string;
   noOrdersInSection: string;
@@ -351,6 +352,28 @@ export interface TranslationDictionary {
   trackOrderItemsHeading: string;
   trackOrderDeliveryHeading: string;
   trackOrderAnotherBtn: string;
+
+  // Hard Delete & Account Removal
+  deleteReview: string;
+  deleteReviewConfirmTitle: string;
+  deleteReviewConfirmBody: string;
+  cancelReturnRequest: string;
+  deleteReturnConfirmTitle: string;
+  deleteReturnConfirmBody: string;
+  clearReadAlerts: string;
+  deleteAlertLabel: string;
+  deleteMessageBtn: string;
+  deleteMessageConfirmTitle: string;
+  deleteMessageConfirmBody: string;
+  deleteAccountTitle: string;
+  deleteAccountDesc: string;
+  deleteAccountBtn: string;
+  deleteAccountConfirmTitle: string;
+  deleteAccountConfirmBody: string;
+  deleteAccountConfirmBtn: string;
+  deletingLabel: string;
+  returnEligibleBadgeTitle: string;
+  returnEligibleBadgeDesc: string;
 }
 
 export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
@@ -514,6 +537,7 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
     statusToReceive: "To Receive",
     statusToReview: "To Review",
     statusReturns: "Returns & Cancellations",
+    statusCancellationsOnly: "Cancellations",
     recentlyViewed: "Recently Viewed (সম্প্রতি দেখা)",
     allOrders: "All Orders",
     noOrdersInSection: "No orders in this section",
@@ -703,6 +727,33 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
     trackOrderItemsHeading: "Ordered Items",
     trackOrderDeliveryHeading: "Delivery & Payment Details",
     trackOrderAnotherBtn: "Track Another Order",
+
+    deleteReview: "Delete",
+    deleteReviewConfirmTitle: "Delete This Review?",
+    deleteReviewConfirmBody:
+      "This will permanently delete your review and any attached photos or videos.",
+    cancelReturnRequest: "Cancel Request",
+    deleteReturnConfirmTitle: "Cancel Return Request?",
+    deleteReturnConfirmBody:
+      "This will permanently delete your return/refund request and uploaded verification photos.",
+    clearReadAlerts: "Clear Read",
+    deleteAlertLabel: "Delete alert",
+    deleteMessageBtn: "Delete",
+    deleteMessageConfirmTitle: "Delete Message?",
+    deleteMessageConfirmBody:
+      "This will permanently delete this chat message.",
+    deleteAccountTitle: "Delete Account & Data",
+    deleteAccountDesc:
+      "Permanently delete your profile photo, customer record, chat history, and alerts for this store.",
+    deleteAccountBtn: "Delete My Account & Data",
+    deleteAccountConfirmTitle: "Permanently Delete Account?",
+    deleteAccountConfirmBody:
+      "This action cannot be undone. Your profile picture, saved customer details, live chat messages, and notifications will be permanently deleted.",
+    deleteAccountConfirmBtn: "Yes, Delete Permanently",
+    deletingLabel: "Deleting...",
+    returnEligibleBadgeTitle: "Return & Refund Protection",
+    returnEligibleBadgeDesc:
+      "Eligible for return or refund under store policy after delivery.",
   },
 
   bn: {
@@ -865,6 +916,7 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
     statusToReceive: "রিসিভের অপেক্ষায়",
     statusToReview: "রিভিউ দিন",
     statusReturns: "রিটার্ন ও বাতিল",
+    statusCancellationsOnly: "বাতিল অর্ডার",
     recentlyViewed: "সম্প্রতি দেখা (Recently Viewed)",
     allOrders: "সব অর্ডার",
     noOrdersInSection: "এই বিভাগে কোনো অর্ডার নেই",
@@ -1054,6 +1106,33 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
     trackOrderItemsHeading: "অর্ডারকৃত পণ্যসমূহ",
     trackOrderDeliveryHeading: "ডেলিভারি ও পেমেন্টের তথ্য",
     trackOrderAnotherBtn: "অন্য অর্ডার ট্র্যাক করুন",
+
+    deleteReview: "মুছুন",
+    deleteReviewConfirmTitle: "রিভিউটি ডিলিট করবেন?",
+    deleteReviewConfirmBody:
+      "এতে আপনার রিভিউ এবং যুক্ত করা ছবি বা ভিডিও স্থায়ীভাবে মুছে যাবে।",
+    cancelReturnRequest: "অনুরোধ বাতিল করুন",
+    deleteReturnConfirmTitle: "রিটার্ন অনুরোধ বাতিল করবেন?",
+    deleteReturnConfirmBody:
+      "এতে আপনার রিটার্ন/রিফান্ড অনুরোধ এবং আপলোড করা ছবিগুলো স্থায়ীভাবে মুছে যাবে।",
+    clearReadAlerts: "পড়া অ্যালার্ট মুছুন",
+    deleteAlertLabel: "অ্যালার্ট মুছুন",
+    deleteMessageBtn: "মুছুন",
+    deleteMessageConfirmTitle: "মেসেজটি ডিলিট করবেন?",
+    deleteMessageConfirmBody:
+      "এটি আপনার চ্যাট থেকে স্থায়ীভাবে মুছে ফেলা হবে।",
+    deleteAccountTitle: "অ্যাকাউন্ট ও ডেটা ডিলিট করুন",
+    deleteAccountDesc:
+      "এই স্টোর থেকে আপনার প্রোফাইল ছবি, কাস্টমার তথ্য, চ্যাট ইতিহাস ও নোটিফিকেশন স্থায়ীভাবে মুছে ফেলা হবে।",
+    deleteAccountBtn: "আমার অ্যাকাউন্ট ও ডেটা ডিলিট করুন",
+    deleteAccountConfirmTitle: "স্থায়ীভাবে অ্যাকাউন্ট ডিলিট করবেন?",
+    deleteAccountConfirmBody:
+      "এই কাজটি আর ফিরিয়ে নেওয়া যাবে না। আপনার প্রোফাইল ছবি, সংরক্ষিত তথ্য, লাইভ চ্যাট মেসেজ এবং নোটিফিকেশন স্থায়ীভাবে মুছে ফেলা হবে।",
+    deleteAccountConfirmBtn: "হ্যাঁ, স্থায়ীভাবে ডিলিট করুন",
+    deletingLabel: "মুছে ফেলা হচ্ছে...",
+    returnEligibleBadgeTitle: "রিটার্ন ও রিফান্ড সুরক্ষা",
+    returnEligibleBadgeDesc:
+      "ডেলিভারির পর স্টোরের নীতিমালা অনুযায়ী রিটার্ন বা রিফান্ডের সুবিধা রয়েছে।",
   },
 };
 

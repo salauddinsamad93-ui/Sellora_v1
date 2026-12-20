@@ -351,6 +351,49 @@ export function readCachedStoreTheme(slugKey?: string): CachedStoreTheme | null 
   }
 }
 
+export function cleanupRenamedStoreThemeCache(
+  storeId: string,
+  oldSlug?: string | null,
+  newSlug?: string | null
+): void {
+  if (typeof window === "undefined") return;
+  const cleanId = storeId.trim();
+  const cleanOld = oldSlug?.trim().toLowerCase() || "";
+  const cleanNew = newSlug?.trim().toLowerCase() || "";
+  try {
+    if (cleanOld && cleanOld !== cleanNew) {
+      localStorage.removeItem(getThemeCacheKey(cleanOld));
+    }
+    if (cleanId) {
+      const toRemove: string[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (!key || !key.startsWith("vexiso_store_theme_")) continue;
+        if (cleanNew && key === getThemeCacheKey(cleanNew)) continue;
+        if (key === getThemeCacheKey(cleanId)) continue;
+        try {
+          const parsed = JSON.parse(localStorage.getItem(key) || "{}") as {
+            id?: string;
+            slug?: string;
+          };
+          if (
+            parsed.id === cleanId &&
+            cleanNew &&
+            (parsed.slug || "").trim().toLowerCase() !== cleanNew
+          ) {
+            toRemove.push(key);
+          }
+        } catch {
+          // ignore malformed entry
+        }
+      }
+      toRemove.forEach((k) => localStorage.removeItem(k));
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export function writeCachedStoreTheme(
   store: StoreInfo,
   extraSlugKeys: (string | null | undefined)[] = []
@@ -358,6 +401,8 @@ export function writeCachedStoreTheme(
   if (typeof window === "undefined") return;
   const validColor = sanitizeThemeColor(store.primaryColor);
   if (!validColor) return;
+
+  cleanupRenamedStoreThemeCache(store.id, null, store.slug);
 
   const payload: CachedStoreTheme = {
     id: store.id,
@@ -388,6 +433,39 @@ export function writeCachedStoreTheme(
   } catch {
     // ignore storage quota errors
   }
+}
+
+export function subscribeToStoreUpdates(
+  storeId: string,
+  onUpdate: (nextStore: StoreInfo) => void
+): () => void {
+  const cleanId = storeId.trim();
+  if (!supabase || !cleanId) return () => {};
+
+  const channel = supabase
+    .channel(`store-live-sync-${cleanId}`)
+    .on(
+      "postgres_changes",
+      {
+        event: "UPDATE",
+        schema: "public",
+        table: "stores",
+        filter: `id=eq.${cleanId}`,
+      },
+      (payload) => {
+        const row = payload.new as Record<string, unknown> | undefined;
+        if (row && typeof row === "object") {
+          onUpdate(normalizeSupabaseStore(row, cleanId));
+        }
+      }
+    )
+    .subscribe();
+
+  return () => {
+    if (supabase) {
+      void supabase.removeChannel(channel);
+    }
+  };
 }
 
 export function applyStoreThemeCssVariables(
@@ -2687,21 +2765,232 @@ export async function atomicAutoConfirmOrderInSupabase(
   }
 }
 
+function parseSupabaseStorageTarget(
+  rawUrl: string
+): { bucket: string; path: string } | null {
+  if (typeof rawUrl !== "string") return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.startsWith("data:") || trimmed.startsWith("blob:")) {
+    return null;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    const expectedOrigin = RESOLVED_SUPABASE_URL
+      ? new URL(RESOLVED_SUPABASE_URL).origin
+      : "";
+    if (
+      expectedOrigin &&
+      parsed.origin !== expectedOrigin &&
+      !parsed.hostname.endsWith(".supabase.co")
+    ) {
+      return null;
+    }
+
+    const match = /^\/storage\/v1\/object\/(?:public|sign|authenticated\/)?([^/]+)\/(.+)$/.exec(
+      parsed.pathname
+    );
+    if (!match) return null;
+
+    const bucket = decodeURIComponent(match[1] || "").trim();
+    const objectPath = decodeURIComponent(match[2] || "").replace(/^\/+/, "").trim();
+    if (
+      !bucket ||
+      !objectPath ||
+      objectPath.includes("..") ||
+      /[^a-zA-Z0-9_-]/.test(bucket)
+    ) {
+      return null;
+    }
+    return { bucket, path: objectPath };
+  } catch {
+    return null;
+  }
+}
+
+export async function deleteStorageFilesByUrls(
+  urls: (string | null | undefined)[]
+): Promise<{ ok: boolean; deletedCount: number; errorMessage?: string }> {
+  const grouped = new Map<string, string[]>();
+  const seen = new Set<string>();
+
+  for (const raw of urls) {
+    if (typeof raw !== "string") continue;
+    const target = parseSupabaseStorageTarget(raw);
+    if (!target) continue;
+    const key = `${target.bucket}/${target.path}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const existing = grouped.get(target.bucket) || [];
+    existing.push(target.path);
+    grouped.set(target.bucket, existing);
+  }
+
+  if (grouped.size === 0) {
+    return { ok: true, deletedCount: 0 };
+  }
+
+  let deletedCount = 0;
+  const errors: string[] = [];
+
+  if (supabase) {
+    for (const [bucket, paths] of grouped.entries()) {
+      try {
+        const { error } = await supabase.storage.from(bucket).remove(paths);
+        if (error) {
+          errors.push(`${bucket}: ${error.message}`);
+        } else {
+          deletedCount += paths.length;
+        }
+      } catch (err) {
+        errors.push(
+          err instanceof Error
+            ? `${bucket}: ${err.message}`
+            : `${bucket}: Storage removal failed`
+        );
+      }
+    }
+    return errors.length > 0
+      ? { ok: false, deletedCount, errorMessage: errors.join(" | ") }
+      : { ok: true, deletedCount };
+  }
+
+  try {
+    const res = await fetch("/api/storage/delete", {
+      method: "POST",
+      cache: "no-store",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        targets: Array.from(grouped.entries()).map(([bucket, paths]) => ({
+          bucket,
+          paths,
+        })),
+      }),
+    });
+    const payload = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      deletedCount?: number;
+      error?: string;
+    };
+    return {
+      ok: Boolean(res.ok && payload.ok),
+      deletedCount: payload.deletedCount || 0,
+      errorMessage: payload.error,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      deletedCount: 0,
+      errorMessage:
+        err instanceof Error ? err.message : "Failed to delete storage files.",
+    };
+  }
+}
+
 export async function deleteOrdersInSupabase(
-  orderCodes: string[]
-): Promise<{ ok: boolean; errorMessage?: string }> {
-  if (orderCodes.length === 0) return { ok: true };
+  orderCodes: string[],
+  options?: { storeId?: string; dbIds?: string[] }
+): Promise<{
+  ok: boolean;
+  deletedReturnRequestIds?: string[];
+  errorMessage?: string;
+}> {
+  const cleanCodes = orderCodes
+    .map((c) => c.trim())
+    .filter(Boolean);
+  const cleanDbIds = (options?.dbIds || [])
+    .map((id) => id.trim())
+    .filter(Boolean);
+  const cleanStoreId = options?.storeId?.trim() || "";
+
+  if (cleanCodes.length === 0 && cleanDbIds.length === 0) {
+    return { ok: true, deletedReturnRequestIds: [] };
+  }
 
   if (supabase) {
     try {
-      const { error } = await supabase
+      // 1. Clean up linked return_requests and their proof_images from Storage first
+      const deletedReturnIds: string[] = [];
+      const proofUrlsToDelete: string[] = [];
+
+      let reqQuery = supabase.from("return_requests").select("*");
+      if (cleanStoreId) {
+        reqQuery = reqQuery.eq("store_id", cleanStoreId);
+      }
+      const { data: reqRows } = await reqQuery;
+      const codeSet = new Set(cleanCodes);
+      const idSet = new Set(cleanDbIds);
+
+      if (Array.isArray(reqRows)) {
+        for (const row of reqRows as Record<string, unknown>[]) {
+          const rCode = pickString(row.order_code);
+          const rOrderId = pickString(row.order_id);
+          if (
+            (rCode && codeSet.has(rCode)) ||
+            (rOrderId && (codeSet.has(rOrderId) || idSet.has(rOrderId)))
+          ) {
+            const rid = pickString(row.id);
+            if (rid) deletedReturnIds.push(rid);
+            if (Array.isArray(row.proof_images)) {
+              for (const u of row.proof_images) {
+                if (typeof u === "string" && u.trim()) {
+                  proofUrlsToDelete.push(u.trim());
+                }
+              }
+            }
+          }
+        }
+      }
+
+      if (proofUrlsToDelete.length > 0) {
+        const storageRes = await deleteStorageFilesByUrls(proofUrlsToDelete);
+        if (!storageRes.ok && storageRes.errorMessage) {
+          return {
+            ok: false,
+            errorMessage: `Storage cleanup failed: ${storageRes.errorMessage}`,
+          };
+        }
+      }
+
+      if (deletedReturnIds.length > 0) {
+        let delReqQuery = supabase
+          .from("return_requests")
+          .delete()
+          .in("id", deletedReturnIds);
+        if (cleanStoreId) {
+          delReqQuery = delReqQuery.eq("store_id", cleanStoreId);
+        }
+        const { error: delReqErr } = await delReqQuery;
+        if (delReqErr) {
+          return {
+            ok: false,
+            errorMessage: formatSupabaseErrorMessage(delReqErr),
+          };
+        }
+      } else if (cleanCodes.length > 0) {
+        let delByCode = supabase
+          .from("return_requests")
+          .delete()
+          .in("order_code", cleanCodes);
+        if (cleanStoreId) {
+          delByCode = delByCode.eq("store_id", cleanStoreId);
+        }
+        await delByCode;
+      }
+
+      // 2. Hard-delete matching orders
+      let ordQuery = supabase
         .from("orders")
         .delete()
-        .in("order_code", orderCodes);
+        .in("order_code", cleanCodes);
+      if (cleanStoreId) {
+        ordQuery = ordQuery.eq("store_id", cleanStoreId);
+      }
+      const { error } = await ordQuery;
       if (error) {
         return { ok: false, errorMessage: formatSupabaseErrorMessage(error) };
       }
-      return { ok: true };
+
+      return { ok: true, deletedReturnRequestIds: deletedReturnIds };
     } catch (err) {
       return {
         ok: false,
@@ -2716,10 +3005,22 @@ export async function deleteOrdersInSupabase(
       method: "DELETE",
       cache: "no-store",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ orderIds: orderCodes }),
+      body: JSON.stringify({
+        orderIds: cleanCodes,
+        dbIds: cleanDbIds,
+        store_id: cleanStoreId || undefined,
+      }),
     });
-    const payload = (await response.json()) as { ok?: boolean; error?: string };
-    return { ok: Boolean(payload.ok), errorMessage: payload.error };
+    const payload = (await response.json()) as {
+      ok?: boolean;
+      deletedReturnRequestIds?: string[];
+      error?: string;
+    };
+    return {
+      ok: Boolean(payload.ok),
+      deletedReturnRequestIds: payload.deletedReturnRequestIds,
+      errorMessage: payload.error,
+    };
   } catch (err) {
     return {
       ok: false,
@@ -2794,22 +3095,124 @@ export async function uploadReviewMediaToSupabase(
     };
   }
 
+  let processedImage: { dataUrl: string; base64: string; mimeType: string } | null =
+    null;
+  if (isImage) {
+    try {
+      processedImage = await processImageFile(file, 900, 0.72);
+    } catch (err) {
+      return {
+        ok: false,
+        errorMessage:
+          err instanceof Error ? err.message : "Failed to compress image.",
+      };
+    }
+  }
+
   if (supabase) {
     try {
-      const ext =
-        file.name.split(".").pop()?.toLowerCase().replace(/[^a-z0-9]/g, "") ||
-        (isVideo ? "mp4" : "jpg");
       const safeStore = (storeId || "store").replace(/[^a-zA-Z0-9_-]/g, "");
-      const path = `${safeStore}/${Date.now()}-${Math.random()
+      if (isImage && processedImage) {
+        const blobRes = await fetch(processedImage.dataUrl);
+        const compressedBlob = await blobRes.blob();
+        const path = `${safeStore}/${Date.now()}-${Math.random()
+          .toString(36)
+          .slice(2, 8)}.jpg`;
+
+        const { error: uploadError } = await supabase.storage
+          .from("review-media")
+          .upload(path, compressedBlob, {
+            cacheControl: "3600",
+            upsert: false,
+            contentType: "image/jpeg",
+          });
+
+        if (!uploadError) {
+          const { data } = supabase.storage
+            .from("review-media")
+            .getPublicUrl(path);
+          if (data?.publicUrl) {
+            return { ok: true, url: data.publicUrl };
+          }
+        }
+      } else {
+        const ext =
+          file.name.split(".").pop()?.toLowerCase().replace(/[^a-z0-9]/g, "") ||
+          "mp4";
+        const path = `${safeStore}/${Date.now()}-${Math.random()
+          .toString(36)
+          .slice(2, 8)}.${ext}`;
+
+        const { error: uploadError } = await supabase.storage
+          .from("review-media")
+          .upload(path, file, {
+            cacheControl: "3600",
+            upsert: false,
+            contentType: file.type || undefined,
+          });
+
+        if (!uploadError) {
+          const { data } = supabase.storage
+            .from("review-media")
+            .getPublicUrl(path);
+          if (data?.publicUrl) {
+            return { ok: true, url: data.publicUrl };
+          }
+        }
+      }
+    } catch {
+      // fall through to image data-URL fallback or video error
+    }
+  }
+
+  if (isImage && processedImage) {
+    return { ok: true, url: processedImage.dataUrl };
+  }
+
+  return {
+    ok: false,
+    errorMessage:
+      "Video upload requires the Supabase 'review-media' storage bucket.",
+  };
+}
+
+export async function uploadAvatarImageToSupabase(
+  file: File,
+  storeId: string
+): Promise<{ ok: boolean; url?: string; errorMessage?: string }> {
+  if (!file.type.startsWith("image/")) {
+    return {
+      ok: false,
+      errorMessage: "Only image files are supported for profile photos.",
+    };
+  }
+
+  let processed: { dataUrl: string; base64: string; mimeType: string };
+  try {
+    processed = await processImageFile(file, 900, 0.72);
+  } catch (err) {
+    return {
+      ok: false,
+      errorMessage:
+        err instanceof Error ? err.message : "Failed to compress profile photo.",
+    };
+  }
+
+  if (supabase) {
+    try {
+      const blobRes = await fetch(processed.dataUrl);
+      const compressedBlob = await blobRes.blob();
+      const safeStore = (storeId || "store").replace(/[^a-zA-Z0-9_-]/g, "");
+      const path = `${safeStore}/avatars/avatar-${Date.now()}-${Math.random()
         .toString(36)
-        .slice(2, 8)}.${ext}`;
+        .slice(2, 8)}.jpg`;
 
       const { error: uploadError } = await supabase.storage
         .from("review-media")
-        .upload(path, file, {
+        .upload(path, compressedBlob, {
           cacheControl: "3600",
           upsert: false,
-          contentType: file.type || undefined,
+          contentType: "image/jpeg",
         });
 
       if (!uploadError) {
@@ -2821,28 +3224,11 @@ export async function uploadReviewMediaToSupabase(
         }
       }
     } catch {
-      // fall through to image data-URL fallback or video error
+      // fall back cleanly to compressed 900px / 0.72 JPEG data URL
     }
   }
 
-  if (isImage) {
-    try {
-      const processed = await processImageFile(file, 960, 0.8);
-      return { ok: true, url: processed.dataUrl };
-    } catch (err) {
-      return {
-        ok: false,
-        errorMessage:
-          err instanceof Error ? err.message : "Failed to process image.",
-      };
-    }
-  }
-
-  return {
-    ok: false,
-    errorMessage:
-      "Video upload requires the Supabase 'review-media' storage bucket.",
-  };
+  return { ok: true, url: processed.dataUrl };
 }
 
 export async function fetchReviewsFromSupabase(
@@ -3089,6 +3475,68 @@ export async function updateReviewInSupabase(
   }
 }
 
+export async function deleteReviewInSupabase(
+  review: Pick<CustomerReviewRecord, "id" | "store_id" | "media_urls">,
+  storeIdOverride?: string
+): Promise<{ ok: boolean; errorMessage?: string }> {
+  const cleanId = (review.id || "").trim();
+  const cleanStoreId = (storeIdOverride || review.store_id || "").trim();
+  if (!cleanId) {
+    return { ok: false, errorMessage: "Missing review ID." };
+  }
+
+  const mediaUrls = Array.isArray(review.media_urls) ? review.media_urls : [];
+  if (mediaUrls.length > 0) {
+    const storageRes = await deleteStorageFilesByUrls(mediaUrls);
+    if (!storageRes.ok && storageRes.errorMessage) {
+      return {
+        ok: false,
+        errorMessage: `Failed to delete review media: ${storageRes.errorMessage}`,
+      };
+    }
+  }
+
+  if (supabase) {
+    try {
+      let query = supabase.from("reviews").delete().eq("id", cleanId);
+      if (cleanStoreId) {
+        query = query.eq("store_id", cleanStoreId);
+      }
+      const { error } = await query;
+      if (error) {
+        return { ok: false, errorMessage: formatSupabaseErrorMessage(error) };
+      }
+      return { ok: true };
+    } catch (err) {
+      return {
+        ok: false,
+        errorMessage:
+          err instanceof Error ? err.message : "Failed to delete review.",
+      };
+    }
+  }
+
+  try {
+    const res = await fetch(`/api/reviews/${encodeURIComponent(cleanId)}`, {
+      method: "DELETE",
+      cache: "no-store",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ store_id: cleanStoreId || undefined }),
+    });
+    const payload = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      error?: string;
+    };
+    return { ok: Boolean(res.ok && payload.ok), errorMessage: payload.error };
+  } catch (err) {
+    return {
+      ok: false,
+      errorMessage:
+        err instanceof Error ? err.message : "Failed to delete review.",
+    };
+  }
+}
+
 function getReadNotifsStorageKey(storeId: string): string {
   return `vexiso_read_notifs_${storeId.trim() || "default"}`;
 }
@@ -3193,6 +3641,7 @@ function normalizeStoreNotificationRow(
     product_id: pickString(row.product_id) || undefined,
     customer_phone:
       pickString(row.customer_phone, row.phone, row.target_phone) || undefined,
+    is_broadcast: row.is_broadcast === true || undefined,
     read: isReadDb || localReadSet.has(id),
     created_at: pickString(row.created_at) || new Date().toISOString(),
   };
@@ -3327,6 +3776,139 @@ export async function markStoreNotificationsReadInSupabase(
   } catch {
     // local read state already persisted
   }
+}
+
+export async function deleteStoreNotificationsInSupabase(
+  storeId: string,
+  notificationIds: string[]
+): Promise<{ ok: boolean; errorMessage?: string }> {
+  const cleanStoreId = storeId.trim();
+  const dbIds = notificationIds
+    .map((id) => (typeof id === "string" ? id.trim() : ""))
+    .filter((id) => Boolean(id) && !id.startsWith("local-") && !id.startsWith("notif-"));
+
+  if (!cleanStoreId || dbIds.length === 0) {
+    return { ok: true };
+  }
+
+  if (supabase) {
+    try {
+      const { error } = await supabase
+        .from("store_notifications")
+        .delete()
+        .eq("store_id", cleanStoreId)
+        .in("id", dbIds);
+      if (error) {
+        return { ok: false, errorMessage: formatSupabaseErrorMessage(error) };
+      }
+      return { ok: true };
+    } catch (err) {
+      return {
+        ok: false,
+        errorMessage:
+          err instanceof Error ? err.message : "Failed to delete notifications.",
+      };
+    }
+  }
+
+  try {
+    const res = await fetch("/api/notifications", {
+      method: "DELETE",
+      cache: "no-store",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ store_id: cleanStoreId, ids: dbIds }),
+    });
+    const payload = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      error?: string;
+    };
+    return { ok: Boolean(res.ok && payload.ok), errorMessage: payload.error };
+  } catch (err) {
+    return {
+      ok: false,
+      errorMessage:
+        err instanceof Error ? err.message : "Failed to delete notifications.",
+    };
+  }
+}
+
+export async function cleanupExpiredReadNotificationsInSupabase(params: {
+  storeId: string;
+  customerPhone?: string;
+}): Promise<{ deletedIds: string[] }> {
+  const cleanStoreId = params.storeId.trim();
+  const cleanPhone = normalizePhoneForMatch(params.customerPhone);
+  if (!cleanStoreId || typeof window === "undefined") {
+    return { deletedIds: [] };
+  }
+
+  const stampKey = `vexiso_notif_cleanup_${cleanStoreId}_${cleanPhone || "guest"}`;
+  const oneDayMs = 24 * 60 * 60 * 1000;
+  try {
+    const lastRunRaw = localStorage.getItem(stampKey);
+    const lastRunMs = lastRunRaw ? Number(lastRunRaw) : 0;
+    if (Number.isFinite(lastRunMs) && Date.now() - lastRunMs < oneDayMs) {
+      return { deletedIds: [] };
+    }
+  } catch {
+    // proceed cleanly
+  }
+
+  const cutoffMs = Date.now() - 30 * 24 * 60 * 60 * 1000;
+  const localReadSet = readLocallyReadNotificationIds(cleanStoreId);
+
+  try {
+    if (supabase) {
+      const { data, error } = await supabase
+        .from("store_notifications")
+        .select("*")
+        .eq("store_id", cleanStoreId);
+
+      if (!error && Array.isArray(data)) {
+        const expiredIds = (data as Record<string, unknown>[])
+          .filter((row) => {
+            if (isChatLikeNotificationRow(row)) return false;
+            // Only silently delete customer-specific read alerts (not store-wide broadcasts)
+            const rawPhone = pickString(row.customer_phone, row.phone, row.target_phone);
+            if (!rawPhone || row.is_broadcast === true) return false;
+            if (!cleanPhone) return false;
+            const rowPhone = normalizePhoneForMatch(rawPhone);
+            const belongsToCustomer =
+              Boolean(rowPhone) &&
+              (rowPhone === cleanPhone || rowPhone.slice(-10) === cleanPhone.slice(-10));
+            if (!belongsToCustomer) return false;
+
+            const id = pickString(row.id);
+            const isRead = Boolean(row.is_read ?? row.read) || (id ? localReadSet.has(id) : false);
+            if (!isRead) return false;
+
+            const createdMs = Date.parse(pickString(row.created_at));
+            return !Number.isNaN(createdMs) && createdMs < cutoffMs;
+          })
+          .map((row) => pickString(row.id))
+          .filter(Boolean);
+
+        if (expiredIds.length > 0) {
+          await supabase
+            .from("store_notifications")
+            .delete()
+            .eq("store_id", cleanStoreId)
+            .in("id", expiredIds);
+        }
+
+        try {
+          localStorage.setItem(stampKey, String(Date.now()));
+        } catch {
+          // ignore
+        }
+        return { deletedIds: expiredIds };
+      }
+    }
+  } catch {
+    // silent auto-cleanup
+  }
+
+  return { deletedIds: [] };
 }
 
 export async function createStoreNotificationInSupabase(input: {
@@ -3621,6 +4203,62 @@ export async function createStoreMessageInSupabase(input: {
   }
 }
 
+export async function deleteStoreMessageInSupabase(
+  storeId: string,
+  messageId: string
+): Promise<{ ok: boolean; errorMessage?: string }> {
+  const cleanStoreId = storeId.trim();
+  const cleanId = messageId.trim();
+  if (!cleanStoreId || !cleanId) {
+    return { ok: false, errorMessage: "Missing store_id or message ID." };
+  }
+
+  if (cleanId.startsWith("local-")) {
+    return { ok: true };
+  }
+
+  if (supabase) {
+    try {
+      const { error } = await supabase
+        .from("store_messages")
+        .delete()
+        .eq("store_id", cleanStoreId)
+        .eq("id", cleanId)
+        .eq("sender_role", "customer");
+      if (error) {
+        return { ok: false, errorMessage: formatSupabaseErrorMessage(error) };
+      }
+      return { ok: true };
+    } catch (err) {
+      return {
+        ok: false,
+        errorMessage:
+          err instanceof Error ? err.message : "Failed to delete message.",
+      };
+    }
+  }
+
+  try {
+    const res = await fetch(`/api/messages/${encodeURIComponent(cleanId)}`, {
+      method: "DELETE",
+      cache: "no-store",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ store_id: cleanStoreId }),
+    });
+    const payload = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      error?: string;
+    };
+    return { ok: Boolean(res.ok && payload.ok), errorMessage: payload.error };
+  } catch (err) {
+    return {
+      ok: false,
+      errorMessage:
+        err instanceof Error ? err.message : "Failed to delete message.",
+    };
+  }
+}
+
 export async function uploadReturnProofImageToSupabase(
   file: File,
   storeId: string
@@ -3634,7 +4272,7 @@ export async function uploadReturnProofImageToSupabase(
 
   let processed: { dataUrl: string; base64: string; mimeType: string };
   try {
-    processed = await processImageFile(file, 800, 0.65);
+    processed = await processImageFile(file, 900, 0.72);
   } catch (err) {
     return {
       ok: false,
@@ -4084,6 +4722,80 @@ export async function fetchReturnRequestsFromSupabase(params: {
   }
 }
 
+export async function deleteReturnRequestInSupabase(
+  request: Pick<ReturnRequestRecord, "id" | "store_id" | "order_code" | "proof_images">
+): Promise<{ ok: boolean; errorMessage?: string }> {
+  const cleanStoreId = request.store_id.trim();
+  const cleanId = request.id?.trim() || "";
+  const cleanCode = request.order_code.trim();
+
+  if (!cleanStoreId || (!cleanId && !cleanCode)) {
+    return { ok: false, errorMessage: "Missing return request identifier." };
+  }
+
+  const proofImages = Array.isArray(request.proof_images)
+    ? request.proof_images
+    : [];
+  if (proofImages.length > 0) {
+    const storageRes = await deleteStorageFilesByUrls(proofImages);
+    if (!storageRes.ok && storageRes.errorMessage) {
+      return {
+        ok: false,
+        errorMessage: `Failed to delete return proof photos: ${storageRes.errorMessage}`,
+      };
+    }
+  }
+
+  if (supabase) {
+    try {
+      let query = supabase
+        .from("return_requests")
+        .delete()
+        .eq("store_id", cleanStoreId);
+      if (cleanId) {
+        query = query.eq("id", cleanId);
+      } else {
+        query = query.eq("order_code", cleanCode);
+      }
+      const { error } = await query;
+      if (error) {
+        return { ok: false, errorMessage: formatSupabaseErrorMessage(error) };
+      }
+      return { ok: true };
+    } catch (err) {
+      return {
+        ok: false,
+        errorMessage:
+          err instanceof Error ? err.message : "Failed to cancel return request.",
+      };
+    }
+  }
+
+  try {
+    const res = await fetch("/api/return-requests", {
+      method: "DELETE",
+      cache: "no-store",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: cleanId || undefined,
+        store_id: cleanStoreId,
+        order_code: cleanCode || undefined,
+      }),
+    });
+    const payload = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      error?: string;
+    };
+    return { ok: Boolean(res.ok && payload.ok), errorMessage: payload.error };
+  } catch (err) {
+    return {
+      ok: false,
+      errorMessage:
+        err instanceof Error ? err.message : "Failed to cancel return request.",
+    };
+  }
+}
+
 function normalizeLandingPageBenefits(raw: unknown): string[] {
   const parsed = parseJsonIfString<unknown>(raw, []);
   if (Array.isArray(parsed)) {
@@ -4484,6 +5196,186 @@ export async function upsertStoreCustomerInSupabase(
       ok: false,
       errorMessage:
         err instanceof Error ? err.message : "Failed to save store customer.",
+    };
+  }
+}
+
+export async function deleteCustomerAccountAndDataInSupabase(params: {
+  storeId: string;
+  customerPhone: string;
+  avatarUrl?: string | null;
+}): Promise<{ ok: boolean; errorMessage?: string }> {
+  const storeId = params.storeId.trim();
+  const normalizedPhone = normalizePhoneForMatch(params.customerPhone);
+  const avatarUrl = params.avatarUrl?.trim() || "";
+
+  if (!storeId && !avatarUrl) {
+    return { ok: true };
+  }
+
+  if (avatarUrl) {
+    const storageRes = await deleteStorageFilesByUrls([avatarUrl]);
+    if (!storageRes.ok && storageRes.errorMessage) {
+      return {
+        ok: false,
+        errorMessage: `Failed to delete profile photo: ${storageRes.errorMessage}`,
+      };
+    }
+  }
+
+  if (!storeId || !normalizedPhone) {
+    return { ok: true };
+  }
+
+  const matchesTargetPhone = (rawPhone: unknown): boolean => {
+    const rowNorm = normalizePhoneForMatch(pickString(rawPhone));
+    if (!rowNorm) return false;
+    return (
+      rowNorm === normalizedPhone ||
+      rowNorm.slice(-10) === normalizedPhone.slice(-10)
+    );
+  };
+
+  if (supabase) {
+    try {
+      // 1. Delete customer row(s) from store_customers
+      const { data: customerRows, error: custFetchErr } = await supabase
+        .from("store_customers")
+        .select("*")
+        .eq("store_id", storeId);
+      if (custFetchErr) {
+        return {
+          ok: false,
+          errorMessage: formatSupabaseErrorMessage(custFetchErr),
+        };
+      }
+      const customerIdsToDelete = (
+        Array.isArray(customerRows) ? (customerRows as Record<string, unknown>[]) : []
+      )
+        .filter((row) =>
+          matchesTargetPhone(row.phone ?? row.mobile ?? row.customer_phone)
+        )
+        .map((row) => pickString(row.id))
+        .filter(Boolean);
+
+      if (customerIdsToDelete.length > 0) {
+        const { error: custDelErr } = await supabase
+          .from("store_customers")
+          .delete()
+          .eq("store_id", storeId)
+          .in("id", customerIdsToDelete);
+        if (custDelErr) {
+          return {
+            ok: false,
+            errorMessage: formatSupabaseErrorMessage(custDelErr),
+          };
+        }
+      }
+
+      // 2. Delete customer messages from store_messages
+      const { data: msgRows, error: msgFetchErr } = await supabase
+        .from("store_messages")
+        .select("*")
+        .eq("store_id", storeId);
+      if (msgFetchErr) {
+        return {
+          ok: false,
+          errorMessage: formatSupabaseErrorMessage(msgFetchErr),
+        };
+      }
+      const msgIdsToDelete = (
+        Array.isArray(msgRows) ? (msgRows as Record<string, unknown>[]) : []
+      )
+        .filter((row) => matchesTargetPhone(row.customer_phone ?? row.phone))
+        .map((row) => pickString(row.id))
+        .filter(Boolean);
+
+      if (msgIdsToDelete.length > 0) {
+        const { error: msgDelErr } = await supabase
+          .from("store_messages")
+          .delete()
+          .eq("store_id", storeId)
+          .in("id", msgIdsToDelete);
+        if (msgDelErr) {
+          return {
+            ok: false,
+            errorMessage: formatSupabaseErrorMessage(msgDelErr),
+          };
+        }
+      }
+
+      // 3. Delete customer-specific (non-broadcast) notifications from store_notifications
+      const { data: notifRows, error: notifFetchErr } = await supabase
+        .from("store_notifications")
+        .select("*")
+        .eq("store_id", storeId);
+      if (notifFetchErr) {
+        return {
+          ok: false,
+          errorMessage: formatSupabaseErrorMessage(notifFetchErr),
+        };
+      }
+      const notifIdsToDelete = (
+        Array.isArray(notifRows) ? (notifRows as Record<string, unknown>[]) : []
+      )
+        .filter(
+          (row) =>
+            row.is_broadcast !== true &&
+            matchesTargetPhone(
+              row.customer_phone ?? row.phone ?? row.target_phone
+            )
+        )
+        .map((row) => pickString(row.id))
+        .filter(Boolean);
+
+      if (notifIdsToDelete.length > 0) {
+        const { error: notifDelErr } = await supabase
+          .from("store_notifications")
+          .delete()
+          .eq("store_id", storeId)
+          .in("id", notifIdsToDelete);
+        if (notifDelErr) {
+          return {
+            ok: false,
+            errorMessage: formatSupabaseErrorMessage(notifDelErr),
+          };
+        }
+      }
+
+      return { ok: true };
+    } catch (err) {
+      return {
+        ok: false,
+        errorMessage:
+          err instanceof Error
+            ? err.message
+            : "Failed to delete customer account data.",
+      };
+    }
+  }
+
+  try {
+    const res = await fetch("/api/store-customers", {
+      method: "DELETE",
+      cache: "no-store",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        store_id: storeId,
+        phone: normalizedPhone,
+      }),
+    });
+    const payload = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      error?: string;
+    };
+    return { ok: Boolean(res.ok && payload.ok), errorMessage: payload.error };
+  } catch (err) {
+    return {
+      ok: false,
+      errorMessage:
+        err instanceof Error
+          ? err.message
+          : "Failed to delete customer account data.",
     };
   }
 }

@@ -51,11 +51,19 @@ import {
 import {
   applyStoreThemeCssVariables,
   atomicAutoConfirmOrderInSupabase,
+  cleanupExpiredReadNotificationsInSupabase,
+  cleanupRenamedStoreThemeCache,
   createOrderInSupabase,
   createReviewInSupabase,
   createStoreMessageInSupabase,
   createStoreNotificationInSupabase,
+  deleteCustomerAccountAndDataInSupabase,
   deleteOrdersInSupabase,
+  deleteReturnRequestInSupabase,
+  deleteReviewInSupabase,
+  deleteStorageFilesByUrls,
+  deleteStoreMessageInSupabase,
+  deleteStoreNotificationsInSupabase,
   fetchLandingPageFromSupabase,
   fetchOrdersFromSupabase,
   fetchReturnRequestsFromSupabase,
@@ -70,6 +78,7 @@ import {
   readCachedStoreTheme,
   RESOLVED_SUPABASE_URL,
   resolveCurrentTenantSlugKey,
+  subscribeToStoreUpdates,
   SupabaseDiagnostics,
   updateOrderStatusInSupabase,
   updateReviewInSupabase,
@@ -519,7 +528,35 @@ export default function App() {
         hostname,
       });
 
+      if (
+        initialCachedTheme?.id &&
+        resolvedStore.id === initialCachedTheme.id &&
+        initialCachedTheme.slug &&
+        resolvedStore.slug &&
+        initialCachedTheme.slug.toLowerCase() !== resolvedStore.slug.toLowerCase()
+      ) {
+        cleanupRenamedStoreThemeCache(
+          resolvedStore.id,
+          initialCachedTheme.slug,
+          resolvedStore.slug
+        );
+        if (storeSlug && storeSlug.trim().toLowerCase() !== resolvedStore.slug.toLowerCase()) {
+          try {
+            const nextUrl = new URL(window.location.href);
+            nextUrl.searchParams.set("store", resolvedStore.slug);
+            window.history.replaceState(window.history.state, "", nextUrl.toString());
+          } catch {
+            // ignore URL update errors
+          }
+        }
+      }
+
       setActiveStore(resolvedStore);
+      if (!resolvedStore.returnPolicyEnabled) {
+        setActivePolicyKey((curr) =>
+          curr === "return" || curr === "refund" ? null : curr
+        );
+      }
       writeCachedStoreTheme(resolvedStore, [
         storeSlug,
         storeId,
@@ -578,11 +615,50 @@ export default function App() {
       setIsLoadingStore(false);
       setIsLoadingProducts(false);
     }
-  }, [tenantSlugKey]);
+  }, [tenantSlugKey, initialCachedTheme]);
 
   useEffect(() => {
     void loadLiveCatalog();
   }, [loadLiveCatalog]);
+
+  // Live Supabase Realtime sync for store settings (return_policy_enabled, slug renames, theme, policies)
+  useEffect(() => {
+    const cleanStoreId = activeStore.id.trim();
+    if (!cleanStoreId) return;
+
+    const unsubscribe = subscribeToStoreUpdates(cleanStoreId, (nextStore) => {
+      setActiveStore((prev) => {
+        if (
+          prev.id === nextStore.id &&
+          prev.slug &&
+          nextStore.slug &&
+          prev.slug.toLowerCase() !== nextStore.slug.toLowerCase()
+        ) {
+          cleanupRenamedStoreThemeCache(nextStore.id, prev.slug, nextStore.slug);
+          try {
+            const url = new URL(window.location.href);
+            if (url.searchParams.has("store")) {
+              url.searchParams.set("store", nextStore.slug);
+              window.history.replaceState(window.history.state, "", url.toString());
+            }
+          } catch {
+            // ignore URL update errors
+          }
+        }
+        return nextStore;
+      });
+      if (!nextStore.returnPolicyEnabled) {
+        setActivePolicyKey((curr) =>
+          curr === "return" || curr === "refund" ? null : curr
+        );
+      }
+      writeCachedStoreTheme(nextStore, [tenantSlugKey]);
+    });
+
+    return () => {
+      unsubscribe();
+    };
+  }, [activeStore.id, tenantSlugKey]);
 
   // Store-Wide Multi-Platform Tracking (Meta, TikTok, GA4, GTM, Custom Pixel)
   useEffect(() => {
@@ -740,6 +816,17 @@ export default function App() {
         customerPhone: currentUser?.mobile,
       });
       setStoreNotifications(res.notifications);
+      void cleanupExpiredReadNotificationsInSupabase({
+        storeId: activeStore.id,
+        customerPhone: currentUser?.mobile,
+      }).then((cleanup) => {
+        if (cleanup.deletedIds.length > 0) {
+          const expiredSet = new Set(cleanup.deletedIds);
+          setStoreNotifications((prev) =>
+            prev.filter((n) => !expiredSet.has(n.id))
+          );
+        }
+      });
     } finally {
       setIsLoadingStoreNotifications(false);
     }
@@ -1416,6 +1503,29 @@ export default function App() {
     }, 2600);
   }, []);
 
+  const handleDeleteChatMessage = useCallback(
+    async (
+      messageId: string
+    ): Promise<{ ok: boolean; errorMessage?: string }> => {
+      if (!activeStore.id) {
+        return { ok: false, errorMessage: "Store is not loaded yet." };
+      }
+      const res = await deleteStoreMessageInSupabase(activeStore.id, messageId);
+      if (!res.ok) {
+        return {
+          ok: false,
+          errorMessage: res.errorMessage || "Failed to delete message.",
+        };
+      }
+      setStoreMessages((prev) => prev.filter((m) => m.id !== messageId));
+      showToast(
+        language === "bn" ? "মেসেজ ডিলিট করা হয়েছে" : "Message deleted"
+      );
+      return { ok: true };
+    },
+    [activeStore.id, showToast, language]
+  );
+
   /**
    * Central Live Notification Engine:
    * Strictly respects all 4 toggles in Settings -> Notifications & Message Preferences.
@@ -2088,38 +2198,54 @@ export default function App() {
   );
 
   const handleDeleteNotifications = useCallback(
-    (ids: string[]) => {
+    async (ids: string[]) => {
       if (ids.length === 0) return;
-      dismissDbMessages(ids);
-      const idSet = new Set(ids);
-      const unreadDeleted = storeNotifications
-        .filter((n) => idSet.has(n.id) && !n.read)
-        .map((n) => n.id);
-      if (unreadDeleted.length > 0) {
-        setStoreNotifications((prev) =>
-          prev.map((n) => (idSet.has(n.id) ? { ...n, read: true } : n))
+      const dbIds = ids.filter(
+        (id) => id && !id.startsWith("local-") && !id.startsWith("notif-")
+      );
+      const localIds = ids.filter(
+        (id) => id.startsWith("local-") || id.startsWith("notif-")
+      );
+
+      if (dbIds.length > 0 && activeStore.id) {
+        const res = await deleteStoreNotificationsInSupabase(
+          activeStore.id,
+          dbIds
         );
-        if (activeStore.id) {
-          void markStoreNotificationsReadInSupabase(
-            activeStore.id,
-            unreadDeleted
+        if (!res.ok) {
+          showToast(
+            res.errorMessage ||
+              (language === "bn"
+                ? "নোটিফিকেশন ডিলিট করা যায়নি"
+                : "Failed to delete notifications.")
           );
+          return;
         }
       }
+
+      if (localIds.length > 0) {
+        dismissDbMessages(localIds);
+      }
+      const idSet = new Set(ids);
+      setStoreNotifications((prev) => prev.filter((n) => !idSet.has(n.id)));
+      setNotifications((prev) => prev.filter((n) => !idSet.has(n.id)));
       showToast(
         language === "bn"
           ? `${ids.length}টি নোটিফিকেশন মুছে ফেলা হয়েছে`
           : `Deleted ${ids.length} notification${ids.length === 1 ? "" : "s"}`
       );
     },
-    [
-      dismissDbMessages,
-      storeNotifications,
-      activeStore.id,
-      showToast,
-      language,
-    ]
+    [dismissDbMessages, activeStore.id, showToast, language]
   );
+
+  const handleClearReadNotifications = useCallback(() => {
+    const dismissedSet = new Set(dismissedDbMessageIds);
+    const readIds = storeNotifications
+      .filter((n) => !dismissedSet.has(n.id) && n.read)
+      .map((n) => n.id);
+    if (readIds.length === 0) return;
+    void handleDeleteNotifications(readIds);
+  }, [dismissedDbMessageIds, storeNotifications, handleDeleteNotifications]);
 
   const requireAuthOrProceedCheckout = () => {
     if (!currentUser) {
@@ -2183,14 +2309,22 @@ export default function App() {
     }
   };
 
-  const handleUpdateAvatar = (dataUrl: string) => {
-    setGuestAvatar(dataUrl);
+  const handleUpdateAvatar = (nextUrl: string) => {
+    const prevAvatar = activeAvatarUrl;
+    setGuestAvatar(nextUrl);
     if (activeUserId) {
       setUsers((prev) =>
         prev.map((u) =>
-          u.id === activeUserId ? { ...u, avatar: dataUrl } : u
+          u.id === activeUserId ? { ...u, avatar: nextUrl } : u
         )
       );
+    }
+    if (prevAvatar && prevAvatar !== nextUrl) {
+      void deleteStorageFilesByUrls([prevAvatar]).then((res) => {
+        if (!res.ok && res.errorMessage) {
+          showToast(res.errorMessage);
+        }
+      });
     }
     showToast(
       language === "bn"
@@ -2363,36 +2497,56 @@ export default function App() {
   const handleDeleteEligibleOrders = useCallback(
     (orderIds: string[]) => {
       const idSet = new Set(orderIds);
-      const actuallyDeletedIds: string[] = [];
-      setOrders((prev) =>
-        prev.filter((o) => {
-          const deletable =
-            o.status === "Delivered" ||
-            o.status === "Cancelled" ||
-            o.status === "Returned";
-          if (idSet.has(o.order_id) && deletable) {
-            actuallyDeletedIds.push(o.order_id);
-            return false;
-          }
-          return true;
-        })
-      );
-      void deleteOrdersInSupabase(
-        actuallyDeletedIds.length > 0 ? actuallyDeletedIds : orderIds
-      ).then((res) => {
-        if (!res.ok && res.errorMessage) {
-          showToast(res.errorMessage);
-          void loadLiveOrders();
-        }
+      const ordersToDelete = ordersRef.current.filter((o) => {
+        const deletable =
+          o.status === "Delivered" ||
+          o.status === "Cancelled" ||
+          o.status === "Returned";
+        return idSet.has(o.order_id) && deletable;
       });
-      const count = actuallyDeletedIds.length || orderIds.length;
+      const actuallyDeletedIds = ordersToDelete.map((o) => o.order_id);
+      const orderCodes = ordersToDelete.map(
+        (o) => o.order_code || o.order_id
+      );
+      const dbIds = ordersToDelete
+        .map((o) => o.db_id || "")
+        .filter(Boolean);
+
+      if (actuallyDeletedIds.length === 0) return;
+
+      const deletedSet = new Set(actuallyDeletedIds);
+      setOrders((prev) => prev.filter((o) => !deletedSet.has(o.order_id)));
+
+      void deleteOrdersInSupabase(orderCodes, {
+        storeId: activeStore.id,
+        dbIds,
+      }).then((res) => {
+        if (!res.ok) {
+          showToast(res.errorMessage || "Failed to delete orders.");
+          void loadLiveOrders();
+          void loadReturnRequests();
+          return;
+        }
+        const deletedReqIds = new Set(res.deletedReturnRequestIds || []);
+        const deletedCodeSet = new Set(orderCodes);
+        setReturnRequests((prev) =>
+          prev.filter(
+            (r) =>
+              !(r.id && deletedReqIds.has(r.id)) &&
+              !deletedCodeSet.has(r.order_code) &&
+              !(r.order_id && deletedCodeSet.has(r.order_id))
+          )
+        );
+      });
+
+      const count = actuallyDeletedIds.length;
       showToast(
         language === "bn"
           ? `${count}টি অর্ডার ডিলিট করা হয়েছে`
           : `Deleted ${count} order${count === 1 ? "" : "s"}`
       );
     },
-    [showToast, language, loadLiveOrders]
+    [activeStore.id, showToast, language, loadLiveOrders, loadReturnRequests]
   );
 
   const handleReorderOrder = useCallback(
@@ -2543,6 +2697,55 @@ export default function App() {
     [loadStoreReviews, showToast, t.reviewUpdated]
   );
 
+  const handleDeleteOrderReview = useCallback(
+    async (
+      review: CustomerReviewRecord
+    ): Promise<{ ok: boolean; errorMessage?: string }> => {
+      const res = await deleteReviewInSupabase(review, activeStore.id);
+      if (!res.ok) {
+        return {
+          ok: false,
+          errorMessage: res.errorMessage || "Failed to delete review.",
+        };
+      }
+      setStoreReviews((prev) => prev.filter((r) => r.id !== review.id));
+      showToast(
+        language === "bn" ? "রিভিউ ডিলিট করা হয়েছে" : "Review deleted"
+      );
+      return { ok: true };
+    },
+    [activeStore.id, showToast, language]
+  );
+
+  const handleDeleteReturnRequest = useCallback(
+    async (
+      request: ReturnRequestRecord
+    ): Promise<{ ok: boolean; errorMessage?: string }> => {
+      const res = await deleteReturnRequestInSupabase(request);
+      if (!res.ok) {
+        return {
+          ok: false,
+          errorMessage:
+            res.errorMessage || "Failed to cancel return request.",
+        };
+      }
+      setReturnRequests((prev) =>
+        prev.filter(
+          (r) =>
+            !(request.id && r.id && r.id === request.id) &&
+            r.order_code !== request.order_code
+        )
+      );
+      showToast(
+        language === "bn"
+          ? "রিটার্ন রিকোয়েস্ট বাতিল করা হয়েছে"
+          : "Return request cancelled"
+      );
+      return { ok: true };
+    },
+    [showToast, language]
+  );
+
   const handleToggleWishlist = useCallback(
     (product: Product) => {
       const exists = wishlistIds.includes(product.id);
@@ -2658,6 +2861,76 @@ export default function App() {
       language === "bn" ? "সফলভাবে লগ আউট হয়েছে" : "Logged out successfully"
     );
   };
+
+  const handleDeleteAccountAndData = useCallback(async (): Promise<{
+    ok: boolean;
+    errorMessage?: string;
+  }> => {
+    const phone = currentUser?.mobile || guestChatPhone || "";
+    const res = await deleteCustomerAccountAndDataInSupabase({
+      storeId: activeStore.id,
+      customerPhone: phone,
+      avatarUrl: activeAvatarUrl,
+    });
+
+    if (!res.ok) {
+      return {
+        ok: false,
+        errorMessage:
+          res.errorMessage || "Failed to delete customer account data.",
+      };
+    }
+
+    const deletedUserId = activeUserId;
+    if (deletedUserId) {
+      setUsers((prev) => prev.filter((u) => u.id !== deletedUserId));
+    }
+    setActiveUserId(null);
+    setGuestAvatar(null);
+    setGuestChatPhone("");
+    setPendingCheckoutIntent(false);
+    setCheckoutAuthNotice(false);
+    setStoreMessages([]);
+    setStoreNotifications((prev) =>
+      prev.filter((n) => n.is_broadcast === true || !n.customer_phone)
+    );
+    setOrders([]);
+    setReturnRequests([]);
+    setWishlistIds([]);
+
+    try {
+      const slugKey = activeStore.slug || tenantSlugKey || "default";
+      localStorage.removeItem(`vexiso_chat_guest_${slugKey}`);
+      localStorage.removeItem(`vexiso_chat_guest_${tenantSlugKey || "default"}`);
+      localStorage.removeItem(
+        `vexiso_read_chat_msgs_${activeStore.id || "default"}`
+      );
+      localStorage.removeItem(
+        `vexiso_read_notifs_${activeStore.id || "default"}`
+      );
+    } catch {
+      // ignore storage cleanup issues
+    }
+
+    clearStackToRoot({}, { scrollTop: true });
+    showToast(
+      language === "bn"
+        ? "অ্যাকাউন্ট ও ডেটা মুছে ফেলা হয়েছে"
+        : "Account and personal data deleted"
+    );
+    return { ok: true };
+  }, [
+    currentUser?.mobile,
+    guestChatPhone,
+    activeStore.id,
+    activeStore.slug,
+    activeAvatarUrl,
+    activeUserId,
+    tenantSlugKey,
+    clearStackToRoot,
+    showToast,
+    language,
+  ]);
 
   const resolvedRecentlyViewed = useMemo<ResolvedRecentlyViewedItem[]>(() => {
     const productMap = new Map(products.map((p) => [p.id, p]));
@@ -3174,6 +3447,7 @@ export default function App() {
             storeReviews={storeReviews}
             wishlistIds={wishlistIds}
             language={language}
+            returnPolicyEnabled={activeStore.returnPolicyEnabled}
             onBack={stepBack}
             onAddToCart={(product, variant, qty) =>
               addItemToCart(product, variant, qty, true)
@@ -3231,6 +3505,8 @@ export default function App() {
             onMarkRead={handleMarkStoreNotificationRead}
             onMarkAllRead={handleMarkAllStoreNotificationsRead}
             onDeleteNotifications={handleDeleteNotifications}
+            onClearReadNotifications={handleClearReadNotifications}
+            onDeleteChatMessage={handleDeleteChatMessage}
             onOpenOrders={(orderId) => {
               pushNavState(
                 {
@@ -3304,6 +3580,8 @@ export default function App() {
             onReorderOrder={handleReorderOrder}
             onSubmitReview={handleSubmitOrderReview}
             onUpdateReview={handleUpdateOrderReview}
+            onDeleteReview={handleDeleteOrderReview}
+            onDeleteReturnRequest={handleDeleteReturnRequest}
             onUpdateAvatar={handleUpdateAvatar}
             onCancelOrder={handleCancelOrder}
             onDeleteEligibleOrders={handleDeleteEligibleOrders}
@@ -3383,6 +3661,7 @@ export default function App() {
             onUpdateAddress={handleUpdateUserAddress}
             onChangePassword={handleChangePassword}
             onLogout={handleLogout}
+            onDeleteAccountAndData={handleDeleteAccountAndData}
             onOpenAuth={(tab = "login") => {
               setCheckoutAuthNotice(false);
               setPendingCheckoutIntent(false);
@@ -3613,24 +3892,28 @@ export default function App() {
                   {t.shippingDeliveryPolicy}
                 </button>
               </li>
-              <li>
-                <button
-                  type="button"
-                  onClick={() => setActivePolicyKey("return")}
-                  className="hover:text-brand transition-colors text-left"
-                >
-                  {t.returnPolicy}
-                </button>
-              </li>
-              <li>
-                <button
-                  type="button"
-                  onClick={() => setActivePolicyKey("refund")}
-                  className="hover:text-brand transition-colors text-left"
-                >
-                  {t.refundPolicy}
-                </button>
-              </li>
+              {activeStore.returnPolicyEnabled && (
+                <>
+                  <li>
+                    <button
+                      type="button"
+                      onClick={() => setActivePolicyKey("return")}
+                      className="hover:text-brand transition-colors text-left"
+                    >
+                      {t.returnPolicy}
+                    </button>
+                  </li>
+                  <li>
+                    <button
+                      type="button"
+                      onClick={() => setActivePolicyKey("refund")}
+                      className="hover:text-brand transition-colors text-left"
+                    >
+                      {t.refundPolicy}
+                    </button>
+                  </li>
+                </>
+              )}
             </ul>
           </div>
         </div>

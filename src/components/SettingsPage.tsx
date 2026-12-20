@@ -14,6 +14,8 @@ import {
   LogIn,
   Camera,
   BellRing,
+  Trash2,
+  Loader2,
 } from "lucide-react";
 import { BD_DIVISIONS, BD_LOCATIONS } from "../data/bdLocations";
 import { CustomerAddress, CustomerUser, StoreInfo } from "../types/store";
@@ -23,7 +25,7 @@ import {
   validateBDPhone,
   validateEmail,
 } from "../utils/formatters";
-import { processImageFile } from "../utils/imageUpload";
+import { uploadAvatarImageToSupabase } from "../lib/supabase";
 import { AppLanguage, getTranslations } from "../utils/i18n";
 import SearchableSelect from "./SearchableSelect";
 
@@ -62,6 +64,7 @@ interface SettingsPageProps {
   onUpdateAddress: (address: CustomerAddress) => void;
   onChangePassword: (currentPw: string, nextPw: string) => boolean;
   onLogout: () => void;
+  onDeleteAccountAndData?: () => Promise<{ ok: boolean; errorMessage?: string }>;
   onOpenAuth: (tab?: "login" | "register") => void;
   onBack: () => void;
 }
@@ -87,6 +90,7 @@ export default function SettingsPage({
   onUpdateAddress,
   onChangePassword,
   onLogout,
+  onDeleteAccountAndData,
   onOpenAuth,
   onBack,
 }: SettingsPageProps) {
@@ -102,6 +106,16 @@ export default function SettingsPage({
   const [profileError, setProfileError] = useState("");
   const [profileSaved, setProfileSaved] = useState(false);
   const [avatarSaved, setAvatarSaved] = useState(false);
+  const [avatarUploading, setAvatarUploading] = useState(false);
+  const [avatarError, setAvatarError] = useState<string | null>(null);
+
+  // Delete Account confirmation modal state
+  const [confirmDeleteAccountOpen, setConfirmDeleteAccountOpen] =
+    useState(false);
+  const [isDeletingAccount, setIsDeletingAccount] = useState(false);
+  const [deleteAccountError, setDeleteAccountError] = useState<string | null>(
+    null
+  );
 
   // Notification save / suppressed feedback
   const [notifSavedNotice, setNotifSavedNotice] = useState(false);
@@ -148,16 +162,43 @@ export default function SettingsPage({
     e: React.ChangeEvent<HTMLInputElement>
   ) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
+    setAvatarError(null);
+    setAvatarUploading(true);
     try {
-      const processed = await processImageFile(file, 256, 0.82);
-      onUpdateAvatar(processed.dataUrl);
-      setAvatarSaved(true);
-      setTimeout(() => setAvatarSaved(false), 2600);
-    } catch {
-      // ignore invalid file
+      const res = await uploadAvatarImageToSupabase(file, store.id);
+      if (res.ok && res.url) {
+        onUpdateAvatar(res.url);
+        setAvatarSaved(true);
+        setTimeout(() => setAvatarSaved(false), 2600);
+      } else {
+        setAvatarError(res.errorMessage || "Failed to upload profile photo.");
+      }
+    } catch (err) {
+      setAvatarError(
+        err instanceof Error ? err.message : "Failed to upload profile photo."
+      );
     } finally {
-      e.target.value = "";
+      setAvatarUploading(false);
+    }
+  };
+
+  const handleConfirmDeleteAccount = async () => {
+    if (!onDeleteAccountAndData || isDeletingAccount) return;
+    setDeleteAccountError(null);
+    setIsDeletingAccount(true);
+    try {
+      const res = await onDeleteAccountAndData();
+      if (!res.ok) {
+        setDeleteAccountError(
+          res.errorMessage || "Failed to delete account data."
+        );
+        return;
+      }
+      setConfirmDeleteAccountOpen(false);
+    } finally {
+      setIsDeletingAccount(false);
     }
   };
 
@@ -327,10 +368,14 @@ export default function SettingsPage({
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
+                  disabled={avatarUploading}
                   onClick={() => avatarInputRef.current?.click()}
-                  className="px-3 py-1.5 rounded-lg border border-brand text-brand hover:bg-brand hover:text-brand-fg text-xs font-semibold transition-colors"
+                  className="px-3 py-1.5 rounded-lg border border-brand text-brand hover:bg-brand hover:text-brand-fg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
                 >
-                  {t.changePhoto}
+                  {avatarUploading && (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  )}
+                  <span>{t.changePhoto}</span>
                 </button>
                 {avatarSaved && (
                   <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
@@ -339,6 +384,11 @@ export default function SettingsPage({
                   </span>
                 )}
               </div>
+              {avatarError && (
+                <p className="text-xs font-mono text-rose-600 break-words">
+                  {avatarError}
+                </p>
+              )}
             </div>
           </div>
 
@@ -427,6 +477,28 @@ export default function SettingsPage({
                 </p>
               )}
             </form>
+          )}
+
+          {currentUser && onDeleteAccountAndData && (
+            <div className="pt-4 border-t border-zinc-200/80 space-y-2">
+              <p className="text-xs font-bold text-rose-700">
+                {t.deleteAccountTitle}
+              </p>
+              <p className="text-xs text-zinc-500 leading-relaxed">
+                {t.deleteAccountDesc}
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setDeleteAccountError(null);
+                  setConfirmDeleteAccountOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg border border-rose-300 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white text-xs font-bold transition-colors cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{t.deleteAccountBtn}</span>
+              </button>
+            </div>
           )}
         </section>
       );
@@ -979,16 +1051,40 @@ export default function SettingsPage({
             })}
           </div>
 
-          {/* Prominent Red Log Out Button at Bottom */}
+          {/* Prominent Red Log Out Button & Delete Account Card */}
           {currentUser ? (
-            <button
-              type="button"
-              onClick={onLogout}
-              className="w-full h-12 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-sm inline-flex items-center justify-center gap-2 shadow-xs transition-colors"
-            >
-              <LogOut className="w-4 h-4" />
-              <span>{t.logOut}</span>
-            </button>
+            <div className="space-y-3">
+              <button
+                type="button"
+                onClick={onLogout}
+                className="w-full h-12 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-sm inline-flex items-center justify-center gap-2 shadow-xs transition-colors"
+              >
+                <LogOut className="w-4 h-4" />
+                <span>{t.logOut}</span>
+              </button>
+
+              {onDeleteAccountAndData && (
+                <div className="bg-white rounded-xl border border-rose-200/80 p-4 space-y-2">
+                  <p className="text-xs font-bold text-rose-700">
+                    {t.deleteAccountTitle}
+                  </p>
+                  <p className="text-xs text-zinc-500 leading-relaxed">
+                    {t.deleteAccountDesc}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDeleteAccountError(null);
+                      setConfirmDeleteAccountOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg border border-rose-300 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white text-xs font-bold transition-colors cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>{t.deleteAccountBtn}</span>
+                  </button>
+                </div>
+              )}
+            </div>
           ) : (
             <button
               type="button"
@@ -1000,6 +1096,62 @@ export default function SettingsPage({
             </button>
           )}
         </>
+      )}
+
+      {/* Permanent Delete Account & Data Confirmation Modal */}
+      {confirmDeleteAccountOpen && (
+        <div
+          className="fixed inset-0 z-[80] flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t.deleteAccountConfirmTitle}
+        >
+          <div
+            className="fixed inset-0 bg-zinc-950/60 backdrop-blur-[2px]"
+            onClick={() => !isDeletingAccount && setConfirmDeleteAccountOpen(false)}
+          />
+          <div className="relative w-full max-w-sm bg-white rounded-2xl border border-zinc-200 shadow-2xl p-5 space-y-4">
+            <div className="space-y-1.5">
+              <h3 className="text-base font-bold text-zinc-950">
+                {t.deleteAccountConfirmTitle}
+              </h3>
+              <p className="text-xs sm:text-sm text-zinc-600 leading-relaxed">
+                {t.deleteAccountConfirmBody}
+              </p>
+              {deleteAccountError && (
+                <p className="text-xs font-mono text-rose-600 bg-rose-50 border border-rose-200 rounded-lg p-2 break-words">
+                  {deleteAccountError}
+                </p>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                disabled={isDeletingAccount}
+                onClick={() => setConfirmDeleteAccountOpen(false)}
+                className="h-10 rounded-xl bg-zinc-100 hover:bg-zinc-200 border border-zinc-200 text-zinc-800 text-sm font-semibold transition-colors disabled:opacity-50"
+              >
+                {t.cancel}
+              </button>
+              <button
+                type="button"
+                disabled={isDeletingAccount}
+                onClick={() => void handleConfirmDeleteAccount()}
+                className="h-10 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50"
+              >
+                {isDeletingAccount && (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                )}
+                <span>
+                  {isDeletingAccount
+                    ? t.deletingLabel
+                    : t.deleteAccountConfirmBtn}
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </main>
   );

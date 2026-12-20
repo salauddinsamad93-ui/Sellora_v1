@@ -46,14 +46,15 @@ import {
 import { formatTaka, normalizeBDPhone } from "../utils/formatters";
 import {
   createReturnRequestInSupabase,
+  deleteStorageFilesByUrls,
   getComplementaryColor,
   getProductImageUrl,
   isVideoMediaUrl,
   updateReturnRequestInSupabase,
+  uploadAvatarImageToSupabase,
   uploadReturnProofImageToSupabase,
   uploadReviewMediaToSupabase,
 } from "../lib/supabase";
-import { processImageFile } from "../utils/imageUpload";
 import { AppLanguage, getTranslations } from "../utils/i18n";
 import { useLongPress } from "../hooks/useLongPress";
 import ProductVisual from "./ProductVisual";
@@ -110,6 +111,9 @@ interface AccountPageProps {
   onUpdateReview?: (
     payload: UpdateOrderReviewPayload
   ) => Promise<{ ok: boolean; errorMessage?: string }>;
+  onDeleteReview?: (
+    review: CustomerReviewRecord
+  ) => Promise<{ ok: boolean; errorMessage?: string }>;
   onUpdateAvatar: (dataUrl: string) => void;
   onCancelOrder: (orderId: string) => void;
   onDeleteEligibleOrders: (orderIds: string[]) => void;
@@ -131,6 +135,9 @@ interface AccountPageProps {
     request: ReturnRequestRecord,
     isUpdate?: boolean
   ) => void;
+  onDeleteReturnRequest?: (
+    request: ReturnRequestRecord
+  ) => Promise<{ ok: boolean; errorMessage?: string }>;
 }
 
 const TRACKING_STEPS: {
@@ -227,7 +234,8 @@ function normalizeReturnStatusKey(raw?: string): CanonicalReturnStatus {
 function matchesOrderBucket(
   order: Order,
   bucket: OrderBucketFilter,
-  returnRequest?: ReturnRequestRecord | null
+  returnRequest?: ReturnRequestRecord | null,
+  returnPolicyEnabled = true
 ): boolean {
   switch (bucket) {
     case "pending_12h":
@@ -241,8 +249,8 @@ function matchesOrderBucket(
     case "returns_cancellations":
       return (
         order.status === "Cancelled" ||
-        order.status === "Returned" ||
-        Boolean(returnRequest)
+        (returnPolicyEnabled &&
+          (order.status === "Returned" || Boolean(returnRequest)))
       );
     case "all":
     default:
@@ -340,9 +348,11 @@ function OrderHistoryCard({
   hasReturnRequested,
   returnRequest,
   onRequestReturn,
+  onRequestDeleteReturnRequest,
   onReorderOrder,
   onSubmitReview,
   onUpdateReview,
+  onRequestDeleteReview,
   onOpenReviewLightbox,
 }: {
   storeId: string;
@@ -364,6 +374,7 @@ function OrderHistoryCard({
   hasReturnRequested?: boolean;
   returnRequest?: ReturnRequestRecord | null;
   onRequestReturn?: (order: Order, existingRequest?: ReturnRequestRecord | null) => void;
+  onRequestDeleteReturnRequest?: (request: ReturnRequestRecord) => void;
   onReorderOrder?: (order: Order) => void;
   onSubmitReview?: (
     payload: SubmitOrderReviewPayload
@@ -371,6 +382,7 @@ function OrderHistoryCard({
   onUpdateReview?: (
     payload: UpdateOrderReviewPayload
   ) => Promise<{ ok: boolean; errorMessage?: string }>;
+  onRequestDeleteReview?: (review: CustomerReviewRecord) => void;
   onOpenReviewLightbox?: (items: LightboxMediaItem[], index: number) => void;
 }) {
   const t = getTranslations(language);
@@ -465,7 +477,15 @@ function OrderHistoryCard({
   const returnStatusKey = returnRequest
     ? normalizeReturnStatusKey(returnRequest.status)
     : null;
-  const isNeedInfoReturn = returnStatusKey === "need_info";
+  const isNeedInfoReturn = Boolean(
+    returnPolicyEnabled && returnStatusKey === "need_info"
+  );
+  const canCancelReturnRequest = Boolean(
+    returnPolicyEnabled &&
+      returnRequest &&
+      (returnStatusKey === "pending" || returnStatusKey === "need_info") &&
+      onRequestDeleteReturnRequest
+  );
 
   const returnStatusMeta = (() => {
     if (!returnStatusKey) return null;
@@ -619,7 +639,7 @@ function OrderHistoryCard({
       </button>
 
       {/* LIVE RETURN / REFUND STATUS, SELLER FEEDBACK & RESUBMISSION STRIP */}
-      {returnRequest && returnStatusMeta && !selectMode && (
+      {returnPolicyEnabled && returnRequest && returnStatusMeta && !selectMode && (
         <div
           className={`px-3 sm:px-4 py-2.5 border-t space-y-2 text-xs ${
             isNeedInfoReturn
@@ -657,16 +677,28 @@ function OrderHistoryCard({
               </div>
             </div>
 
-            {isNeedInfoReturn && onRequestReturn && (
-              <button
-                type="button"
-                onClick={() => onRequestReturn(order, returnRequest)}
-                className="h-8 px-3 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 shadow-xs"
-              >
-                <Pencil className="w-3.5 h-3.5" />
-                <span>{t.updateAndResubmitBtn}</span>
-              </button>
-            )}
+            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+              {isNeedInfoReturn && onRequestReturn && (
+                <button
+                  type="button"
+                  onClick={() => onRequestReturn(order, returnRequest)}
+                  className="h-8 px-3 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                  <span>{t.updateAndResubmitBtn}</span>
+                </button>
+              )}
+              {canCancelReturnRequest && returnRequest && onRequestDeleteReturnRequest && (
+                <button
+                  type="button"
+                  onClick={() => onRequestDeleteReturnRequest(returnRequest)}
+                  className="h-8 px-2.5 rounded-lg border border-rose-300 bg-white hover:bg-rose-600 text-rose-700 hover:text-white text-[11px] font-semibold inline-flex items-center gap-1 transition-colors whitespace-nowrap"
+                >
+                  <Trash2 className="w-3 h-3" />
+                  <span>{t.cancelReturnRequest}</span>
+                </button>
+              )}
+            </div>
           </div>
 
           {returnStatusKey === "refunded" &&
@@ -1193,11 +1225,49 @@ function OrderHistoryCard({
                                       )}
                                       <button
                                         type="button"
-                                        onClick={() =>
-                                          setReviewMediaUrls((prev) =>
-                                            prev.filter((_, i) => i !== mIdx)
-                                          )
-                                        }
+                                        onClick={async () => {
+                                          setReviewError(null);
+                                          const delRes =
+                                            await deleteStorageFilesByUrls([
+                                              url,
+                                            ]);
+                                          if (!delRes.ok) {
+                                            setReviewError(
+                                              delRes.errorMessage ||
+                                                "Failed to delete media from storage."
+                                            );
+                                            return;
+                                          }
+                                          const nextUrls =
+                                            reviewMediaUrls.filter(
+                                              (_, i) => i !== mIdx
+                                            );
+                                          setReviewMediaUrls(nextUrls);
+                                          if (
+                                            editingReviewId &&
+                                            existingReview &&
+                                            onUpdateReview
+                                          ) {
+                                            const syncRes =
+                                              await onUpdateReview({
+                                                reviewId: editingReviewId,
+                                                rating:
+                                                  existingReview.rating,
+                                                comment:
+                                                  existingReview.comment ||
+                                                  reviewComment.trim(),
+                                                mediaUrls: nextUrls,
+                                              });
+                                            if (
+                                              !syncRes.ok &&
+                                              syncRes.errorMessage
+                                            ) {
+                                              setReviewError(
+                                                syncRes.errorMessage
+                                              );
+                                            }
+                                          }
+                                        }}
                                         aria-label="Remove attachment"
                                         className="absolute top-0.5 right-0.5 w-5 h-5 rounded-full bg-zinc-950/80 hover:bg-rose-600 text-white flex items-center justify-center transition-colors"
                                       >
@@ -1301,6 +1371,18 @@ function OrderHistoryCard({
                                 >
                                   <Pencil className="w-3 h-3" />
                                   <span>{t.editReview}</span>
+                                </button>
+                              )}
+                              {onRequestDeleteReview && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    onRequestDeleteReview(existingReview)
+                                  }
+                                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-600 hover:underline"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                  <span>{t.deleteReview}</span>
                                 </button>
                               )}
                             </div>
@@ -1438,42 +1520,43 @@ function OrderHistoryCard({
               </div>
 
               <div className="flex flex-wrap items-center gap-2 shrink-0">
-                {isNeedInfoReturn && onRequestReturn ? (
-                  <button
-                    type="button"
-                    onClick={() => onRequestReturn(order, returnRequest)}
-                    className="h-9 px-3 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs"
-                  >
-                    <Pencil className="w-3.5 h-3.5" />
-                    <span>{t.updateAndResubmitBtn}</span>
-                  </button>
-                ) : returnRequest && returnStatusMeta ? (
-                  <span
-                    className={`h-9 px-3 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap ${returnStatusMeta.badgeClass}`}
-                  >
-                    <returnStatusMeta.Icon className="w-3.5 h-3.5" />
-                    <span>{returnStatusMeta.label}</span>
-                  </span>
-                ) : (
-                  isDelivered &&
-                  returnPolicyEnabled === true &&
-                  (hasReturnRequested ? (
-                    <span className="h-9 px-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap">
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      <span>{t.returnRequestedBadge}</span>
+                {returnPolicyEnabled && (
+                  isNeedInfoReturn && onRequestReturn ? (
+                    <button
+                      type="button"
+                      onClick={() => onRequestReturn(order, returnRequest)}
+                      className="h-9 px-3 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                      <span>{t.updateAndResubmitBtn}</span>
+                    </button>
+                  ) : returnRequest && returnStatusMeta ? (
+                    <span
+                      className={`h-9 px-3 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap ${returnStatusMeta.badgeClass}`}
+                    >
+                      <returnStatusMeta.Icon className="w-3.5 h-3.5" />
+                      <span>{returnStatusMeta.label}</span>
                     </span>
                   ) : (
-                    onRequestReturn && (
-                      <button
-                        type="button"
-                        onClick={() => onRequestReturn(order)}
-                        className="h-9 px-3 rounded-lg border border-rose-300 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
-                      >
+                    isDelivered &&
+                    (hasReturnRequested ? (
+                      <span className="h-9 px-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap">
                         <RotateCcw className="w-3.5 h-3.5" />
-                        <span>{t.returnAndRefundBtn}</span>
-                      </button>
-                    )
-                  ))
+                        <span>{t.returnRequestedBadge}</span>
+                      </span>
+                    ) : (
+                      onRequestReturn && (
+                        <button
+                          type="button"
+                          onClick={() => onRequestReturn(order)}
+                          className="h-9 px-3 rounded-lg border border-rose-300 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          <span>{t.returnAndRefundBtn}</span>
+                        </button>
+                      )
+                    ))
+                  )
                 )}
 
                 {onReorderOrder && order.items.length > 0 && (
@@ -1516,6 +1599,7 @@ export default function AccountPage({
   onReorderOrder,
   onSubmitReview,
   onUpdateReview,
+  onDeleteReview,
   onUpdateAvatar,
   onCancelOrder,
   onDeleteEligibleOrders,
@@ -1534,6 +1618,7 @@ export default function AccountPage({
   submittedReturnOrderCodes,
   returnRequests = [],
   onReturnSubmitted,
+  onDeleteReturnRequest,
 }: AccountPageProps) {
   const t = getTranslations(language);
   const avatarInputRef = useRef<HTMLInputElement>(null);
@@ -1588,6 +1673,24 @@ export default function AccountPage({
   const [isSubmittingReturn, setIsSubmittingReturn] = useState(false);
   const [returnModalError, setReturnModalError] = useState<string | null>(null);
 
+  // Review / Return delete confirmation + Avatar upload state
+  const [confirmDeleteReviewTarget, setConfirmDeleteReviewTarget] =
+    useState<CustomerReviewRecord | null>(null);
+  const [isDeletingReview, setIsDeletingReview] = useState(false);
+  const [deleteReviewError, setDeleteReviewError] = useState<string | null>(
+    null
+  );
+  const [confirmDeleteReturnTarget, setConfirmDeleteReturnTarget] =
+    useState<ReturnRequestRecord | null>(null);
+  const [isDeletingReturn, setIsDeletingReturn] = useState(false);
+  const [deleteReturnError, setDeleteReturnError] = useState<string | null>(
+    null
+  );
+  const [avatarUploading, setAvatarUploading] = useState(false);
+  const [avatarUploadError, setAvatarUploadError] = useState<string | null>(
+    null
+  );
+
   // Delivered / Cancelled / Returned multi-select deletion state
   const [orderSelectMode, setOrderSelectMode] = useState(false);
   const [selectedOrderIds, setSelectedOrderIds] = useState<Set<string>>(
@@ -1631,14 +1734,25 @@ export default function AccountPage({
     e: React.ChangeEvent<HTMLInputElement>
   ) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
+    setAvatarUploadError(null);
+    setAvatarUploading(true);
     try {
-      const processed = await processImageFile(file, 256, 0.82);
-      onUpdateAvatar(processed.dataUrl);
-    } catch {
-      // ignore invalid image file
+      const res = await uploadAvatarImageToSupabase(file, storeId);
+      if (res.ok && res.url) {
+        onUpdateAvatar(res.url);
+      } else {
+        setAvatarUploadError(
+          res.errorMessage || "Failed to upload profile photo."
+        );
+      }
+    } catch (err) {
+      setAvatarUploadError(
+        err instanceof Error ? err.message : "Failed to upload profile photo."
+      );
     } finally {
-      e.target.value = "";
+      setAvatarUploading(false);
     }
   };
 
@@ -1698,26 +1812,47 @@ export default function AccountPage({
   const bucketCounts = useMemo(
     () => ({
       pending_12h: userOrders.filter((o) =>
-        matchesOrderBucket(o, "pending_12h", findReturnRequestForOrder(o))
+        matchesOrderBucket(
+          o,
+          "pending_12h",
+          findReturnRequestForOrder(o),
+          returnPolicyEnabled
+        )
       ).length,
       to_ship: userOrders.filter((o) =>
-        matchesOrderBucket(o, "to_ship", findReturnRequestForOrder(o))
+        matchesOrderBucket(
+          o,
+          "to_ship",
+          findReturnRequestForOrder(o),
+          returnPolicyEnabled
+        )
       ).length,
       to_receive: userOrders.filter((o) =>
-        matchesOrderBucket(o, "to_receive", findReturnRequestForOrder(o))
+        matchesOrderBucket(
+          o,
+          "to_receive",
+          findReturnRequestForOrder(o),
+          returnPolicyEnabled
+        )
       ).length,
       to_review: userOrders.filter((o) =>
-        matchesOrderBucket(o, "to_review", findReturnRequestForOrder(o))
+        matchesOrderBucket(
+          o,
+          "to_review",
+          findReturnRequestForOrder(o),
+          returnPolicyEnabled
+        )
       ).length,
       returns_cancellations: userOrders.filter((o) =>
         matchesOrderBucket(
           o,
           "returns_cancellations",
-          findReturnRequestForOrder(o)
+          findReturnRequestForOrder(o),
+          returnPolicyEnabled
         )
       ).length,
     }),
-    [userOrders, findReturnRequestForOrder]
+    [userOrders, findReturnRequestForOrder, returnPolicyEnabled]
   );
 
   const statusShortcuts: {
@@ -1767,7 +1902,7 @@ export default function AccountPage({
     },
     {
       id: "returns_cancellations",
-      label: t.statusReturns,
+      label: returnPolicyEnabled ? t.statusReturns : t.statusCancellationsOnly,
       icon: RotateCcw,
       count: bucketCounts.returns_cancellations,
       circleTone: "bg-rose-50 text-rose-600 group-hover:bg-rose-100",
@@ -1779,7 +1914,12 @@ export default function AccountPage({
   // SUB-VIEW: Filtered Order History List (Clickable Products + Delivered & Returns/Cancellations Multi-Select Delete)
   if (ordersViewFilter !== null) {
     const filteredOrders = userOrders.filter((o) =>
-      matchesOrderBucket(o, ordersViewFilter, findReturnRequestForOrder(o))
+      matchesOrderBucket(
+        o,
+        ordersViewFilter,
+        findReturnRequestForOrder(o),
+        returnPolicyEnabled
+      )
     );
     const deletableOrdersInView = filteredOrders.filter((o) =>
       isOrderDeletable(o.status)
@@ -1828,7 +1968,7 @@ export default function AccountPage({
       { id: "to_review", label: t.statusToReview, count: bucketCounts.to_review },
       {
         id: "returns_cancellations",
-        label: t.statusReturns,
+        label: returnPolicyEnabled ? t.statusReturns : t.statusCancellationsOnly,
         count: bucketCounts.returns_cancellations,
       },
     ];
@@ -2062,10 +2202,11 @@ export default function AccountPage({
               const orderKey = (order.order_code || order.order_id).trim();
               const matchedReturnReq = findReturnRequestForOrder(order);
               const hasReturnReq = Boolean(
-                matchedReturnReq ||
-                  submittedReturnOrderCodes?.has(orderKey) ||
-                  submittedReturnOrderCodes?.has(order.order_id) ||
-                  order.status === "Returned"
+                returnPolicyEnabled &&
+                  (matchedReturnReq ||
+                    submittedReturnOrderCodes?.has(orderKey) ||
+                    submittedReturnOrderCodes?.has(order.order_id) ||
+                    order.status === "Returned")
               );
               return (
                 <OrderHistoryCard
@@ -2084,6 +2225,14 @@ export default function AccountPage({
                   hasReturnRequested={hasReturnReq}
                   returnRequest={matchedReturnReq}
                   onRequestReturn={openReturnModalForOrder}
+                  onRequestDeleteReturnRequest={
+                    onDeleteReturnRequest
+                      ? (req) => {
+                          setDeleteReturnError(null);
+                          setConfirmDeleteReturnTarget(req);
+                        }
+                      : undefined
+                  }
                   onToggleExpand={() =>
                     setExpandedOrder(
                       activeExpandedOrderId === order.order_id
@@ -2105,6 +2254,14 @@ export default function AccountPage({
                   onReorderOrder={onReorderOrder}
                   onSubmitReview={onSubmitReview}
                   onUpdateReview={onUpdateReview}
+                  onRequestDeleteReview={
+                    onDeleteReview
+                      ? (rev) => {
+                          setDeleteReviewError(null);
+                          setConfirmDeleteReviewTarget(rev);
+                        }
+                      : undefined
+                  }
                   onOpenReviewLightbox={(items, index) =>
                     setReviewLightbox({ items, index })
                   }
@@ -2536,11 +2693,22 @@ export default function AccountPage({
                         />
                         <button
                           type="button"
-                          onClick={() =>
+                          onClick={async () => {
+                            setReturnModalError(null);
+                            const delRes = await deleteStorageFilesByUrls([
+                              photoUrl,
+                            ]);
+                            if (!delRes.ok) {
+                              setReturnModalError(
+                                delRes.errorMessage ||
+                                  "Failed to delete proof photo from storage."
+                              );
+                              return;
+                            }
                             setReturnProofPhotos((prev) =>
                               prev.filter((_, i) => i !== pIdx)
-                            )
-                          }
+                            );
+                          }}
                           aria-label="Remove proof photo"
                           className="absolute top-1 right-1 w-5 h-5 rounded-full bg-zinc-950/80 hover:bg-rose-600 text-white flex items-center justify-center transition-colors"
                         >
@@ -2627,6 +2795,157 @@ export default function AccountPage({
           onClose={() => setRefundMethodSheetOpen(false)}
         />
 
+        {/* Delete Review Confirmation Modal */}
+        {confirmDeleteReviewTarget && (
+          <div
+            className="fixed inset-0 z-[80] flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label={t.deleteReviewConfirmTitle}
+          >
+            <div
+              className="fixed inset-0 bg-zinc-950/60 backdrop-blur-[2px]"
+              onClick={() =>
+                !isDeletingReview && setConfirmDeleteReviewTarget(null)
+              }
+            />
+            <div className="relative w-full max-w-sm bg-white rounded-2xl border border-zinc-200 shadow-2xl p-5 space-y-4">
+              <div className="space-y-1.5">
+                <h3 className="text-base font-bold text-zinc-950">
+                  {t.deleteReviewConfirmTitle}
+                </h3>
+                <p className="text-xs sm:text-sm text-zinc-600 leading-relaxed">
+                  {t.deleteReviewConfirmBody}
+                </p>
+                {deleteReviewError && (
+                  <p className="text-xs font-mono text-rose-600 bg-rose-50 border border-rose-200 rounded-lg p-2 break-words">
+                    {deleteReviewError}
+                  </p>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  disabled={isDeletingReview}
+                  onClick={() => setConfirmDeleteReviewTarget(null)}
+                  className="h-10 rounded-xl bg-zinc-100 hover:bg-zinc-200 border border-zinc-200 text-zinc-800 text-sm font-semibold transition-colors disabled:opacity-50"
+                >
+                  {t.cancel}
+                </button>
+                <button
+                  type="button"
+                  disabled={isDeletingReview}
+                  onClick={async () => {
+                    if (!onDeleteReview || isDeletingReview) return;
+                    setDeleteReviewError(null);
+                    setIsDeletingReview(true);
+                    try {
+                      const res = await onDeleteReview(
+                        confirmDeleteReviewTarget
+                      );
+                      if (!res.ok) {
+                        setDeleteReviewError(
+                          res.errorMessage || "Failed to delete review."
+                        );
+                        return;
+                      }
+                      setConfirmDeleteReviewTarget(null);
+                    } finally {
+                      setIsDeletingReview(false);
+                    }
+                  }}
+                  className="h-10 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50"
+                >
+                  {isDeletingReview && (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  )}
+                  <span>
+                    {isDeletingReview ? t.deletingLabel : t.deleteReview}
+                  </span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Cancel & Delete Pending Return Request Confirmation Modal */}
+        {confirmDeleteReturnTarget && (
+          <div
+            className="fixed inset-0 z-[80] flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label={t.deleteReturnConfirmTitle}
+          >
+            <div
+              className="fixed inset-0 bg-zinc-950/60 backdrop-blur-[2px]"
+              onClick={() =>
+                !isDeletingReturn && setConfirmDeleteReturnTarget(null)
+              }
+            />
+            <div className="relative w-full max-w-sm bg-white rounded-2xl border border-zinc-200 shadow-2xl p-5 space-y-4">
+              <div className="space-y-1.5">
+                <h3 className="text-base font-bold text-zinc-950">
+                  {t.deleteReturnConfirmTitle}
+                </h3>
+                <p className="text-xs sm:text-sm text-zinc-600 leading-relaxed">
+                  {t.deleteReturnConfirmBody}
+                </p>
+                {deleteReturnError && (
+                  <p className="text-xs font-mono text-rose-600 bg-rose-50 border border-rose-200 rounded-lg p-2 break-words">
+                    {deleteReturnError}
+                  </p>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  disabled={isDeletingReturn}
+                  onClick={() => setConfirmDeleteReturnTarget(null)}
+                  className="h-10 rounded-xl bg-zinc-100 hover:bg-zinc-200 border border-zinc-200 text-zinc-800 text-sm font-semibold transition-colors disabled:opacity-50"
+                >
+                  {t.cancel}
+                </button>
+                <button
+                  type="button"
+                  disabled={isDeletingReturn}
+                  onClick={async () => {
+                    if (!onDeleteReturnRequest || isDeletingReturn) return;
+                    setDeleteReturnError(null);
+                    setIsDeletingReturn(true);
+                    try {
+                      const res = await onDeleteReturnRequest(
+                        confirmDeleteReturnTarget
+                      );
+                      if (!res.ok) {
+                        setDeleteReturnError(
+                          res.errorMessage ||
+                            "Failed to cancel return request."
+                        );
+                        return;
+                      }
+                      setConfirmDeleteReturnTarget(null);
+                    } finally {
+                      setIsDeletingReturn(false);
+                    }
+                  }}
+                  className="h-10 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50"
+                >
+                  {isDeletingReturn && (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  )}
+                  <span>
+                    {isDeletingReturn
+                      ? t.deletingLabel
+                      : t.cancelReturnRequest}
+                  </span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Review Photo & Video Lightbox */}
         <ReviewMediaLightbox
           items={reviewLightbox?.items || []}
@@ -2661,10 +2980,11 @@ export default function AccountPage({
             {/* Clickable Profile Avatar with Camera Edit Badge */}
             <button
               type="button"
+              disabled={avatarUploading}
               onClick={() => avatarInputRef.current?.click()}
               aria-label={t.changePhoto}
               title={t.changePhoto}
-              className="relative group shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-fg rounded-full"
+              className="relative group shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-fg rounded-full disabled:opacity-70"
             >
               <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-brand-fg/10 border-2 border-brand-fg/35 text-brand-fg font-extrabold text-base sm:text-lg flex items-center justify-center overflow-hidden shadow-xs">
                 {avatarUrl ? (
@@ -2680,7 +3000,11 @@ export default function AccountPage({
                 )}
               </div>
               <span className="absolute -bottom-0.5 -right-0.5 w-6 h-6 rounded-full bg-white text-zinc-900 border border-zinc-200 shadow-sm flex items-center justify-center group-hover:scale-105 transition-transform">
-                <Camera className="w-3.5 h-3.5" />
+                {avatarUploading ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Camera className="w-3.5 h-3.5" />
+                )}
               </span>
             </button>
 
@@ -2723,6 +3047,12 @@ export default function AccountPage({
             <Settings className="w-5 h-5" />
           </button>
         </div>
+
+        {avatarUploadError && (
+          <p className="text-xs font-mono bg-white/95 text-rose-700 rounded-lg px-3 py-1.5 break-words">
+            {avatarUploadError}
+          </p>
+        )}
 
         {/* Complementary-Color Quick Link Bar: Wishlist */}
         <div className="pt-1">

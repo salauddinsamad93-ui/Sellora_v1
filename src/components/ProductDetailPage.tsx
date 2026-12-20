@@ -62,6 +62,7 @@ interface ProductDetailPageProps {
   onFindSimilar: (product: Product) => void;
   onOpenProduct: (product: Product) => void;
   onQuickAdd: (product: Product) => void;
+  returnPolicyEnabled?: boolean;
 }
 
 function getReviewerInitials(name: string): string {
@@ -94,6 +95,7 @@ export default function ProductDetailPage({
   onFindSimilar,
   onOpenProduct,
   onQuickAdd,
+  returnPolicyEnabled = false,
 }: ProductDetailPageProps) {
   const t = getTranslations(language);
   const [activeMedia, setActiveMedia] = useState<{
@@ -892,6 +894,20 @@ export default function ProductDetailPage({
                 <p className="text-zinc-600 mt-0.5">{t.freeCancelDesc}</p>
               </div>
             </div>
+
+            {returnPolicyEnabled && (
+              <div className="border-t border-zinc-200/80 pt-3 flex items-start gap-2.5">
+                <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <p className="font-semibold text-zinc-900">
+                    {t.returnEligibleBadgeTitle}
+                  </p>
+                  <p className="text-zinc-600 mt-0.5">
+                    {t.returnEligibleBadgeDesc}
+                  </p>
+                </div>
+              </div>
+            )}
 
             {product.warranty && (
               <div className="border-t border-zinc-200/80 pt-3 flex items-start gap-2.5">

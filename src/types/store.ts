@@ -131,6 +131,7 @@ export interface CustomerNotificationRecord {
   order_id?: string;
   product_id?: string;
   customer_phone?: string;
+  is_broadcast?: boolean;
   read: boolean;
   created_at: string;
 }

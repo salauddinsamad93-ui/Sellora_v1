@@ -59,6 +59,10 @@ interface MessagesPageProps {
   onMarkRead: (id: string) => void;
   onMarkAllRead: () => void;
   onDeleteNotifications: (ids: string[]) => void;
+  onClearReadNotifications?: () => void;
+  onDeleteChatMessage?: (
+    messageId: string
+  ) => Promise<{ ok: boolean; errorMessage?: string }>;
   onOpenOrders: (orderId?: string) => void;
   onOpenFlashSale: () => void;
   onOpenProduct?: (productId: string) => void;
@@ -70,16 +74,20 @@ function NotificationItemCard({
   selected,
   viewOrderText,
   exploreOfferText,
+  deleteAlertLabel,
   onTap,
   onLongPressSelect,
+  onDeleteSingle,
 }: {
   item: StoreNotification;
   selectMode: boolean;
   selected: boolean;
   viewOrderText: string;
   exploreOfferText: string;
+  deleteAlertLabel: string;
   onTap: () => void;
   onLongPressSelect: () => void;
+  onDeleteSingle: () => void;
 }) {
   const { handlers, consumeLongPress } = useLongPress({
     delay: 450,
@@ -89,15 +97,22 @@ function NotificationItemCard({
   const isOrder = item.category === "order";
 
   return (
-    <button
-      type="button"
+    <div
+      role="button"
+      tabIndex={0}
       {...handlers}
       onClick={() => {
         if (consumeLongPress()) return;
         onTap();
       }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onTap();
+        }
+      }}
       aria-pressed={selectMode ? selected : undefined}
-      className={`relative w-full text-left rounded-xl border p-3.5 sm:p-4 flex items-start gap-3 transition-all select-none ${
+      className={`relative w-full text-left rounded-xl border p-3.5 sm:p-4 flex items-start gap-3 transition-all select-none cursor-pointer ${
         selected
           ? "border-brand bg-zinc-950/[0.06] ring-1 ring-brand/70"
           : item.read
@@ -166,6 +181,18 @@ function NotificationItemCard({
               <span className="text-[11px] text-zinc-400 whitespace-nowrap">
                 {item.timeLabel}
               </span>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onDeleteSingle();
+                }}
+                aria-label={deleteAlertLabel}
+                title={deleteAlertLabel}
+                className="w-6 h-6 rounded-md text-zinc-400 hover:text-rose-600 hover:bg-rose-50 flex items-center justify-center transition-colors ml-0.5 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
             </div>
           )}
         </div>
@@ -187,7 +214,7 @@ function NotificationItemCard({
           )}
         </div>
       </div>
-    </button>
+    </div>
   );
 }
 
@@ -207,6 +234,8 @@ export default function MessagesPage({
   onMarkRead,
   onMarkAllRead,
   onDeleteNotifications,
+  onClearReadNotifications,
+  onDeleteChatMessage,
   onOpenOrders,
   onOpenFlashSale,
   onOpenProduct,
@@ -253,6 +282,12 @@ export default function MessagesPage({
   const [filter, setFilter] = useState<"all" | "order" | "promo">("all");
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+
+  // Customer chat message delete confirmation state
+  const [confirmDeleteMsg, setConfirmDeleteMsg] =
+    useState<StoreMessageRecord | null>(null);
+  const [isDeletingMsg, setIsDeletingMsg] = useState(false);
+  const [deleteMsgError, setDeleteMsgError] = useState<string | null>(null);
 
   const effectiveCustomerName = currentUser?.fullName || guestName.trim();
   const effectiveCustomerPhone = currentUser?.mobile || guestPhone.trim();
@@ -343,7 +378,24 @@ export default function MessagesPage({
     }
   };
 
+  const handleConfirmDeleteChatMsg = async () => {
+    if (!confirmDeleteMsg || !onDeleteChatMessage || isDeletingMsg) return;
+    setDeleteMsgError(null);
+    setIsDeletingMsg(true);
+    try {
+      const res = await onDeleteChatMessage(confirmDeleteMsg.id);
+      if (!res.ok) {
+        setDeleteMsgError(res.errorMessage || "Failed to delete message.");
+        return;
+      }
+      setConfirmDeleteMsg(null);
+    } finally {
+      setIsDeletingMsg(false);
+    }
+  };
+
   const unreadCount = unreadAlertsCount;
+  const hasReadAlerts = notifications.some((n) => n.read);
   const filtered = notifications.filter((n) =>
     filter === "all" ? true : n.category === filter
   );
@@ -591,14 +643,30 @@ export default function MessagesPage({
                           : "System"}
                       </span>
                     )}
-                    <div
-                      className={`max-w-[82%] sm:max-w-[70%] px-3.5 py-2.5 text-xs sm:text-sm leading-relaxed break-words shadow-xs ${
-                        isCustomer
-                          ? "bg-brand text-brand-fg rounded-2xl rounded-br-sm"
-                          : "bg-white border border-zinc-200 text-zinc-900 rounded-2xl rounded-bl-sm"
-                      }`}
-                    >
-                      <p className="whitespace-pre-wrap break-words">{msg.message}</p>
+                    <div className="flex items-end gap-1.5 max-w-[85%] sm:max-w-[72%]">
+                      {isCustomer && onDeleteChatMessage && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDeleteMsgError(null);
+                            setConfirmDeleteMsg(msg);
+                          }}
+                          aria-label={t.deleteMessageBtn}
+                          title={t.deleteMessageBtn}
+                          className="w-6 h-6 rounded-md text-zinc-400 hover:text-rose-600 hover:bg-white/90 flex items-center justify-center shrink-0 mb-0.5 transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      )}
+                      <div
+                        className={`px-3.5 py-2.5 text-xs sm:text-sm leading-relaxed break-words shadow-xs ${
+                          isCustomer
+                            ? "bg-brand text-brand-fg rounded-2xl rounded-br-sm"
+                            : "bg-white border border-zinc-200 text-zinc-900 rounded-2xl rounded-bl-sm"
+                        }`}
+                      >
+                        <p className="whitespace-pre-wrap break-words">{msg.message}</p>
+                      </div>
                     </div>
                     {timeStr && (
                       <span className="text-[10px] text-zinc-400 mt-0.5 px-1 tabular-nums">
@@ -713,16 +781,28 @@ export default function MessagesPage({
                   </div>
                 </div>
 
-                {unreadCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={onMarkAllRead}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-brand hover:underline whitespace-nowrap shrink-0"
-                  >
-                    <CheckCheck className="w-4 h-4" />
-                    <span>{t.markAllRead}</span>
-                  </button>
-                )}
+                <div className="flex items-center gap-3 shrink-0">
+                  {unreadCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={onMarkAllRead}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-brand hover:underline whitespace-nowrap"
+                    >
+                      <CheckCheck className="w-4 h-4" />
+                      <span>{t.markAllRead}</span>
+                    </button>
+                  )}
+                  {hasReadAlerts && onClearReadNotifications && (
+                    <button
+                      type="button"
+                      onClick={onClearReadNotifications}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-rose-600 hover:underline whitespace-nowrap"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>{t.clearReadAlerts}</span>
+                    </button>
+                  )}
+                </div>
               </>
             )}
           </div>
@@ -780,6 +860,8 @@ export default function MessagesPage({
                     selected={selectedIds.has(item.id)}
                     viewOrderText={t.viewOrder}
                     exploreOfferText={t.exploreOffer}
+                    deleteAlertLabel={t.deleteAlertLabel}
+                    onDeleteSingle={() => onDeleteNotifications([item.id])}
                     onTap={() => {
                       if (selectMode) {
                         toggleSelect(item.id);
@@ -811,6 +893,56 @@ export default function MessagesPage({
               </p>
             </div>
           )}
+        </div>
+      )}
+
+      {/* Delete Customer Chat Message Confirmation Modal */}
+      {confirmDeleteMsg && (
+        <div
+          className="fixed inset-0 z-[80] flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t.deleteMessageConfirmTitle}
+        >
+          <div
+            className="fixed inset-0 bg-zinc-950/60 backdrop-blur-[2px]"
+            onClick={() => !isDeletingMsg && setConfirmDeleteMsg(null)}
+          />
+          <div className="relative w-full max-w-sm bg-white rounded-2xl border border-zinc-200 shadow-2xl p-5 space-y-4">
+            <div className="space-y-1.5">
+              <h3 className="text-base font-bold text-zinc-950">
+                {t.deleteMessageConfirmTitle}
+              </h3>
+              <p className="text-xs sm:text-sm text-zinc-600 leading-relaxed">
+                {t.deleteMessageConfirmBody}
+              </p>
+              {deleteMsgError && (
+                <p className="text-xs font-mono text-rose-600 bg-rose-50 border border-rose-200 rounded-lg p-2 break-words">
+                  {deleteMsgError}
+                </p>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                disabled={isDeletingMsg}
+                onClick={() => setConfirmDeleteMsg(null)}
+                className="h-10 rounded-xl bg-zinc-100 hover:bg-zinc-200 border border-zinc-200 text-zinc-800 text-sm font-semibold transition-colors disabled:opacity-50"
+              >
+                {t.cancel}
+              </button>
+              <button
+                type="button"
+                disabled={isDeletingMsg}
+                onClick={() => void handleConfirmDeleteChatMsg()}
+                className="h-10 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50"
+              >
+                {isDeletingMsg && <Loader2 className="w-4 h-4 animate-spin" />}
+                <span>{isDeletingMsg ? t.deletingLabel : t.deleteMessageBtn}</span>
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </main>
