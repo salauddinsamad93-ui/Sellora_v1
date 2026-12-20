@@ -114,7 +114,14 @@ import AccountPage, {
 import RecentlyViewedPage, {
   ResolvedRecentlyViewedItem,
 } from "./components/RecentlyViewedPage";
-import SettingsPage, { NotificationPrefs } from "./components/SettingsPage";
+import {
+  NavigationStackProvider,
+  useNavigationStack,
+} from "./lib/navigationStack";
+import SettingsPage, {
+  NotificationPrefs,
+  SettingsSection,
+} from "./components/SettingsPage";
 import MessagesPage, { StoreNotification } from "./components/MessagesPage";
 import NotificationsDrawer from "./components/NotificationsDrawer";
 import StorefrontSkeleton from "./components/StorefrontSkeleton";
@@ -305,10 +312,14 @@ interface NavSnapshot {
   activeProductId: string | null;
   accountInitialOrderFilter: OrderBucketFilter | null;
   expandedOrderId: string | null;
+  settingsSection: SettingsSection;
+  messagesSurface: "chat" | "alerts";
   cartOpen: boolean;
   notificationsOpen: boolean;
   imageSearchOpen: boolean;
   similarSourceProductId: string | null;
+  policyKey: StorePolicyKey | null;
+  authModalOpen: boolean;
   trackOrderCode: string;
   trackOrderPhone: string;
 }
@@ -325,16 +336,21 @@ function areSnapshotsEqual(a: NavSnapshot, b: NavSnapshot): boolean {
     a.activeProductId === b.activeProductId &&
     a.accountInitialOrderFilter === b.accountInitialOrderFilter &&
     a.expandedOrderId === b.expandedOrderId &&
+    a.settingsSection === b.settingsSection &&
+    a.messagesSurface === b.messagesSurface &&
     a.cartOpen === b.cartOpen &&
     a.notificationsOpen === b.notificationsOpen &&
     a.imageSearchOpen === b.imageSearchOpen &&
     a.similarSourceProductId === b.similarSourceProductId &&
+    a.policyKey === b.policyKey &&
+    a.authModalOpen === b.authModalOpen &&
     a.trackOrderCode === b.trackOrderCode &&
     a.trackOrderPhone === b.trackOrderPhone
   );
 }
 
-export default function App() {
+function StorefrontApp() {
+  const nav = useNavigationStack()!;
   const [tenantSlugKey] = useState<string>(() => resolveCurrentTenantSlugKey());
   const [lpSlug, setLpSlug] = useState<string>(() => {
     if (typeof window === "undefined") return "";
@@ -374,6 +390,10 @@ export default function App() {
   const [accountInitialOrderFilter, setAccountInitialOrderFilter] =
     useState<OrderBucketFilter | null>(null);
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>(null);
+  const [messagesSurface, setMessagesSurface] = useState<"chat" | "alerts">(
+    "chat"
+  );
   const [trackOrderCode, setTrackOrderCode] = useState<string>("");
   const [trackOrderPhone, setTrackOrderPhone] = useState<string>("");
 
@@ -382,6 +402,7 @@ export default function App() {
   );
   const [cartOpen, setCartOpen] = useState(false);
   const [imageSearchOpen, setImageSearchOpen] = useState(false);
+  const [imageSearchSessionId, setImageSearchSessionId] = useState(0);
   const [activePolicyKey, setActivePolicyKey] = useState<StorePolicyKey | null>(
     null
   );
@@ -552,10 +573,16 @@ export default function App() {
       }
 
       setActiveStore(resolvedStore);
-      if (!resolvedStore.returnPolicyEnabled) {
-        setActivePolicyKey((curr) =>
-          curr === "return" || curr === "refund" ? null : curr
-        );
+      if (
+        !resolvedStore.returnPolicyEnabled &&
+        (currentSnapshotRef.current.policyKey === "return" ||
+          currentSnapshotRef.current.policyKey === "refund")
+      ) {
+        if (nav.getStackDepth() > 0) {
+          nav.goBack();
+        } else {
+          replaceNavState({ policyKey: null });
+        }
       }
       writeCachedStoreTheme(resolvedStore, [
         storeSlug,
@@ -647,10 +674,16 @@ export default function App() {
         }
         return nextStore;
       });
-      if (!nextStore.returnPolicyEnabled) {
-        setActivePolicyKey((curr) =>
-          curr === "return" || curr === "refund" ? null : curr
-        );
+      if (
+        !nextStore.returnPolicyEnabled &&
+        (currentSnapshotRef.current.policyKey === "return" ||
+          currentSnapshotRef.current.policyKey === "refund")
+      ) {
+        if (nav.getStackDepth() > 0) {
+          nav.goBack();
+        } else {
+          replaceNavState({ policyKey: null });
+        }
       }
       writeCachedStoreTheme(nextStore, [tenantSlugKey]);
     });
@@ -992,10 +1025,14 @@ export default function App() {
     activeProductId: null,
     accountInitialOrderFilter: null,
     expandedOrderId: null,
+    settingsSection: null,
+    messagesSurface: "chat",
     cartOpen: false,
     notificationsOpen: false,
     imageSearchOpen: false,
     similarSourceProductId: null,
+    policyKey: null,
+    authModalOpen: false,
     trackOrderCode: "",
     trackOrderPhone: "",
   });
@@ -1010,10 +1047,14 @@ export default function App() {
     activeProductId: activeProduct?.id || null,
     accountInitialOrderFilter,
     expandedOrderId,
+    settingsSection,
+    messagesSurface,
     cartOpen,
     notificationsOpen,
     imageSearchOpen,
     similarSourceProductId: similarSourceProduct?.id || null,
+    policyKey: activePolicyKey,
+    authModalOpen,
     trackOrderCode,
     trackOrderPhone,
   };
@@ -1030,23 +1071,19 @@ export default function App() {
       activeProductId: null,
       accountInitialOrderFilter: null,
       expandedOrderId: null,
+      settingsSection: null,
+      messagesSurface: "chat",
       cartOpen: false,
       notificationsOpen: false,
       imageSearchOpen: false,
       similarSourceProductId: null,
+      policyKey: null,
+      authModalOpen: false,
       trackOrderCode: "",
       trackOrderPhone: "",
     }),
     []
   );
-
-  const navStackRef = useRef<NavSnapshot[]>([currentSnapshotRef.current]);
-  const historyDepthRef = useRef<number>(0);
-  const pendingRootRedirectRef = useRef<{
-    snapshot: NavSnapshot;
-    scrollTop?: boolean;
-  } | null>(null);
-  const rootRedirectTimerRef = useRef<number | null>(null);
 
   const applyNavSnapshot = useCallback((snap: NavSnapshot) => {
     currentSnapshotRef.current = snap;
@@ -1064,6 +1101,8 @@ export default function App() {
     );
     setAccountInitialOrderFilter(snap.accountInitialOrderFilter);
     setExpandedOrderId(snap.expandedOrderId);
+    setSettingsSection(snap.settingsSection ?? null);
+    setMessagesSurface(snap.messagesSurface ?? "chat");
     setCartOpen(snap.cartOpen);
     setNotificationsOpen(snap.notificationsOpen);
     setImageSearchOpen(snap.imageSearchOpen);
@@ -1072,17 +1111,21 @@ export default function App() {
         ? productCacheRef.current.get(snap.similarSourceProductId) || null
         : null
     );
+    setActivePolicyKey(snap.policyKey ?? null);
+    setAuthModalOpen(Boolean(snap.authModalOpen));
     setTrackOrderCode(snap.trackOrderCode || "");
     setTrackOrderPhone(snap.trackOrderPhone || "");
   }, []);
 
+  nav.setSnapshotAdapter({
+    getCurrentSnapshot: () => currentSnapshotRef.current,
+    onRestoreSnapshot: (snap) => applyNavSnapshot(snap as NavSnapshot),
+    areEqual: (a, b) => areSnapshotsEqual(a as NavSnapshot, b as NavSnapshot),
+  });
+
   const commitRootAtDepthZero = useCallback(
     (rootSnap: NavSnapshot, scrollTop?: boolean) => {
-      navStackRef.current = [rootSnap];
-      historyDepthRef.current = 0;
-      applyNavSnapshot(rootSnap);
-      try {
-        const cleanUrl = new URL(window.location.href);
+      nav.commitRootAtDepthZero(rootSnap, scrollTop, (cleanUrl) => {
         const hadProductParam = cleanUrl.searchParams.has("product");
         const hadTrackParam =
           rootSnap.view !== "track_order" && cleanUrl.searchParams.has("track");
@@ -1092,33 +1135,12 @@ export default function App() {
             cleanUrl.searchParams.delete("track");
             cleanUrl.searchParams.delete("phone");
           }
-          window.history.replaceState(
-            {
-              __vexisoStorefront: true,
-              depth: 0,
-              snapshot: rootSnap,
-            },
-            "",
-            cleanUrl.toString()
-          );
-        } else {
-          window.history.replaceState(
-            {
-              __vexisoStorefront: true,
-              depth: 0,
-              snapshot: rootSnap,
-            },
-            ""
-          );
+          return true;
         }
-      } catch {
-        // ignore history API errors in restricted frames
-      }
-      if (scrollTop) {
-        window.scrollTo({ top: 0, behavior: "smooth" });
-      }
+        return false;
+      });
     },
-    [applyNavSnapshot]
+    [nav]
   );
 
   const pushNavState = useCallback(
@@ -1130,30 +1152,9 @@ export default function App() {
         ...currentSnapshotRef.current,
         ...overrides,
       };
-      if (areSnapshotsEqual(currentSnapshotRef.current, next)) {
-        return;
-      }
-      navStackRef.current = [...navStackRef.current, next];
-      const nextDepth = navStackRef.current.length - 1;
-      historyDepthRef.current = nextDepth;
-      applyNavSnapshot(next);
-      try {
-        window.history.pushState(
-          {
-            __vexisoStorefront: true,
-            depth: nextDepth,
-            snapshot: next,
-          },
-          ""
-        );
-      } catch {
-        // ignore history API errors in restricted frames
-      }
-      if (options?.scrollTop) {
-        window.scrollTo({ top: 0, behavior: "smooth" });
-      }
+      nav.pushSnapshot(next, options);
     },
-    [applyNavSnapshot]
+    [nav]
   );
 
   const replaceNavState = useCallback(
@@ -1165,27 +1166,9 @@ export default function App() {
         ...currentSnapshotRef.current,
         ...overrides,
       };
-      const stack = [...navStackRef.current];
-      stack[Math.max(0, stack.length - 1)] = next;
-      navStackRef.current = stack;
-      applyNavSnapshot(next);
-      try {
-        window.history.replaceState(
-          {
-            __vexisoStorefront: true,
-            depth: historyDepthRef.current,
-            snapshot: next,
-          },
-          ""
-        );
-      } catch {
-        // ignore history API errors in restricted frames
-      }
-      if (options?.scrollTop) {
-        window.scrollTo({ top: 0, behavior: "smooth" });
-      }
+      nav.replaceSnapshot(next, options);
     },
-    [applyNavSnapshot]
+    [nav]
   );
 
   const clearStackToRoot = useCallback(
@@ -1193,53 +1176,46 @@ export default function App() {
       overrides: Partial<NavSnapshot>,
       options?: { scrollTop?: boolean }
     ) => {
-      setActivePolicyKey(null);
       const targetRoot: NavSnapshot = {
         ...ROOT_BASE_SNAPSHOT,
         ...overrides,
       };
-
-      const depth = historyDepthRef.current;
-      if (depth > 0) {
-        pendingRootRedirectRef.current = {
-          snapshot: targetRoot,
-          scrollTop: options?.scrollTop,
-        };
-        if (rootRedirectTimerRef.current) {
-          window.clearTimeout(rootRedirectTimerRef.current);
-        }
-        // Fallback in case sandboxed iframe suppresses popstate
-        rootRedirectTimerRef.current = window.setTimeout(() => {
-          const pending = pendingRootRedirectRef.current;
-          if (!pending) return;
-          pendingRootRedirectRef.current = null;
-          rootRedirectTimerRef.current = null;
-          commitRootAtDepthZero(pending.snapshot, pending.scrollTop);
-        }, 180);
-        try {
-          window.history.go(-depth);
-          return;
-        } catch {
-          // fall through to direct commit
-          if (rootRedirectTimerRef.current) {
-            window.clearTimeout(rootRedirectTimerRef.current);
-            rootRedirectTimerRef.current = null;
+      nav.clearToRoot(targetRoot, {
+        scrollTop: options?.scrollTop,
+        urlUpdater: (cleanUrl) => {
+          const hadProductParam = cleanUrl.searchParams.has("product");
+          const hadTrackParam =
+            targetRoot.view !== "track_order" &&
+            cleanUrl.searchParams.has("track");
+          if (hadProductParam || hadTrackParam) {
+            cleanUrl.searchParams.delete("product");
+            if (targetRoot.view !== "track_order") {
+              cleanUrl.searchParams.delete("track");
+              cleanUrl.searchParams.delete("phone");
+            }
+            return true;
           }
-          pendingRootRedirectRef.current = null;
-        }
-      }
-
-      commitRootAtDepthZero(targetRoot, options?.scrollTop);
+          return false;
+        },
+      });
     },
-    [ROOT_BASE_SNAPSHOT, commitRootAtDepthZero]
+    [ROOT_BASE_SNAPSHOT, nav]
   );
 
   const stepBack = useCallback(() => {
-    if (historyDepthRef.current > 0) {
-      window.history.back();
+    if (nav.getStackDepth() > 0) {
+      nav.goBack();
       return;
     }
     const curr = currentSnapshotRef.current;
+    if (curr.authModalOpen) {
+      replaceNavState({ authModalOpen: false });
+      return;
+    }
+    if (curr.policyKey !== null) {
+      replaceNavState({ policyKey: null });
+      return;
+    }
     if (curr.imageSearchOpen) {
       replaceNavState({ imageSearchOpen: false });
       return;
@@ -1260,6 +1236,10 @@ export default function App() {
       replaceNavState({ searchPageOpen: false });
       return;
     }
+    if (curr.settingsSection !== null) {
+      replaceNavState({ settingsSection: null });
+      return;
+    }
     if (curr.expandedOrderId) {
       replaceNavState({ expandedOrderId: null });
       return;
@@ -1276,94 +1256,24 @@ export default function App() {
         view: "account",
         accountInitialOrderFilter: null,
         expandedOrderId: null,
+        settingsSection: null,
       });
       return;
     }
     if (curr.view !== "home") {
       commitRootAtDepthZero(ROOT_BASE_SNAPSHOT, true);
     }
-  }, [replaceNavState, commitRootAtDepthZero, ROOT_BASE_SNAPSHOT]);
-
-  const closeOverlayCleanly = useCallback(() => {
-    if (historyDepthRef.current > 0) {
-      window.history.back();
-      return;
-    }
-    replaceNavState({
-      cartOpen: false,
-      notificationsOpen: false,
-      imageSearchOpen: false,
-      similarSourceProductId: null,
-    });
-  }, [replaceNavState]);
+  }, [nav, replaceNavState, commitRootAtDepthZero, ROOT_BASE_SNAPSHOT]);
 
   useEffect(() => {
-    try {
-      const existing = window.history.state;
-      if (existing && existing.__vexisoStorefront === true && existing.snapshot) {
-        const d = typeof existing.depth === "number" ? Math.max(0, existing.depth) : 0;
-        historyDepthRef.current = d;
-        navStackRef.current = [existing.snapshot as NavSnapshot];
-        applyNavSnapshot(existing.snapshot as NavSnapshot);
-      } else {
-        window.history.replaceState(
-          {
-            __vexisoStorefront: true,
-            depth: 0,
-            snapshot: currentSnapshotRef.current,
-          },
-          ""
-        );
-        navStackRef.current = [currentSnapshotRef.current];
-        historyDepthRef.current = 0;
-      }
-    } catch {
-      // ignore
-    }
+    nav.initRoot(currentSnapshotRef.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-    const handlePopState = (event: PopStateEvent) => {
-      const state = event.state;
-      const pending = pendingRootRedirectRef.current;
-
-      if (pending) {
-        const depth =
-          state && typeof state.depth === "number" ? state.depth : 0;
-        if (depth === 0) {
-          pendingRootRedirectRef.current = null;
-          if (rootRedirectTimerRef.current) {
-            window.clearTimeout(rootRedirectTimerRef.current);
-            rootRedirectTimerRef.current = null;
-          }
-          commitRootAtDepthZero(pending.snapshot, pending.scrollTop);
-          return;
-        }
-      }
-
-      if (state && state.__vexisoStorefront === true && state.snapshot) {
-        const d = typeof state.depth === "number" ? Math.max(0, state.depth) : 0;
-        historyDepthRef.current = d;
-        const snap = state.snapshot as NavSnapshot;
-        if (navStackRef.current.length > d + 1) {
-          navStackRef.current = navStackRef.current.slice(0, d + 1);
-        } else if (navStackRef.current.length <= d) {
-          navStackRef.current = [...navStackRef.current, snap];
-        } else {
-          navStackRef.current[d] = snap;
-        }
-        applyNavSnapshot(snap);
-      }
-    };
-
-    window.addEventListener("popstate", handlePopState);
-    return () => {
-      window.removeEventListener("popstate", handlePopState);
-      if (rootRedirectTimerRef.current) {
-        window.clearTimeout(rootRedirectTimerRef.current);
-      }
-    };
-  }, [applyNavSnapshot, commitRootAtDepthZero]);
-
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [toastState, setToastState] = useState<{
+    message: string;
+    variant: "default" | "error";
+  } | null>(null);
   const [activeTopBanner, setActiveTopBanner] =
     useState<StoreNotification | null>(null);
   const topBannerTimerRef = useRef<number | null>(null);
@@ -1496,12 +1406,15 @@ export default function App() {
     }
   }, [currentUser?.address?.district]);
 
-  const showToast = useCallback((msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => {
-      setToastMessage((prev) => (prev === msg ? null : prev));
-    }, 2600);
-  }, []);
+  const showToast = useCallback(
+    (msg: string, variant: "default" | "error" = "default") => {
+      setToastState({ message: msg, variant });
+      setTimeout(() => {
+        setToastState((prev) => (prev?.message === msg ? null : prev));
+      }, 3000);
+    },
+    []
+  );
 
   const handleDeleteChatMessage = useCallback(
     async (
@@ -2036,7 +1949,7 @@ export default function App() {
 
     // If browser reload restored a product snapshot at depth > 0 before products loaded, hydrate activeProduct
     if (
-      historyDepthRef.current > 0 &&
+      nav.getStackDepth() > 0 &&
       currentSnapshotRef.current.view === "product" &&
       currentSnapshotRef.current.activeProductId === matched.id
     ) {
@@ -2071,34 +1984,12 @@ export default function App() {
       activeProductId: matched.id,
     };
 
-    try {
-      window.history.replaceState(
-        {
-          __vexisoStorefront: true,
-          depth: 0,
-          snapshot: homeSnap,
-        },
-        "",
-        homeUrl.toString()
-      );
-      window.history.pushState(
-        {
-          __vexisoStorefront: true,
-          depth: 1,
-          snapshot: productSnap,
-        },
-        "",
-        productUrl.toString()
-      );
-      navStackRef.current = [homeSnap, productSnap];
-      historyDepthRef.current = 1;
-    } catch {
-      navStackRef.current = [productSnap];
-      historyDepthRef.current = 0;
-    }
-
-    applyNavSnapshot(productSnap);
-    window.scrollTo({ top: 0, behavior: "auto" });
+    nav.pushDeepLinkPair(
+      homeSnap,
+      productSnap,
+      homeUrl.toString(),
+      productUrl.toString()
+    );
   }, [
     lpSlug,
     isLoadingProducts,
@@ -2106,7 +1997,7 @@ export default function App() {
     activeStore.id,
     ROOT_BASE_SNAPSHOT,
     recordCategoryInterest,
-    applyNavSnapshot,
+    nav,
   ]);
 
   // Deep-link support: open Public Order Tracking directly when ?track=<orderCode> is in the URL
@@ -2144,40 +2035,18 @@ export default function App() {
       trackOrderPhone: phoneParam,
     };
 
-    try {
-      window.history.replaceState(
-        {
-          __vexisoStorefront: true,
-          depth: 0,
-          snapshot: homeSnap,
-        },
-        "",
-        homeUrl.toString()
-      );
-      window.history.pushState(
-        {
-          __vexisoStorefront: true,
-          depth: 1,
-          snapshot: trackSnap,
-        },
-        "",
-        trackUrl.toString()
-      );
-      navStackRef.current = [homeSnap, trackSnap];
-      historyDepthRef.current = 1;
-    } catch {
-      navStackRef.current = [trackSnap];
-      historyDepthRef.current = 0;
-    }
-
-    applyNavSnapshot(trackSnap);
-    window.scrollTo({ top: 0, behavior: "auto" });
+    nav.pushDeepLinkPair(
+      homeSnap,
+      trackSnap,
+      homeUrl.toString(),
+      trackUrl.toString()
+    );
   }, [
     lpSlug,
     isLoadingStore,
     activeStore.id,
     ROOT_BASE_SNAPSHOT,
-    applyNavSnapshot,
+    nav,
   ]);
 
   const handleDeleteRecentlyViewed = useCallback(
@@ -2198,8 +2067,10 @@ export default function App() {
   );
 
   const handleDeleteNotifications = useCallback(
-    async (ids: string[]) => {
-      if (ids.length === 0) return;
+    async (
+      ids: string[]
+    ): Promise<{ ok: boolean; errorMessage?: string }> => {
+      if (ids.length === 0) return { ok: true };
       const dbIds = ids.filter(
         (id) => id && !id.startsWith("local-") && !id.startsWith("notif-")
       );
@@ -2213,13 +2084,13 @@ export default function App() {
           dbIds
         );
         if (!res.ok) {
-          showToast(
+          const errMsg =
             res.errorMessage ||
-              (language === "bn"
-                ? "নোটিফিকেশন ডিলিট করা যায়নি"
-                : "Failed to delete notifications.")
-          );
-          return;
+            (language === "bn"
+              ? "নোটিফিকেশন ডিলিট করা যায়নি।"
+              : "Failed to delete notifications.");
+          showToast(errMsg, "error");
+          return { ok: false, errorMessage: errMsg };
         }
       }
 
@@ -2234,26 +2105,26 @@ export default function App() {
           ? `${ids.length}টি নোটিফিকেশন মুছে ফেলা হয়েছে`
           : `Deleted ${ids.length} notification${ids.length === 1 ? "" : "s"}`
       );
+      return { ok: true };
     },
     [dismissDbMessages, activeStore.id, showToast, language]
   );
 
-  const handleClearReadNotifications = useCallback(() => {
+  const handleClearReadNotifications = useCallback(async () => {
     const dismissedSet = new Set(dismissedDbMessageIds);
     const readIds = storeNotifications
       .filter((n) => !dismissedSet.has(n.id) && n.read)
       .map((n) => n.id);
-    if (readIds.length === 0) return;
-    void handleDeleteNotifications(readIds);
+    if (readIds.length === 0) return { ok: true };
+    return handleDeleteNotifications(readIds);
   }, [dismissedDbMessageIds, storeNotifications, handleDeleteNotifications]);
 
   const requireAuthOrProceedCheckout = () => {
     if (!currentUser) {
-      setCartOpen(false);
       setPendingCheckoutIntent(true);
       setCheckoutAuthNotice(true);
       setAuthInitialTab("login");
-      setAuthModalOpen(true);
+      pushNavState({ authModalOpen: true, cartOpen: false });
       return;
     }
     pushNavState({ view: "checkout", cartOpen: false }, { scrollTop: true });
@@ -2269,7 +2140,7 @@ export default function App() {
       setPendingCheckoutIntent(true);
       setCheckoutAuthNotice(true);
       setAuthInitialTab("register");
-      setAuthModalOpen(true);
+      pushNavState({ authModalOpen: true });
       return;
     }
     pushNavState({ view: "checkout", cartOpen: false }, { scrollTop: true });
@@ -2277,7 +2148,6 @@ export default function App() {
 
   const handleLoginSuccess = (user: CustomerUser) => {
     setActiveUserId(user.id);
-    setAuthModalOpen(false);
     setCheckoutAuthNotice(false);
     showToast(
       language === "bn"
@@ -2286,7 +2156,14 @@ export default function App() {
     );
     if (pendingCheckoutIntent) {
       setPendingCheckoutIntent(false);
-      pushNavState({ view: "checkout", cartOpen: false }, { scrollTop: true });
+      replaceNavState(
+        { authModalOpen: false, view: "checkout", cartOpen: false },
+        { scrollTop: true }
+      );
+    } else if (currentSnapshotRef.current.authModalOpen) {
+      stepBack();
+    } else {
+      setAuthModalOpen(false);
     }
   };
 
@@ -2296,7 +2173,6 @@ export default function App() {
       : newUser;
     setUsers((prev) => [...prev, userWithAvatar]);
     setActiveUserId(userWithAvatar.id);
-    setAuthModalOpen(false);
     setCheckoutAuthNotice(false);
     showToast(
       language === "bn"
@@ -2305,7 +2181,14 @@ export default function App() {
     );
     if (pendingCheckoutIntent) {
       setPendingCheckoutIntent(false);
-      pushNavState({ view: "checkout", cartOpen: false }, { scrollTop: true });
+      replaceNavState(
+        { authModalOpen: false, view: "checkout", cartOpen: false },
+        { scrollTop: true }
+      );
+    } else if (currentSnapshotRef.current.authModalOpen) {
+      stepBack();
+    } else {
+      setAuthModalOpen(false);
     }
   };
 
@@ -2609,7 +2492,7 @@ export default function App() {
         setPendingCheckoutIntent(true);
         setCheckoutAuthNotice(true);
         setAuthInitialTab("login");
-        setAuthModalOpen(true);
+        pushNavState({ authModalOpen: true });
         return;
       }
 
@@ -3089,12 +2972,25 @@ export default function App() {
         label: t.liveChatBtn,
         icon: "chat",
         onClick: () =>
-          clearStackToRoot({ view: "messages" }, { scrollTop: true }),
+          pushNavState(
+            {
+              view: "messages",
+              messagesSurface: "chat",
+              cartOpen: false,
+              notificationsOpen: false,
+              searchPageOpen: false,
+              imageSearchOpen: false,
+              similarSourceProductId: null,
+              policyKey: null,
+              authModalOpen: false,
+            },
+            { scrollTop: true }
+          ),
       });
     }
 
     return list;
-  }, [activeStore.supportLinks, t, clearStackToRoot]);
+  }, [activeStore.supportLinks, t, pushNavState]);
 
   const hasFooterContactOrDelivery =
     supportChannelButtons.length > 0 ||
@@ -3331,9 +3227,10 @@ export default function App() {
           pushNavState({ notificationsOpen: true, cartOpen: false });
         }}
         onGoHome={goHome}
-        onOpenImageSearch={() =>
-          pushNavState({ imageSearchOpen: true, notificationsOpen: false })
-        }
+        onOpenImageSearch={() => {
+          setImageSearchSessionId((s) => s + 1);
+          pushNavState({ imageSearchOpen: true, notificationsOpen: false });
+        }}
       />
 
       <div className="flex-1 min-w-0">
@@ -3502,6 +3399,13 @@ export default function App() {
             onMarkAlertsRead={handleMarkAllStoreNotificationsRead}
             notifications={alertsFeed}
             language={language}
+            activeSurface={messagesSurface}
+            onChangeSurface={(surface) => {
+              if (surface !== messagesSurface) {
+                pushNavState({ messagesSurface: surface });
+              }
+            }}
+            onBack={stepBack}
             onMarkRead={handleMarkStoreNotificationRead}
             onMarkAllRead={handleMarkAllStoreNotificationsRead}
             onDeleteNotifications={handleDeleteNotifications}
@@ -3586,13 +3490,16 @@ export default function App() {
             onCancelOrder={handleCancelOrder}
             onDeleteEligibleOrders={handleDeleteEligibleOrders}
             onOpenSettings={() => {
-              pushNavState({ view: "settings" }, { scrollTop: true });
+              pushNavState(
+                { view: "settings", settingsSection: null },
+                { scrollTop: true }
+              );
             }}
             onOpenAuth={(tab = "login") => {
               setCheckoutAuthNotice(false);
               setPendingCheckoutIntent(false);
               setAuthInitialTab(tab);
-              setAuthModalOpen(true);
+              pushNavState({ authModalOpen: true });
             }}
             onOpenProduct={handleOpenProduct}
             onOpenRecentlyViewed={() => {
@@ -3617,6 +3524,7 @@ export default function App() {
                 });
               }
             }}
+            onBack={stepBack}
             onBackOrders={stepBack}
             onRemoveWishlist={handleRemoveWishlist}
             onFindSimilar={(p) =>
@@ -3643,6 +3551,14 @@ export default function App() {
             currentUser={currentUser}
             avatarUrl={activeAvatarUrl}
             language={language}
+            activeSection={settingsSection}
+            onSelectSection={(sec) => {
+              if (sec === null) {
+                stepBack();
+              } else {
+                pushNavState({ settingsSection: sec }, { scrollTop: true });
+              }
+            }}
             notificationPrefs={notificationPrefs}
             onUpdateAvatar={handleUpdateAvatar}
             onChangeLanguage={(lang) => {
@@ -3666,7 +3582,7 @@ export default function App() {
               setCheckoutAuthNotice(false);
               setPendingCheckoutIntent(false);
               setAuthInitialTab(tab);
-              setAuthModalOpen(true);
+              pushNavState({ authModalOpen: true });
             }}
             onBack={stepBack}
           />
@@ -3678,7 +3594,7 @@ export default function App() {
             initialOrderCode={trackOrderCode}
             initialPhone={trackOrderPhone}
             language={language}
-            onBack={goHome}
+            onBack={stepBack}
             onOrderTracked={(code) => {
               try {
                 const url = new URL(window.location.href);
@@ -3845,7 +3761,6 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => {
-                    setActivePolicyKey(null);
                     pushNavState(
                       {
                         view: "track_order",
@@ -3853,6 +3768,7 @@ export default function App() {
                           view === "track_order" ? previousView : view,
                         trackOrderCode: "",
                         trackOrderPhone: "",
+                        policyKey: null,
                         cartOpen: false,
                         notificationsOpen: false,
                         searchPageOpen: false,
@@ -3868,7 +3784,7 @@ export default function App() {
               <li>
                 <button
                   type="button"
-                  onClick={() => setActivePolicyKey("terms")}
+                  onClick={() => pushNavState({ policyKey: "terms" })}
                   className="hover:text-brand transition-colors text-left"
                 >
                   {t.termsAndConditions}
@@ -3877,7 +3793,7 @@ export default function App() {
               <li>
                 <button
                   type="button"
-                  onClick={() => setActivePolicyKey("privacy")}
+                  onClick={() => pushNavState({ policyKey: "privacy" })}
                   className="hover:text-brand transition-colors text-left"
                 >
                   {t.privacyPolicy}
@@ -3886,7 +3802,7 @@ export default function App() {
               <li>
                 <button
                   type="button"
-                  onClick={() => setActivePolicyKey("shipping")}
+                  onClick={() => pushNavState({ policyKey: "shipping" })}
                   className="hover:text-brand transition-colors text-left"
                 >
                   {t.shippingDeliveryPolicy}
@@ -3897,7 +3813,7 @@ export default function App() {
                   <li>
                     <button
                       type="button"
-                      onClick={() => setActivePolicyKey("return")}
+                      onClick={() => pushNavState({ policyKey: "return" })}
                       className="hover:text-brand transition-colors text-left"
                     >
                       {t.returnPolicy}
@@ -3906,7 +3822,7 @@ export default function App() {
                   <li>
                     <button
                       type="button"
-                      onClick={() => setActivePolicyKey("refund")}
+                      onClick={() => pushNavState({ policyKey: "refund" })}
                       className="hover:text-brand transition-colors text-left"
                     >
                       {t.refundPolicy}
@@ -3933,15 +3849,85 @@ export default function App() {
           language={language}
           onSelectHome={goHome}
           onSelectMessages={() => {
-            clearStackToRoot({ view: "messages" }, { scrollTop: true });
+            const noOverlayOpen =
+              !cartOpen &&
+              !notificationsOpen &&
+              !searchPageOpen &&
+              !imageSearchOpen &&
+              !similarSourceProduct &&
+              !activePolicyKey &&
+              !authModalOpen;
+            if (view === "messages" && noOverlayOpen) {
+              if (messagesSurface !== "chat") {
+                pushNavState({ messagesSurface: "chat" }, { scrollTop: true });
+              } else {
+                window.scrollTo({ top: 0, behavior: "smooth" });
+              }
+              return;
+            }
+            pushNavState(
+              {
+                view: "messages",
+                messagesSurface: "chat",
+                cartOpen: false,
+                notificationsOpen: false,
+                searchPageOpen: false,
+                imageSearchOpen: false,
+                similarSourceProductId: null,
+                policyKey: null,
+                authModalOpen: false,
+              },
+              { scrollTop: true }
+            );
           }}
           onSelectCart={() => {
-            const rootBaseView =
-              view === "messages" || view === "account" ? view : "home";
-            clearStackToRoot({ view: rootBaseView, cartOpen: true });
+            if (!cartOpen) {
+              pushNavState({
+                cartOpen: true,
+                notificationsOpen: false,
+                searchPageOpen: false,
+                imageSearchOpen: false,
+                similarSourceProductId: null,
+                policyKey: null,
+                authModalOpen: false,
+              });
+            }
           }}
           onSelectAccount={() => {
-            clearStackToRoot({ view: "account" }, { scrollTop: true });
+            const noOverlayOpen =
+              !cartOpen &&
+              !notificationsOpen &&
+              !searchPageOpen &&
+              !imageSearchOpen &&
+              !similarSourceProduct &&
+              !activePolicyKey &&
+              !authModalOpen;
+            if (view === "account" && noOverlayOpen) {
+              if (accountInitialOrderFilter !== null || expandedOrderId !== null) {
+                pushNavState(
+                  { accountInitialOrderFilter: null, expandedOrderId: null },
+                  { scrollTop: true }
+                );
+              } else {
+                window.scrollTo({ top: 0, behavior: "smooth" });
+              }
+              return;
+            }
+            pushNavState(
+              {
+                view: "account",
+                accountInitialOrderFilter: null,
+                expandedOrderId: null,
+                cartOpen: false,
+                notificationsOpen: false,
+                searchPageOpen: false,
+                imageSearchOpen: false,
+                similarSourceProductId: null,
+                policyKey: null,
+                authModalOpen: false,
+              },
+              { scrollTop: true }
+            );
           }}
         />
       )}
@@ -3957,7 +3943,10 @@ export default function App() {
           onSubmitSearch={handleSearchSubmit}
           onDeleteHistoryItem={handleDeleteSearchHistoryItem}
           onClearHistory={handleClearSearchHistory}
-          onOpenImageSearch={() => pushNavState({ imageSearchOpen: true })}
+          onOpenImageSearch={() => {
+            setImageSearchSessionId((s) => s + 1);
+            pushNavState({ imageSearchOpen: true });
+          }}
         />
       )}
 
@@ -3967,10 +3956,12 @@ export default function App() {
         notifications={visibleStoreNotifications}
         isLoading={isLoadingStoreNotifications}
         language={language}
-        onClose={closeOverlayCleanly}
+        onClose={stepBack}
         onRefresh={() => void loadStoreNotifications()}
         onMarkRead={handleMarkStoreNotificationRead}
         onMarkAllRead={handleMarkAllStoreNotificationsRead}
+        onDeleteNotifications={handleDeleteNotifications}
+        onClearReadNotifications={handleClearReadNotifications}
         onOpenOrderNotification={(orderId) => {
           replaceNavState(
             {
@@ -4007,17 +3998,18 @@ export default function App() {
               return;
             }
           }
-          closeOverlayCleanly();
+          stepBack();
         }}
       />
 
       {/* Forgiving AI-Style Image Search Modal (Opened via Header Camera Icon) */}
       <ImageSearchModal
         isOpen={imageSearchOpen}
+        sessionId={imageSearchSessionId}
         products={products}
         wishlistIds={wishlistIds}
         language={language}
-        onClose={closeOverlayCleanly}
+        onClose={stepBack}
         onOpenProduct={handleOpenProduct}
         onQuickAdd={(product) => addItemToCart(product, null, 1, false)}
         onToggleWishlist={handleToggleWishlist}
@@ -4030,7 +4022,7 @@ export default function App() {
         allProducts={products}
         wishlistIds={wishlistIds}
         language={language}
-        onClose={closeOverlayCleanly}
+        onClose={stepBack}
         onOpenProduct={handleOpenProduct}
         onQuickAdd={(product) => addItemToCart(product, null, 1, false)}
         onToggleWishlist={handleToggleWishlist}
@@ -4049,7 +4041,7 @@ export default function App() {
         onUpdateQty={handleUpdateCartQty}
         onRemoveItem={handleRemoveCartItem}
         onOpenProductById={handleOpenProductById}
-        onClose={closeOverlayCleanly}
+        onClose={stepBack}
         onProceedCheckout={requireAuthOrProceedCheckout}
       />
 
@@ -4059,7 +4051,7 @@ export default function App() {
         policyKey={activePolicyKey}
         store={activeStore}
         language={language}
-        onClose={() => setActivePolicyKey(null)}
+        onClose={stepBack}
       />
 
       {/* Mandatory Login / Registration Modal */}
@@ -4070,9 +4062,9 @@ export default function App() {
         checkoutRequiredNotice={checkoutAuthNotice}
         existingUsers={users}
         onClose={() => {
-          setAuthModalOpen(false);
           setPendingCheckoutIntent(false);
           setCheckoutAuthNotice(false);
+          stepBack();
         }}
         onLoginSuccess={handleLoginSuccess}
         onRegisterSuccess={handleRegisterSuccess}
@@ -4094,7 +4086,20 @@ export default function App() {
                 )
               );
               setActiveTopBanner(null);
-              clearStackToRoot({ view: "messages" }, { scrollTop: true });
+              pushNavState(
+                {
+                  view: "messages",
+                  messagesSurface: "alerts",
+                  cartOpen: false,
+                  notificationsOpen: false,
+                  searchPageOpen: false,
+                  imageSearchOpen: false,
+                  similarSourceProductId: null,
+                  policyKey: null,
+                  authModalOpen: false,
+                },
+                { scrollTop: true }
+              );
             }}
             className="flex-1 min-w-0 flex items-start gap-2.5 text-left"
           >
@@ -4132,17 +4137,33 @@ export default function App() {
         </div>
       )}
 
-      {/* Non-intrusive Action Toast (positioned cleanly above BottomNav) */}
-      {toastMessage && (
+      {/* Non-intrusive Action Toast (positioned cleanly above BottomNav & Drawers) */}
+      {toastState && (
         <div
-          role="status"
+          role={toastState.variant === "error" ? "alert" : "status"}
           aria-live="polite"
-          className="fixed bottom-20 left-3 right-3 sm:left-auto sm:right-5 z-50 bg-zinc-950 text-white px-4 py-3 rounded-lg shadow-xl flex items-center gap-2.5 text-sm font-medium max-w-md sm:w-auto"
+          className={`fixed bottom-20 left-3 right-3 sm:left-auto sm:right-5 z-[95] px-4 py-3 rounded-lg shadow-xl flex items-center gap-2.5 text-sm font-medium max-w-md sm:w-auto ${
+            toastState.variant === "error"
+              ? "bg-rose-600 text-white border border-rose-700"
+              : "bg-zinc-950 text-white"
+          }`}
         >
-          <CheckCircle2 className="w-4 h-4 text-brand shrink-0" />
-          <span className="truncate">{toastMessage}</span>
+          {toastState.variant === "error" ? (
+            <AlertTriangle className="w-4 h-4 text-white shrink-0" />
+          ) : (
+            <CheckCircle2 className="w-4 h-4 text-brand shrink-0" />
+          )}
+          <span className="truncate">{toastState.message}</span>
         </div>
       )}
     </div>
+  );
+}
+
+export default function App() {
+  return (
+    <NavigationStackProvider>
+      <StorefrontApp />
+    </NavigationStackProvider>
   );
 }

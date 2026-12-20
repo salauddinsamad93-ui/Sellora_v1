@@ -374,6 +374,11 @@ export interface TranslationDictionary {
   deletingLabel: string;
   returnEligibleBadgeTitle: string;
   returnEligibleBadgeDesc: string;
+  clearAllNotifications: string;
+  clearAllNotifsConfirmTitle: string;
+  clearAllNotifsConfirmBody: string;
+  visualAndKeywordMatches: string;
+  topMatchPrefix: string;
 }
 
 export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
@@ -754,6 +759,12 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
     returnEligibleBadgeTitle: "Return & Refund Protection",
     returnEligibleBadgeDesc:
       "Eligible for return or refund under store policy after delivery.",
+    clearAllNotifications: "Clear All",
+    clearAllNotifsConfirmTitle: "Clear all notifications?",
+    clearAllNotifsConfirmBody:
+      "This will permanently delete all notifications in your inbox from the store.",
+    visualAndKeywordMatches: "Visual & Keyword Matches",
+    topMatchPrefix: "Top match",
   },
 
   bn: {
@@ -1133,6 +1144,12 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
     returnEligibleBadgeTitle: "রিটার্ন ও রিফান্ড সুরক্ষা",
     returnEligibleBadgeDesc:
       "ডেলিভারির পর স্টোরের নীতিমালা অনুযায়ী রিটার্ন বা রিফান্ডের সুবিধা রয়েছে।",
+    clearAllNotifications: "সব মুছুন",
+    clearAllNotifsConfirmTitle: "সব নোটিফিকেশন মুছবেন?",
+    clearAllNotifsConfirmBody:
+      "এতে আপনার সব নোটিফিকেশন স্থায়ীভাবে মুছে যাবে।",
+    visualAndKeywordMatches: "ভিজ্যুয়াল ও কীওয়ার্ড মিল",
+    topMatchPrefix: "সেরা মিল:",
   },
 };
 

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 import {
   X,
   ChevronLeft,
@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import ProductVisual from "./ProductVisual";
 import ProductVideoPlayer from "./ProductVideoPlayer";
+import { useModalHistoryLayer } from "../lib/navigationStack";
 
 export interface LightboxMediaItem {
   id: string;
@@ -41,6 +42,14 @@ export default function ReviewMediaLightbox({
 }: ReviewMediaLightboxProps) {
   const touchStartX = useRef<number | null>(null);
   const [expandedComment, setExpandedComment] = useState(false);
+  const instanceId = useId();
+  const isOpen = currentIndex !== null && items.length > 0;
+  const { closeLayer } = useModalHistoryLayer(
+    `review-media-lightbox-${instanceId}`,
+    isOpen,
+    onClose,
+    { lockBodyScroll: true }
+  );
 
   useEffect(() => {
     setExpandedComment(false);
@@ -51,7 +60,9 @@ export default function ReviewMediaLightbox({
 
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        onClose();
+        e.preventDefault();
+        e.stopPropagation();
+        closeLayer();
       } else if (e.key === "ArrowRight" && items.length > 1) {
         onChangeIndex((currentIndex + 1) % items.length);
       } else if (e.key === "ArrowLeft" && items.length > 1) {
@@ -61,9 +72,9 @@ export default function ReviewMediaLightbox({
 
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
-  }, [currentIndex, items.length, onChangeIndex, onClose]);
+  }, [currentIndex, items.length, onChangeIndex, closeLayer]);
 
-  if (currentIndex === null || items.length === 0) return null;
+  if (!isOpen) return null;
 
   const activeItem = items[currentIndex];
   if (!activeItem) return null;
@@ -100,7 +111,7 @@ export default function ReviewMediaLightbox({
       <div className="relative z-30 flex items-center justify-between px-4 py-3.5 bg-gradient-to-b from-black/85 to-transparent shrink-0">
         <button
           type="button"
-          onClick={onClose}
+          onClick={closeLayer}
           aria-label="Close media viewer"
           className="w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition-colors"
         >

@@ -1,5 +1,18 @@
 import React, { useRef, useCallback } from "react";
 
+export const NO_CALLOUT_WRAPPER_STYLE: React.CSSProperties = {
+  WebkitTouchCallout: "none",
+  WebkitUserSelect: "none",
+  userSelect: "none",
+};
+
+export const NO_CALLOUT_IMG_STYLE = {
+  WebkitUserDrag: "none",
+  WebkitTouchCallout: "none",
+  WebkitUserSelect: "none",
+  userSelect: "none",
+} as React.CSSProperties;
+
 interface UseLongPressOptions {
   delay?: number;
   moveThreshold?: number;
@@ -7,19 +20,20 @@ interface UseLongPressOptions {
 }
 
 /**
- * Mobile-safe Press & Hold (~500ms) gesture hook.
+ * Mobile-safe Press & Hold (~550ms) gesture hook.
  * - Cancels automatically if finger/pointer drags more than moveThreshold px (so scrolling stays smooth).
- * - Suppresses default browser context menu on mobile long-press.
+ * - Suppresses default browser context menu / Android Chrome image popup on long-press.
  * - Exposes consumeLongPress() so standard onClick handlers don't fire after a long-press triggers.
  */
 export function useLongPress({
-  delay = 500,
+  delay = 550,
   moveThreshold = 10,
   onLongPress,
 }: UseLongPressOptions) {
   const timerRef = useRef<number | null>(null);
   const startPosRef = useRef<{ x: number; y: number } | null>(null);
   const triggeredRef = useRef(false);
+  const lastTouchTimeRef = useRef(0);
 
   const clearTimer = useCallback(() => {
     if (timerRef.current !== null) {
@@ -76,6 +90,7 @@ export function useLongPress({
 
   const handlers = {
     onTouchStart: (e: React.TouchEvent) => {
+      lastTouchTimeRef.current = Date.now();
       if (e.touches.length !== 1) {
         cancel();
         return;
@@ -87,10 +102,17 @@ export function useLongPress({
         move(e.touches[0].clientX, e.touches[0].clientY);
       }
     },
-    onTouchEnd: () => cancel(),
-    onTouchCancel: () => cancel(),
+    onTouchEnd: () => {
+      lastTouchTimeRef.current = Date.now();
+      cancel();
+    },
+    onTouchCancel: () => {
+      lastTouchTimeRef.current = Date.now();
+      cancel();
+    },
     onMouseDown: (e: React.MouseEvent) => {
       if (e.button !== 0) return;
+      if (Date.now() - lastTouchTimeRef.current < 800) return;
       start(e.clientX, e.clientY);
     },
     onMouseMove: (e: React.MouseEvent) => {
@@ -101,8 +123,8 @@ export function useLongPress({
     onMouseUp: () => cancel(),
     onMouseLeave: () => cancel(),
     onContextMenu: (e: React.MouseEvent) => {
-      // Prevent default mobile long-press browser context menu on product cards
       e.preventDefault();
+      e.stopPropagation();
     },
   };
 

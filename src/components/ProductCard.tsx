@@ -4,7 +4,7 @@ import { Product } from "../types/store";
 import { formatTaka, getFlashSaleStockProgress } from "../utils/formatters";
 import { AppLanguage, getTranslations } from "../utils/i18n";
 import { getProductImageUrl } from "../lib/supabase";
-import { useLongPress } from "../hooks/useLongPress";
+import { useLongPress, NO_CALLOUT_WRAPPER_STYLE } from "../hooks/useLongPress";
 import ProductVisual from "./ProductVisual";
 
 interface ProductCardProps {
@@ -42,7 +42,7 @@ export default function ProductCard({
   const { remainingStock, claimedPercent } = getFlashSaleStockProgress(product);
 
   const { handlers: longPressHandlers, consumeLongPress } = useLongPress({
-    delay: 500,
+    delay: 550,
     onLongPress: () => {
       onFindSimilar?.(product);
     },
@@ -56,7 +56,8 @@ export default function ProductCard({
   return (
     <article
       {...longPressHandlers}
-      className="group bg-white rounded-lg border border-zinc-200/70 hover:border-zinc-300 hover:shadow-md hover:-translate-y-0.5 transition-all duration-150 overflow-hidden flex flex-col select-none"
+      style={NO_CALLOUT_WRAPPER_STYLE}
+      className="group bg-white rounded-lg border border-zinc-200/70 hover:border-zinc-300 hover:shadow-md hover:-translate-y-0.5 transition-all duration-150 overflow-hidden flex flex-col select-none touch-manipulation"
     >
       <button
         type="button"

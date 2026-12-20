@@ -56,7 +56,8 @@ import {
   uploadReviewMediaToSupabase,
 } from "../lib/supabase";
 import { AppLanguage, getTranslations } from "../utils/i18n";
-import { useLongPress } from "../hooks/useLongPress";
+import { useLongPress, NO_CALLOUT_WRAPPER_STYLE } from "../hooks/useLongPress";
+import { useModalHistoryLayer } from "../lib/navigationStack";
 import ProductVisual from "./ProductVisual";
 import ReviewMediaLightbox, { LightboxMediaItem } from "./ReviewMediaLightbox";
 import WhiteSelectSheet, { WhiteSelectOption } from "./WhiteSelectSheet";
@@ -122,6 +123,7 @@ interface AccountPageProps {
   onOpenProduct: (product: Product) => void;
   onOpenRecentlyViewed: () => void;
   onOrdersFilterChange?: (filter: OrderBucketFilter | null) => void;
+  onBack?: () => void;
   onBackOrders?: () => void;
   onRemoveWishlist: (productId: string) => void;
   onFindSimilar: (product: Product) => void;
@@ -278,19 +280,27 @@ function RecentlyViewedCard({
   onFindSimilar: (p: Product) => void;
 }) {
   const { handlers, consumeLongPress } = useLongPress({
-    delay: 500,
+    delay: 550,
     onLongPress: () => onFindSimilar(product),
   });
 
   return (
-    <button
-      type="button"
+    <div
+      role="button"
+      tabIndex={0}
       {...handlers}
       onClick={() => {
         if (consumeLongPress()) return;
         onOpenProduct(product);
       }}
-      className="w-[132px] sm:w-[156px] shrink-0 rounded-lg border border-zinc-200/80 hover:border-brand bg-white overflow-hidden flex flex-col text-left transition-colors group select-none cursor-pointer"
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onOpenProduct(product);
+        }
+      }}
+      style={NO_CALLOUT_WRAPPER_STYLE}
+      className="w-[132px] sm:w-[156px] shrink-0 rounded-lg border border-zinc-200/80 hover:border-brand bg-white overflow-hidden flex flex-col text-left transition-colors group select-none touch-manipulation cursor-pointer"
     >
       <div className="relative aspect-square w-full bg-zinc-100 overflow-hidden">
         <ProductVisual
@@ -324,7 +334,7 @@ function RecentlyViewedCard({
           )}
         </div>
       </div>
-    </button>
+    </div>
   );
 }
 
@@ -1608,6 +1618,7 @@ export default function AccountPage({
   onOpenProduct,
   onOpenRecentlyViewed,
   onOrdersFilterChange,
+  onBack,
   onBackOrders,
   onRemoveWishlist,
   onFindSimilar,
@@ -1697,6 +1708,61 @@ export default function AccountPage({
     new Set()
   );
   const [confirmDeleteOrdersOpen, setConfirmDeleteOrdersOpen] = useState(false);
+
+  const { closeLayer: closeReturnModalLayer } = useModalHistoryLayer(
+    "account-return-modal",
+    Boolean(returnTargetOrder),
+    () => {
+      if (!isSubmittingReturn) {
+        setReturnTargetOrder(null);
+        setEditingReturnRequest(null);
+      }
+    },
+    { lockBodyScroll: true }
+  );
+
+  const { closeLayer: closeCancelModalLayer } = useModalHistoryLayer(
+    "account-cancel-order",
+    Boolean(cancelTargetOrder),
+    () => setCancelTargetOrder(null),
+    { lockBodyScroll: true }
+  );
+
+  const { closeLayer: closeDeleteOrdersLayer } = useModalHistoryLayer(
+    "account-delete-orders",
+    confirmDeleteOrdersOpen,
+    () => setConfirmDeleteOrdersOpen(false),
+    { lockBodyScroll: true }
+  );
+
+  const { closeLayer: closeDeleteReviewLayer } = useModalHistoryLayer(
+    "account-delete-review",
+    Boolean(confirmDeleteReviewTarget),
+    () => {
+      if (!isDeletingReview) {
+        setConfirmDeleteReviewTarget(null);
+      }
+    },
+    { lockBodyScroll: true }
+  );
+
+  const { closeLayer: closeDeleteReturnLayer } = useModalHistoryLayer(
+    "account-delete-return",
+    Boolean(confirmDeleteReturnTarget),
+    () => {
+      if (!isDeletingReturn) {
+        setConfirmDeleteReturnTarget(null);
+      }
+    },
+    { lockBodyScroll: true }
+  );
+
+  const { closeLayer: closeWishlistLayer } = useModalHistoryLayer(
+    "account-wishlist",
+    wishlistOpen,
+    () => setWishlistOpen(false),
+    { lockBodyScroll: true }
+  );
 
   const productMap = useMemo(
     () => new Map(allProducts.map((p) => [p.id, p])),
@@ -1988,7 +2054,7 @@ export default function AccountPage({
       if (ids.length > 0) {
         onDeleteEligibleOrders(ids);
       }
-      setConfirmDeleteOrdersOpen(false);
+      closeDeleteOrdersLayer();
       exitOrderSelectMode();
     };
 
@@ -2281,7 +2347,7 @@ export default function AccountPage({
           >
             <div
               className="fixed inset-0 bg-zinc-950/60 backdrop-blur-[2px]"
-              onClick={() => setCancelTargetOrder(null)}
+              onClick={closeCancelModalLayer}
             />
             <div className="relative w-full max-w-sm bg-white rounded-2xl border border-zinc-200 shadow-2xl p-5 space-y-4">
               <div className="flex items-start gap-3">
@@ -2303,7 +2369,7 @@ export default function AccountPage({
               <div className="grid grid-cols-2 gap-2.5 pt-1">
                 <button
                   type="button"
-                  onClick={() => setCancelTargetOrder(null)}
+                  onClick={closeCancelModalLayer}
                   className="h-10 rounded-lg border border-zinc-300 hover:bg-zinc-50 text-zinc-800 text-xs sm:text-sm font-semibold transition-colors"
                 >
                   {t.keepOrder}
@@ -2312,7 +2378,7 @@ export default function AccountPage({
                   type="button"
                   onClick={() => {
                     onCancelOrder(cancelTargetOrder.order_id);
-                    setCancelTargetOrder(null);
+                    closeCancelModalLayer();
                   }}
                   className="h-10 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-semibold transition-colors"
                 >
@@ -2333,7 +2399,7 @@ export default function AccountPage({
           >
             <div
               className="fixed inset-0 bg-zinc-950/60 backdrop-blur-[2px]"
-              onClick={() => setConfirmDeleteOrdersOpen(false)}
+              onClick={closeDeleteOrdersLayer}
             />
             <div className="relative w-full max-w-sm bg-white rounded-2xl border border-zinc-200 shadow-2xl p-5 space-y-5">
               <div className="space-y-2 text-center sm:text-left">
@@ -2348,7 +2414,7 @@ export default function AccountPage({
               <div className="grid grid-cols-2 gap-3">
                 <button
                   type="button"
-                  onClick={() => setConfirmDeleteOrdersOpen(false)}
+                  onClick={closeDeleteOrdersLayer}
                   className="h-11 rounded-xl bg-zinc-100 hover:bg-zinc-200 border border-zinc-200 text-zinc-800 text-sm font-semibold transition-colors"
                 >
                   {t.cancel}
@@ -2376,8 +2442,7 @@ export default function AccountPage({
               className="fixed inset-0 bg-zinc-950/60 backdrop-blur-[2px]"
               onClick={() => {
                 if (!isSubmittingReturn) {
-                  setReturnTargetOrder(null);
-                  setEditingReturnRequest(null);
+                  closeReturnModalLayer();
                 }
               }}
             />
@@ -2448,8 +2513,7 @@ export default function AccountPage({
                   if (res.request) {
                     onReturnSubmitted?.(res.request, isResubmission);
                   }
-                  setReturnTargetOrder(null);
-                  setEditingReturnRequest(null);
+                  closeReturnModalLayer();
                   setReturnRequestType("Return");
                   setRefundMethod("");
                   setRefundAccount("");
@@ -2480,10 +2544,7 @@ export default function AccountPage({
                 <button
                   type="button"
                   disabled={isSubmittingReturn}
-                  onClick={() => {
-                    setReturnTargetOrder(null);
-                    setEditingReturnRequest(null);
-                  }}
+                  onClick={closeReturnModalLayer}
                   aria-label={t.close}
                   className="w-8 h-8 rounded-lg hover:bg-zinc-100 text-zinc-500 flex items-center justify-center shrink-0"
                 >
@@ -2748,10 +2809,7 @@ export default function AccountPage({
                 <button
                   type="button"
                   disabled={isSubmittingReturn}
-                  onClick={() => {
-                    setReturnTargetOrder(null);
-                    setEditingReturnRequest(null);
-                  }}
+                  onClick={closeReturnModalLayer}
                   className="h-9 px-3.5 rounded-lg border border-zinc-300 text-xs sm:text-sm font-semibold text-zinc-700 hover:bg-zinc-100"
                 >
                   {t.cancel}
@@ -2805,9 +2863,7 @@ export default function AccountPage({
           >
             <div
               className="fixed inset-0 bg-zinc-950/60 backdrop-blur-[2px]"
-              onClick={() =>
-                !isDeletingReview && setConfirmDeleteReviewTarget(null)
-              }
+              onClick={() => !isDeletingReview && closeDeleteReviewLayer()}
             />
             <div className="relative w-full max-w-sm bg-white rounded-2xl border border-zinc-200 shadow-2xl p-5 space-y-4">
               <div className="space-y-1.5">
@@ -2828,7 +2884,7 @@ export default function AccountPage({
                 <button
                   type="button"
                   disabled={isDeletingReview}
-                  onClick={() => setConfirmDeleteReviewTarget(null)}
+                  onClick={closeDeleteReviewLayer}
                   className="h-10 rounded-xl bg-zinc-100 hover:bg-zinc-200 border border-zinc-200 text-zinc-800 text-sm font-semibold transition-colors disabled:opacity-50"
                 >
                   {t.cancel}
@@ -2850,7 +2906,7 @@ export default function AccountPage({
                         );
                         return;
                       }
-                      setConfirmDeleteReviewTarget(null);
+                      closeDeleteReviewLayer();
                     } finally {
                       setIsDeletingReview(false);
                     }
@@ -2879,9 +2935,7 @@ export default function AccountPage({
           >
             <div
               className="fixed inset-0 bg-zinc-950/60 backdrop-blur-[2px]"
-              onClick={() =>
-                !isDeletingReturn && setConfirmDeleteReturnTarget(null)
-              }
+              onClick={() => !isDeletingReturn && closeDeleteReturnLayer()}
             />
             <div className="relative w-full max-w-sm bg-white rounded-2xl border border-zinc-200 shadow-2xl p-5 space-y-4">
               <div className="space-y-1.5">
@@ -2902,7 +2956,7 @@ export default function AccountPage({
                 <button
                   type="button"
                   disabled={isDeletingReturn}
-                  onClick={() => setConfirmDeleteReturnTarget(null)}
+                  onClick={closeDeleteReturnLayer}
                   className="h-10 rounded-xl bg-zinc-100 hover:bg-zinc-200 border border-zinc-200 text-zinc-800 text-sm font-semibold transition-colors disabled:opacity-50"
                 >
                   {t.cancel}
@@ -2925,7 +2979,7 @@ export default function AccountPage({
                         );
                         return;
                       }
-                      setConfirmDeleteReturnTarget(null);
+                      closeDeleteReturnLayer();
                     } finally {
                       setIsDeletingReturn(false);
                     }
@@ -2973,10 +3027,20 @@ export default function AccountPage({
         className="hidden"
       />
 
-      {/* 1. Top Profile Header Card with Clickable Avatar Upload, Name, Wishlist & Settings Gear */}
+      {/* 1. Top Profile Header Card with Back Arrow, Clickable Avatar Upload, Name, Wishlist & Settings Gear */}
       <section className="bg-gradient-to-br from-brand to-brand-hover text-brand-fg rounded-2xl p-4 sm:p-5 shadow-sm space-y-4">
         <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-3.5 min-w-0">
+          <div className="flex items-center gap-3 min-w-0">
+            {onBack && (
+              <button
+                type="button"
+                onClick={onBack}
+                aria-label={t.back}
+                className="w-9 h-9 rounded-full bg-brand-fg/10 hover:bg-brand-fg/20 text-brand-fg flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+              >
+                <ArrowLeft className="w-5 h-5" />
+              </button>
+            )}
             {/* Clickable Profile Avatar with Camera Edit Badge */}
             <button
               type="button"
@@ -3215,7 +3279,7 @@ export default function AccountPage({
         >
           <div
             className="fixed inset-0 bg-zinc-950/60 backdrop-blur-[2px]"
-            onClick={() => setWishlistOpen(false)}
+            onClick={closeWishlistLayer}
           />
           <div className="relative w-full max-w-md bg-white rounded-t-2xl sm:rounded-2xl border border-zinc-200 shadow-2xl max-h-[82vh] flex flex-col overflow-hidden">
             <div className="px-4 py-3.5 border-b border-zinc-200 flex items-center justify-between">
@@ -3229,7 +3293,7 @@ export default function AccountPage({
               </div>
               <button
                 type="button"
-                onClick={() => setWishlistOpen(false)}
+                onClick={closeWishlistLayer}
                 aria-label="Close"
                 className="w-8 h-8 rounded-lg hover:bg-zinc-100 text-zinc-500 flex items-center justify-center"
               >

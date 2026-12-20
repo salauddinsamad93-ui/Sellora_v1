@@ -22,6 +22,7 @@ import {
 } from "../utils/i18n";
 import ProductCard from "./ProductCard";
 import WhiteSelectSheet, { WhiteSelectOption } from "./WhiteSelectSheet";
+import { useModalHistoryLayer } from "../lib/navigationStack";
 
 interface SearchResultsPageProps {
   products: Product[];
@@ -60,6 +61,13 @@ export default function SearchResultsPage({
   const [selectedSpecs, setSelectedSpecs] = useState<Record<string, string[]>>({});
   const [maxPriceFilter, setMaxPriceFilter] = useState<number | null>(null);
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
+
+  const { closeLayer: closeFilterLayer } = useModalHistoryLayer(
+    "search-mobile-filters",
+    mobileFilterOpen,
+    () => setMobileFilterOpen(false),
+    { lockBodyScroll: true }
+  );
 
   const sortOptions: WhiteSelectOption<SortOption>[] = useMemo(
     () => [
@@ -521,7 +529,7 @@ export default function SearchResultsPage({
         >
           <div
             className="fixed inset-0 bg-zinc-950/50 backdrop-blur-[2px]"
-            onClick={() => setMobileFilterOpen(false)}
+            onClick={closeFilterLayer}
           />
           <div className="relative ml-auto w-80 max-w-[85vw] bg-white h-full p-5 overflow-y-auto shadow-2xl flex flex-col justify-between">
             <div>
@@ -529,7 +537,7 @@ export default function SearchResultsPage({
                 <span className="font-bold text-zinc-950">{t.filters}</span>
                 <button
                   type="button"
-                  onClick={() => setMobileFilterOpen(false)}
+                  onClick={closeFilterLayer}
                   aria-label="Close filters"
                   className="p-2 rounded-lg hover:bg-zinc-100 text-zinc-600"
                 >
@@ -541,7 +549,7 @@ export default function SearchResultsPage({
 
             <button
               type="button"
-              onClick={() => setMobileFilterOpen(false)}
+              onClick={closeFilterLayer}
               className="mt-6 w-full py-3 rounded-lg bg-brand hover:bg-brand-hover text-brand-fg font-semibold text-sm tabular-nums"
             >
               {language === "bn"

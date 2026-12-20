@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState, useCallback } from "react";
+import React, { useEffect, useId, useRef, useState, useCallback } from "react";
 import {
   ArrowLeft,
   ChevronLeft,
@@ -7,6 +7,11 @@ import {
   ZoomOut,
 } from "lucide-react";
 import ProductVisual from "./ProductVisual";
+import { useModalHistoryLayer } from "../lib/navigationStack";
+import {
+  NO_CALLOUT_WRAPPER_STYLE,
+  NO_CALLOUT_IMG_STYLE,
+} from "../hooks/useLongPress";
 
 interface ProductImageViewerProps {
   images: string[];
@@ -34,11 +39,13 @@ export default function ProductImageViewer({
   const [scale, setScale] = useState(1);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
 
-  // History state coordination refs
-  const hasPushedHistoryRef = useRef(false);
-  const closedByPopStateRef = useRef(false);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
+  const viewerId = useId();
+  const { closeLayer: handleRequestClose } = useModalHistoryLayer(
+    `pdp-image-viewer-${viewerId}`,
+    isOpen,
+    onClose,
+    { lockBodyScroll: true }
+  );
 
   // Touch gesture refs (swipe, pinch zoom, pan, double tap)
   const touchStartX = useRef<number | null>(null);
@@ -63,57 +70,12 @@ export default function ProductImageViewer({
     setOffset({ x: 0, y: 0 });
   }, []);
 
-  const handleRequestClose = useCallback(() => {
-    if (hasPushedHistoryRef.current && !closedByPopStateRef.current) {
-      hasPushedHistoryRef.current = false;
-      window.history.back();
-    } else {
-      onCloseRef.current();
-    }
-  }, []);
-
-  // Push browser history state on open & listen to phone/browser Back button (popstate)
-  useEffect(() => {
-    if (!isOpen) return;
-
-    closedByPopStateRef.current = false;
-    try {
-      window.history.pushState(
-        { productGalleryViewer: true, ts: Date.now() },
-        ""
-      );
-      hasPushedHistoryRef.current = true;
-    } catch {
-      hasPushedHistoryRef.current = false;
-    }
-
-    const handlePopState = () => {
-      if (hasPushedHistoryRef.current) {
-        hasPushedHistoryRef.current = false;
-        closedByPopStateRef.current = true;
-        onCloseRef.current();
-      }
-    };
-
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-
-    window.addEventListener("popstate", handlePopState);
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener("popstate", handlePopState);
-      // Clean up pushed state if component unmounts unexpectedly while still open
-      if (hasPushedHistoryRef.current && !closedByPopStateRef.current) {
-        hasPushedHistoryRef.current = false;
-      }
-    };
-  }, [isOpen]);
-
   // Keyboard navigation
   useEffect(() => {
     if (!isOpen) return;
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        e.preventDefault();
         handleRequestClose();
       } else if (e.key === "ArrowRight" && images.length > 1) {
         resetZoom();
@@ -235,6 +197,8 @@ export default function ProductImageViewer({
 
   return (
     <div
+      onContextMenu={(e) => e.preventDefault()}
+      style={NO_CALLOUT_WRAPPER_STYLE}
       className="fixed inset-0 z-[80] bg-black text-white flex flex-col select-none overflow-hidden touch-none"
       role="dialog"
       aria-modal="true"
@@ -288,7 +252,9 @@ export default function ProductImageViewer({
             alt={`${productName} photo ${currentIndex + 1}`}
             referrerPolicy="no-referrer"
             draggable={false}
-            className="max-w-full max-h-full w-auto h-auto object-contain"
+            style={NO_CALLOUT_IMG_STYLE}
+            onContextMenu={(e) => e.preventDefault()}
+            className="max-w-full max-h-full w-auto h-auto object-contain select-none"
           />
         </div>
 

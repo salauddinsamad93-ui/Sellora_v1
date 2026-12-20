@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
+import { useModalHistoryLayer } from "../lib/navigationStack";
 
 export interface WhiteSelectOption<T extends string = string> {
   value: T;
@@ -26,85 +27,27 @@ export default function WhiteSelectSheet<T extends string = string>({
   onClose,
 }: WhiteSelectSheetProps<T>) {
   const sheetIdRef = useRef(
-    `sheet_${Math.random().toString(36).slice(2, 10)}`
+    `white_select_${Math.random().toString(36).slice(2, 10)}`
   );
-  const pushedHistoryRef = useRef(false);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
-
-  const closeViaUserAction = () => {
-    const shouldPopHistory = pushedHistoryRef.current;
-    pushedHistoryRef.current = false;
-    onCloseRef.current();
-    if (shouldPopHistory && typeof window !== "undefined") {
-      try {
-        if (window.history.state?.__vexisoSheetOpen === sheetIdRef.current) {
-          window.history.back();
-        }
-      } catch {
-        // ignore restricted history access
-      }
-    }
-  };
+  const { closeLayer } = useModalHistoryLayer(
+    sheetIdRef.current,
+    isOpen,
+    onClose,
+    { lockBodyScroll: true }
+  );
 
   useEffect(() => {
-    if (!isOpen || typeof window === "undefined") return;
-
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-
-    try {
-      const currentState =
-        window.history.state && typeof window.history.state === "object"
-          ? window.history.state
-          : {};
-      if (currentState.__vexisoSheetOpen !== sheetIdRef.current) {
-        window.history.pushState(
-          {
-            ...currentState,
-            __vexisoSheetOpen: sheetIdRef.current,
-          },
-          ""
-        );
-        pushedHistoryRef.current = true;
-      }
-    } catch {
-      pushedHistoryRef.current = false;
-    }
-
-    const handlePopState = (event: PopStateEvent) => {
-      if (!pushedHistoryRef.current) return;
-      if (event.state?.__vexisoSheetOpen !== sheetIdRef.current) {
-        pushedHistoryRef.current = false;
-        onCloseRef.current();
-      }
-    };
-
+    if (!isOpen) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        closeViaUserAction();
+        closeLayer();
       }
     };
-
-    window.addEventListener("popstate", handlePopState);
     document.addEventListener("keydown", handleKeyDown);
-
     return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener("popstate", handlePopState);
       document.removeEventListener("keydown", handleKeyDown);
-      if (pushedHistoryRef.current) {
-        pushedHistoryRef.current = false;
-        try {
-          if (window.history.state?.__vexisoSheetOpen === sheetIdRef.current) {
-            window.history.back();
-          }
-        } catch {
-          // ignore
-        }
-      }
     };
-  }, [isOpen]);
+  }, [isOpen, closeLayer]);
 
   if (!isOpen || typeof document === "undefined") {
     return null;
@@ -119,7 +62,7 @@ export default function WhiteSelectSheet<T extends string = string>({
     >
       <div
         className="fixed inset-0 bg-zinc-950/50 backdrop-blur-[2px]"
-        onClick={closeViaUserAction}
+        onClick={closeLayer}
       />
 
       <div className="relative w-full sm:max-w-md bg-white text-zinc-900 rounded-t-2xl sm:rounded-2xl shadow-2xl border border-zinc-200 max-h-[78vh] flex flex-col overflow-hidden">
@@ -133,7 +76,7 @@ export default function WhiteSelectSheet<T extends string = string>({
           </h3>
           <button
             type="button"
-            onClick={closeViaUserAction}
+            onClick={closeLayer}
             aria-label="Close"
             className="w-8 h-8 rounded-lg hover:bg-zinc-100 text-zinc-500 flex items-center justify-center shrink-0 transition-colors cursor-pointer"
           >
@@ -156,7 +99,7 @@ export default function WhiteSelectSheet<T extends string = string>({
                   aria-checked={selected}
                   onClick={() => {
                     onSelect(opt.value);
-                    closeViaUserAction();
+                    closeLayer();
                   }}
                   className={`w-full px-5 py-3.5 text-left flex items-center justify-between gap-3 transition-colors cursor-pointer ${
                     selected

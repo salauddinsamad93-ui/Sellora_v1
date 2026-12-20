@@ -27,6 +27,7 @@ import {
 } from "../utils/formatters";
 import { uploadAvatarImageToSupabase } from "../lib/supabase";
 import { AppLanguage, getTranslations } from "../utils/i18n";
+import { useModalHistoryLayer } from "../lib/navigationStack";
 import SearchableSelect from "./SearchableSelect";
 
 export interface NotificationPrefs {
@@ -36,7 +37,7 @@ export interface NotificationPrefs {
   smsAlerts: boolean;
 }
 
-type SettingsSection =
+export type SettingsSection =
   | null
   | "account_info"
   | "address_book"
@@ -52,6 +53,8 @@ interface SettingsPageProps {
   language: AppLanguage;
   notificationPrefs: NotificationPrefs;
   initialSection?: SettingsSection;
+  activeSection?: SettingsSection;
+  onSelectSection?: (section: SettingsSection) => void;
   onUpdateAvatar: (dataUrl: string) => void;
   onChangeLanguage: (lang: AppLanguage) => void;
   onUpdateNotificationPrefs: (prefs: NotificationPrefs) => void;
@@ -82,6 +85,8 @@ export default function SettingsPage({
   language,
   notificationPrefs,
   initialSection = null,
+  activeSection: controlledActiveSection,
+  onSelectSection,
   onUpdateAvatar,
   onChangeLanguage,
   onUpdateNotificationPrefs,
@@ -96,8 +101,18 @@ export default function SettingsPage({
 }: SettingsPageProps) {
   const t = getTranslations(language);
   const avatarInputRef = useRef<HTMLInputElement>(null);
-  const [activeSection, setActiveSection] =
+  const [internalActiveSection, setInternalActiveSection] =
     useState<SettingsSection>(initialSection);
+
+  const activeSection =
+    controlledActiveSection !== undefined
+      ? controlledActiveSection
+      : internalActiveSection;
+
+  const setActiveSection = (next: SettingsSection) => {
+    setInternalActiveSection(next);
+    onSelectSection?.(next);
+  };
 
   // Account Info form
   const [fullName, setFullName] = useState(currentUser?.fullName || "");
@@ -184,6 +199,17 @@ export default function SettingsPage({
     }
   };
 
+  const { closeLayer: closeDeleteAccountLayer } = useModalHistoryLayer(
+    "settings-delete-account-confirm",
+    confirmDeleteAccountOpen,
+    () => {
+      if (!isDeletingAccount) {
+        setConfirmDeleteAccountOpen(false);
+      }
+    },
+    { lockBodyScroll: true }
+  );
+
   const handleConfirmDeleteAccount = async () => {
     if (!onDeleteAccountAndData || isDeletingAccount) return;
     setDeleteAccountError(null);
@@ -196,7 +222,7 @@ export default function SettingsPage({
         );
         return;
       }
-      setConfirmDeleteAccountOpen(false);
+      closeDeleteAccountLayer();
     } finally {
       setIsDeletingAccount(false);
     }
@@ -1108,7 +1134,7 @@ export default function SettingsPage({
         >
           <div
             className="fixed inset-0 bg-zinc-950/60 backdrop-blur-[2px]"
-            onClick={() => !isDeletingAccount && setConfirmDeleteAccountOpen(false)}
+            onClick={() => !isDeletingAccount && closeDeleteAccountLayer()}
           />
           <div className="relative w-full max-w-sm bg-white rounded-2xl border border-zinc-200 shadow-2xl p-5 space-y-4">
             <div className="space-y-1.5">
@@ -1129,7 +1155,7 @@ export default function SettingsPage({
               <button
                 type="button"
                 disabled={isDeletingAccount}
-                onClick={() => setConfirmDeleteAccountOpen(false)}
+                onClick={closeDeleteAccountLayer}
                 className="h-10 rounded-xl bg-zinc-100 hover:bg-zinc-200 border border-zinc-200 text-zinc-800 text-sm font-semibold transition-colors disabled:opacity-50"
               >
                 {t.cancel}

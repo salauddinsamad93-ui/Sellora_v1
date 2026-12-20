@@ -35,6 +35,11 @@ import {
   getTranslations,
 } from "../utils/i18n";
 import ProductVisual from "./ProductVisual";
+import { NO_CALLOUT_WRAPPER_STYLE } from "../hooks/useLongPress";
+import {
+  useModalHistoryLayer,
+  useNavigationStack,
+} from "../lib/navigationStack";
 import ProductCard from "./ProductCard";
 import ProductVideoPlayer from "./ProductVideoPlayer";
 import ProductImageViewer from "./ProductImageViewer";
@@ -137,6 +142,14 @@ export default function ProductDetailPage({
 
   const trackedProductViewRef = useRef<string | null>(null);
 
+  const nav = useNavigationStack();
+  const { closeLayer: closeAllReviewsLayer } = useModalHistoryLayer(
+    "pdp-all-reviews",
+    allReviewsState.open,
+    () => setAllReviewsState((prev) => ({ ...prev, open: false })),
+    { lockBodyScroll: true }
+  );
+
   useEffect(() => {
     setActiveMedia({ type: "image", idx: 0 });
     setSelectedVariant(product.variants[0] || null);
@@ -146,8 +159,10 @@ export default function ProductDetailPage({
     setGalleryViewerIndex(null);
     setAllReviewsState({ open: false, initialFilter: "all" });
     setPreviewLightboxIndex(null);
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  }, [product]);
+    if (!nav?.isHandlingPopRef.current) {
+      window.scrollTo({ top: 0, behavior: "auto" });
+    }
+  }, [product, nav]);
 
   useEffect(() => {
     if (!product?.id) return;
@@ -500,8 +515,10 @@ export default function ProductDetailPage({
                         : activeMedia.idx;
                       setGalleryViewerIndex(openIdx >= 0 ? openIdx : 0);
                     }}
+                    onContextMenu={(e) => e.preventDefault()}
+                    style={NO_CALLOUT_WRAPPER_STYLE}
                     aria-label="Open full screen product photo viewer"
-                    className="w-full h-full block cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                    className="w-full h-full block cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand select-none touch-manipulation"
                   >
                     <ProductVisual
                       src={activeGalleryImage}
@@ -548,8 +565,10 @@ export default function ProductDetailPage({
                 <button
                   type="button"
                   onClick={() => setActiveMedia({ type: "video", idx: 0 })}
+                  onContextMenu={(e) => e.preventDefault()}
+                  style={NO_CALLOUT_WRAPPER_STYLE}
                   aria-label="Play product video"
-                  className={`relative w-16 h-14 sm:w-20 sm:h-16 rounded-md overflow-hidden border-2 shrink-0 transition-all ${
+                  className={`relative w-16 h-14 sm:w-20 sm:h-16 rounded-md overflow-hidden border-2 shrink-0 transition-all select-none touch-manipulation ${
                     activeMedia.type === "video"
                       ? "border-brand"
                       : "border-zinc-200 opacity-85 hover:opacity-100"
@@ -559,7 +578,7 @@ export default function ProductDetailPage({
                     src={getProductImageUrl(product)}
                     alt={`${product.name} video thumbnail`}
                   />
-                  <div className="absolute inset-0 bg-black/45 flex flex-col items-center justify-center">
+                  <div className="absolute inset-0 bg-black/45 flex flex-col items-center justify-center pointer-events-none">
                     <span className="w-6 h-6 rounded-full bg-brand text-brand-fg flex items-center justify-center shadow">
                       <Play className="w-3 h-3 fill-white ml-0.5" />
                     </span>
@@ -586,8 +605,10 @@ export default function ProductDetailPage({
                       setVariantImageOverride(null);
                       setActiveMedia({ type: "image", idx });
                     }}
+                    onContextMenu={(e) => e.preventDefault()}
+                    style={NO_CALLOUT_WRAPPER_STYLE}
                     aria-label={`View image ${idx + 1}`}
-                    className={`w-16 h-14 sm:w-20 sm:h-16 rounded-md overflow-hidden border-2 shrink-0 transition-all ${
+                    className={`w-16 h-14 sm:w-20 sm:h-16 rounded-md overflow-hidden border-2 shrink-0 transition-all select-none touch-manipulation ${
                       isSelected
                         ? "border-brand"
                         : "border-zinc-200 opacity-75 hover:opacity-100"
@@ -1110,8 +1131,10 @@ export default function ProductDetailPage({
                           onClick={() =>
                             openSpecificPreviewMedia(`img-${review.id}-${pIdx}`)
                           }
+                          onContextMenu={(e) => e.preventDefault()}
+                          style={NO_CALLOUT_WRAPPER_STYLE}
                           aria-label={`View review photo by ${review.author}`}
-                          className="w-15 h-15 sm:w-16 sm:h-16 rounded-md overflow-hidden border border-zinc-200 hover:border-brand transition-colors shrink-0"
+                          className="w-15 h-15 sm:w-16 sm:h-16 rounded-md overflow-hidden border border-zinc-200 hover:border-brand transition-colors shrink-0 select-none touch-manipulation"
                         >
                           <ProductVisual
                             src={photoUrl}
@@ -1262,9 +1285,7 @@ export default function ProductDetailPage({
             reviews: mergedProductReviews,
           }}
           initialFilter={allReviewsState.initialFilter}
-          onClose={() =>
-            setAllReviewsState((prev) => ({ ...prev, open: false }))
-          }
+          onClose={closeAllReviewsLayer}
         />
       )}
 

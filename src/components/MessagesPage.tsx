@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import {
+  ArrowLeft,
   Bell,
   Package,
   Tag,
@@ -21,6 +22,7 @@ import {
 import { CustomerUser, StoreInfo, StoreMessageRecord } from "../types/store";
 import { AppLanguage, getTranslations } from "../utils/i18n";
 import { useLongPress } from "../hooks/useLongPress";
+import { useModalHistoryLayer } from "../lib/navigationStack";
 
 export interface StoreNotification {
   id: string;
@@ -56,6 +58,9 @@ interface MessagesPageProps {
   onMarkAlertsRead: () => void;
   notifications: StoreNotification[];
   language: AppLanguage;
+  activeSurface?: "chat" | "alerts";
+  onChangeSurface?: (surface: "chat" | "alerts") => void;
+  onBack?: () => void;
   onMarkRead: (id: string) => void;
   onMarkAllRead: () => void;
   onDeleteNotifications: (ids: string[]) => void;
@@ -231,6 +236,9 @@ export default function MessagesPage({
   onMarkAlertsRead,
   notifications,
   language,
+  activeSurface: controlledActiveSurface,
+  onChangeSurface,
+  onBack,
   onMarkRead,
   onMarkAllRead,
   onDeleteNotifications,
@@ -241,7 +249,14 @@ export default function MessagesPage({
   onOpenProduct,
 }: MessagesPageProps) {
   const t = getTranslations(language);
-  const [activeSurface, setActiveSurface] = useState<"chat" | "alerts">("chat");
+  const [internalSurface, setInternalSurface] = useState<"chat" | "alerts">(
+    "chat"
+  );
+  const activeSurface = controlledActiveSurface ?? internalSurface;
+  const setActiveSurface = (next: "chat" | "alerts") => {
+    setInternalSurface(next);
+    onChangeSurface?.(next);
+  };
 
   // Guest identity fallback if user is not signed in
   const guestStorageKey = `vexiso_chat_guest_${store.slug || store.id || "default"}`;
@@ -378,6 +393,17 @@ export default function MessagesPage({
     }
   };
 
+  const { closeLayer: closeDeleteMsgLayer } = useModalHistoryLayer(
+    "messages-delete-chat-confirm",
+    Boolean(confirmDeleteMsg),
+    () => {
+      if (!isDeletingMsg) {
+        setConfirmDeleteMsg(null);
+      }
+    },
+    { lockBodyScroll: true }
+  );
+
   const handleConfirmDeleteChatMsg = async () => {
     if (!confirmDeleteMsg || !onDeleteChatMessage || isDeletingMsg) return;
     setDeleteMsgError(null);
@@ -388,7 +414,7 @@ export default function MessagesPage({
         setDeleteMsgError(res.errorMessage || "Failed to delete message.");
         return;
       }
-      setConfirmDeleteMsg(null);
+      closeDeleteMsgLayer();
     } finally {
       setIsDeletingMsg(false);
     }
@@ -438,6 +464,27 @@ export default function MessagesPage({
 
   return (
     <main className="w-full max-w-4xl mx-auto px-3 sm:px-5 py-4 sm:py-6 space-y-3.5 overflow-x-clip">
+      {onBack && (
+        <div className="bg-white rounded-xl border border-zinc-200/80 px-3.5 py-2.5 flex items-center gap-3 shadow-xs">
+          <button
+            type="button"
+            onClick={onBack}
+            aria-label={t.back}
+            className="w-9 h-9 rounded-lg hover:bg-zinc-100 text-zinc-800 flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+          >
+            <ArrowLeft className="w-5 h-5" />
+          </button>
+          <div className="min-w-0 flex-1">
+            <h1 className="text-sm sm:text-base font-bold text-zinc-950 truncate">
+              {activeSurface === "chat" ? t.liveChatTab : t.alertsTab}
+            </h1>
+            <p className="text-[11px] text-zinc-500 truncate">
+              {storeDisplayName}
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Top Mode Switcher: Live Chat vs Alerts & Updates */}
       <div className="bg-white rounded-xl border border-zinc-200/80 p-1.5 grid grid-cols-2 gap-1.5 shadow-xs">
         <button
@@ -906,7 +953,7 @@ export default function MessagesPage({
         >
           <div
             className="fixed inset-0 bg-zinc-950/60 backdrop-blur-[2px]"
-            onClick={() => !isDeletingMsg && setConfirmDeleteMsg(null)}
+            onClick={() => !isDeletingMsg && closeDeleteMsgLayer()}
           />
           <div className="relative w-full max-w-sm bg-white rounded-2xl border border-zinc-200 shadow-2xl p-5 space-y-4">
             <div className="space-y-1.5">
@@ -927,7 +974,7 @@ export default function MessagesPage({
               <button
                 type="button"
                 disabled={isDeletingMsg}
-                onClick={() => setConfirmDeleteMsg(null)}
+                onClick={closeDeleteMsgLayer}
                 className="h-10 rounded-xl bg-zinc-100 hover:bg-zinc-200 border border-zinc-200 text-zinc-800 text-sm font-semibold transition-colors disabled:opacity-50"
               >
                 {t.cancel}

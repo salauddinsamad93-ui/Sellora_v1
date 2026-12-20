@@ -1,7 +1,8 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
-import { ExternalLink, Maximize2, Minimize2, Play } from "lucide-react";
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { ArrowLeft, ExternalLink, Maximize2, Minimize2, Play } from "lucide-react";
 import { AppLanguage, getTranslations } from "../utils/i18n";
 import ProductVisual from "./ProductVisual";
+import { useModalHistoryLayer } from "../lib/navigationStack";
 
 interface ProductVideoPlayerProps {
   title: string;
@@ -132,13 +133,49 @@ export default function ProductVideoPlayer({
   language = "en",
 }: ProductVideoPlayerProps) {
   const t = getTranslations(language);
+  const instanceId = useId();
   const wrapperRef = useRef<HTMLDivElement>(null);
-  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isNativeFullscreen, setIsNativeFullscreen] = useState(false);
+  const [isCssFullscreen, setIsCssFullscreen] = useState(false);
+  const isFullscreen = isNativeFullscreen || isCssFullscreen;
 
   const sourceUrl = fbVideoUrl || videoUrl || "";
   const resolved = useMemo(
     () => resolveProductVideoSource(sourceUrl, autoPlay),
     [sourceUrl, autoPlay]
+  );
+
+  const exitNativeFullscreenIfActive = useCallback(async () => {
+    if (typeof document === "undefined") return;
+    const doc = document as Document & {
+      webkitFullscreenElement?: Element | null;
+      webkitExitFullscreen?: () => Promise<void> | void;
+    };
+    const currentFs = document.fullscreenElement || doc.webkitFullscreenElement;
+    if (currentFs && currentFs === wrapperRef.current) {
+      try {
+        if (document.exitFullscreen) {
+          await document.exitFullscreen();
+        } else if (doc.webkitExitFullscreen) {
+          await doc.webkitExitFullscreen();
+        }
+      } catch {
+        // ignore exit errors
+      }
+    }
+  }, []);
+
+  const handlePopCloseFullscreen = useCallback(() => {
+    setIsCssFullscreen(false);
+    setIsNativeFullscreen(false);
+    void exitNativeFullscreenIfActive();
+  }, [exitNativeFullscreenIfActive]);
+
+  const { closeLayer: closeFsLayer } = useModalHistoryLayer(
+    `video-fullscreen-${instanceId}`,
+    isFullscreen,
+    handlePopCloseFullscreen,
+    { lockBodyScroll: true }
   );
 
   useEffect(() => {
@@ -147,7 +184,14 @@ export default function ProductVideoPlayer({
         webkitFullscreenElement?: Element | null;
       };
       const fsEl = document.fullscreenElement || doc.webkitFullscreenElement;
-      setIsFullscreen(Boolean(fsEl && fsEl === wrapperRef.current));
+      const activeHere = Boolean(fsEl && fsEl === wrapperRef.current);
+      setIsNativeFullscreen((prev) => {
+        if (prev && !activeHere) {
+          // Native fullscreen exited externally (e.g., ESC key) -> pop history layer if still open
+          closeFsLayer();
+        }
+        return activeHere;
+      });
     };
 
     document.addEventListener("fullscreenchange", handleFsChange);
@@ -156,48 +200,61 @@ export default function ProductVideoPlayer({
       document.removeEventListener("fullscreenchange", handleFsChange);
       document.removeEventListener("webkitfullscreenchange", handleFsChange);
     };
-  }, []);
+  }, [closeFsLayer]);
 
   const handleToggleFullscreen = async () => {
+    if (isFullscreen) {
+      closeFsLayer();
+      return;
+    }
+
     const el = wrapperRef.current as
       | (HTMLDivElement & {
           webkitRequestFullscreen?: () => Promise<void> | void;
         })
       | null;
-    const doc = document as Document & {
-      webkitFullscreenElement?: Element | null;
-      webkitExitFullscreen?: () => Promise<void> | void;
-    };
 
+    let enteredNative = false;
     try {
-      const currentFs = document.fullscreenElement || doc.webkitFullscreenElement;
-      if (currentFs) {
-        if (document.exitFullscreen) {
-          await document.exitFullscreen();
-        } else if (doc.webkitExitFullscreen) {
-          await doc.webkitExitFullscreen();
-        }
-        return;
-      }
       if (el) {
         if (el.requestFullscreen) {
           await el.requestFullscreen();
+          enteredNative = true;
         } else if (el.webkitRequestFullscreen) {
           await el.webkitRequestFullscreen();
+          enteredNative = true;
         }
       }
     } catch {
-      // Ignore fullscreen denial in restricted environments
+      enteredNative = false;
+    }
+
+    if (!enteredNative) {
+      setIsCssFullscreen(true);
     }
   };
 
   return (
     <div
       ref={wrapperRef}
-      className="w-full h-full bg-black text-white flex flex-col overflow-hidden select-none"
+      className={
+        isCssFullscreen && !isNativeFullscreen
+          ? "fixed inset-0 z-[90] bg-black text-white flex flex-col overflow-hidden select-none"
+          : "w-full h-full bg-black text-white flex flex-col overflow-hidden select-none"
+      }
     >
       {/* Black Aspect-Framed Video Stage */}
       <div className="relative flex-1 min-h-0 w-full bg-black flex items-center justify-center overflow-hidden">
+        {isFullscreen && (
+          <button
+            type="button"
+            onClick={closeFsLayer}
+            aria-label={t.back}
+            className="absolute top-3 left-3 z-30 w-10 h-10 rounded-full bg-black/60 hover:bg-black/80 border border-white/15 text-white flex items-center justify-center transition-colors cursor-pointer"
+          >
+            <ArrowLeft className="w-5 h-5" />
+          </button>
+        )}
         {resolved.kind === "youtube" && (
           <iframe
             key={resolved.embedUrl}

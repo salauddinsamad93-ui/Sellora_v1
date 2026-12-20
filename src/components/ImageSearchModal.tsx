@@ -1,4 +1,4 @@
-import React, { useState, useRef } from "react";
+import React, { useEffect, useState, useRef } from "react";
 import {
   X,
   Camera,
@@ -7,26 +7,29 @@ import {
   Star,
   RotateCcw,
   Loader2,
-  CheckCircle2,
-  SearchX,
   Heart,
   Check,
   PackageOpen,
+  Sparkles,
 } from "lucide-react";
 import { Product } from "../types/store";
 import { formatTaka } from "../utils/formatters";
 import { processImageFile } from "../utils/imageUpload";
 import {
-  analyzeImageClientSide,
-  rankCatalogByVisualPercentage,
-  RankedVisualProduct,
-} from "../utils/visualSearchEngine";
+  searchByUploadedImage,
+  RankedSimilarityProduct,
+} from "../lib/similaritySearch";
 import { getProductImageUrl } from "../lib/supabase";
 import { AppLanguage, getTranslations } from "../utils/i18n";
+import {
+  NO_CALLOUT_WRAPPER_STYLE,
+  NO_CALLOUT_IMG_STYLE,
+} from "../hooks/useLongPress";
 import ProductVisual from "./ProductVisual";
 
 interface ImageSearchModalProps {
   isOpen: boolean;
+  sessionId?: number;
   products: Product[];
   wishlistIds: string[];
   language: AppLanguage;
@@ -37,15 +40,29 @@ interface ImageSearchModalProps {
   onBrowseAll: () => void;
 }
 
-interface AnalysisResult {
-  detectedItem: string;
-  hasExactMatch: boolean;
-  exactMatches: RankedVisualProduct[];
-  relatedProducts: RankedVisualProduct[];
+const imageSearchSessionCache: {
+  sessionId: number;
+  previewSrc: string | null;
+  queryLabel: string;
+  queryReadable: boolean;
+  rankedResults: RankedSimilarityProduct[];
+} = {
+  sessionId: -1,
+  previewSrc: null,
+  queryLabel: "",
+  queryReadable: true,
+  rankedResults: [],
+};
+
+function getMatchBadgeClass(pct: number): string {
+  if (pct >= 75) return "bg-emerald-600 text-white";
+  if (pct >= 45) return "bg-amber-500 text-white";
+  return "bg-slate-600 text-white";
 }
 
 export default function ImageSearchModal({
   isOpen,
+  sessionId = 0,
   products,
   wishlistIds,
   language,
@@ -56,11 +73,50 @@ export default function ImageSearchModal({
   onBrowseAll,
 }: ImageSearchModalProps) {
   const t = getTranslations(language);
-  const [previewSrc, setPreviewSrc] = useState<string | null>(null);
-  const [queryLabel, setQueryLabel] = useState<string>("");
+  const sameCachedSession = imageSearchSessionCache.sessionId === sessionId;
+  const [previewSrc, setPreviewSrc] = useState<string | null>(() =>
+    sameCachedSession ? imageSearchSessionCache.previewSrc : null
+  );
+  const [queryLabel, setQueryLabel] = useState<string>(() =>
+    sameCachedSession ? imageSearchSessionCache.queryLabel : ""
+  );
   const [analyzing, setAnalyzing] = useState(false);
-  const [result, setResult] = useState<AnalysisResult | null>(null);
+  const [queryReadable, setQueryReadable] = useState<boolean>(() =>
+    sameCachedSession ? imageSearchSessionCache.queryReadable : true
+  );
+  const [rankedResults, setRankedResults] = useState<RankedSimilarityProduct[]>(
+    () => (sameCachedSession ? imageSearchSessionCache.rankedResults : [])
+  );
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (sessionId !== imageSearchSessionCache.sessionId) {
+      imageSearchSessionCache.sessionId = sessionId;
+      imageSearchSessionCache.previewSrc = null;
+      imageSearchSessionCache.queryLabel = "";
+      imageSearchSessionCache.queryReadable = true;
+      imageSearchSessionCache.rankedResults = [];
+      setPreviewSrc(null);
+      setQueryLabel("");
+      setQueryReadable(true);
+      setRankedResults([]);
+      setAnalyzing(false);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = "";
+      }
+    }
+  }, [sessionId]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleKey);
+    return () => window.removeEventListener("keydown", handleKey);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -68,240 +124,66 @@ export default function ImageSearchModal({
     const file = e.target.files?.[0];
     if (!file) return;
 
-    setResult(null);
+    setRankedResults([]);
+    setQueryReadable(true);
     setQueryLabel(file.name);
     setAnalyzing(true);
+    imageSearchSessionCache.sessionId = sessionId;
+    imageSearchSessionCache.queryLabel = file.name;
+    imageSearchSessionCache.queryReadable = true;
+    imageSearchSessionCache.rankedResults = [];
 
     let processedDataUrl = "";
-    let processedBase64 = "";
-    let processedMime = file.type || "image/jpeg";
-
     try {
-      const processed = await processImageFile(file, 768, 0.8);
+      const processed = await processImageFile(file, 768, 0.85);
       processedDataUrl = processed.dataUrl;
-      processedBase64 = processed.base64;
-      processedMime = processed.mimeType;
       setPreviewSrc(processedDataUrl);
     } catch {
       processedDataUrl = URL.createObjectURL(file);
       setPreviewSrc(processedDataUrl);
     }
+    imageSearchSessionCache.previewSrc = processedDataUrl;
 
     if (products.length === 0) {
-      setResult({
-        detectedItem: file.name,
-        hasExactMatch: false,
-        exactMatches: [],
-        relatedProducts: [],
-      });
+      setRankedResults([]);
       setAnalyzing(false);
       return;
     }
 
-    // Compute real HTML5 Canvas visual similarity percentages across live catalog
-    const clientAnalysis = await analyzeImageClientSide(
-      processedDataUrl,
-      file.name,
-      products
-    );
-
-    // Attempt Gemini Vision server-side API and fuse with Canvas visual percentages
     try {
-      if (processedBase64) {
-        const controller = new AbortController();
-        const timeoutId = window.setTimeout(() => controller.abort(), 9000);
-
-        const response = await fetch("/api/image-search", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          signal: controller.signal,
-          body: JSON.stringify({
-            imageBase64: processedBase64,
-            mimeType: processedMime,
-            filename: file.name,
-            catalog: products.map((p) => ({
-              id: p.id,
-              name: p.name,
-              category: p.category,
-              specs: p.specs,
-            })),
-          }),
-        });
-        window.clearTimeout(timeoutId);
-
-        if (response.ok) {
-          const data: {
-            detectedItem?: string;
-            hasExactMatch?: boolean;
-            exactMatchIds?: string[];
-            relatedProductIds?: string[];
-          } = await response.json();
-
-          const detectedLabel = data.detectedItem || clientAnalysis.detectedItem;
-          const exactIds = data.hasExactMatch ? data.exactMatchIds || [] : [];
-          const relatedIds = data.relatedProductIds || [];
-
-          const fused = rankCatalogByVisualPercentage({
-            products,
-            features: clientAnalysis.features,
-            detectedLabel,
-            exactMatchIds: exactIds,
-            relatedMatchIds: relatedIds,
-            isNonCatalog: !data.hasExactMatch && exactIds.length === 0,
-          });
-
-          setResult({
-            detectedItem: detectedLabel,
-            hasExactMatch: fused.exactMatches.length > 0,
-            exactMatches: fused.exactMatches,
-            relatedProducts: fused.similarProducts,
-          });
-          setAnalyzing(false);
-          return;
-        }
-      }
-    } catch {
-      // Seamless automatic fallback to client-side Canvas percentage ranking below
+      const { queryReadable: readable, results } = await searchByUploadedImage(
+        processedDataUrl,
+        products
+      );
+      const strictlySorted = [...results].sort(
+        (a, b) => b.matchPercent - a.matchPercent
+      );
+      setQueryReadable(readable);
+      setRankedResults(strictlySorted);
+      imageSearchSessionCache.queryReadable = readable;
+      imageSearchSessionCache.rankedResults = strictlySorted;
+    } finally {
+      setAnalyzing(false);
     }
-
-    setResult({
-      detectedItem: clientAnalysis.detectedItem,
-      hasExactMatch: clientAnalysis.hasExactMatch,
-      exactMatches: clientAnalysis.exactMatches,
-      relatedProducts: clientAnalysis.similarProducts,
-    });
-    setAnalyzing(false);
   };
 
   const handleReset = () => {
+    imageSearchSessionCache.sessionId = sessionId;
+    imageSearchSessionCache.previewSrc = null;
+    imageSearchSessionCache.queryLabel = "";
+    imageSearchSessionCache.queryReadable = true;
+    imageSearchSessionCache.rankedResults = [];
     setPreviewSrc(null);
     setQueryLabel("");
-    setResult(null);
+    setRankedResults([]);
+    setQueryReadable(true);
     setAnalyzing(false);
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
     }
   };
 
-  const renderProductGrid = (items: RankedVisualProduct[]) => {
-    const strictlySorted = [...items].sort((a, b) => b.score - a.score);
-
-    return (
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-        {strictlySorted.map(({ product, score }) => {
-          const isOutOfStock = product.stock === 0;
-          const isWishlisted = wishlistIds.includes(product.id);
-          const discountPct =
-            product.compare_at_price > product.selling_price
-              ? Math.round(
-                  ((product.compare_at_price - product.selling_price) /
-                    product.compare_at_price) *
-                    100
-                )
-              : 0;
-
-          const badgeTone =
-            score >= 85
-              ? "bg-emerald-600 text-white"
-              : score >= 65
-              ? "bg-brand text-brand-fg"
-              : "bg-zinc-900/80 text-white";
-
-          return (
-            <article
-              key={product.id}
-              className="bg-white rounded-lg border border-zinc-200/80 hover:border-brand overflow-hidden flex flex-col transition-colors"
-            >
-              <button
-                type="button"
-                onClick={() => {
-                  onOpenProduct(product);
-                }}
-                className="text-left flex-1 flex flex-col group cursor-pointer"
-              >
-                <div className="relative aspect-[4/3] w-full bg-zinc-100 overflow-hidden">
-                  <ProductVisual
-                    src={getProductImageUrl(product)}
-                    alt={product.name}
-                    className="group-hover:scale-105 transition-transform duration-150"
-                  />
-                  {isOutOfStock ? (
-                    <span className="absolute top-1.5 left-1.5 bg-zinc-900/85 text-white text-[10px] font-bold px-1.5 py-0.5 rounded">
-                      {t.outOfStock}
-                    </span>
-                  ) : discountPct > 0 ? (
-                    <span className="absolute top-1.5 left-1.5 bg-[#E11D48] text-white text-[10px] font-bold px-1.5 py-0.5 rounded tabular-nums">
-                      -{discountPct}%
-                    </span>
-                  ) : null}
-
-                  <span
-                    className={`absolute bottom-1.5 right-1.5 ${badgeTone} text-[10px] font-bold px-1.5 py-0.5 rounded shadow-xs tabular-nums`}
-                  >
-                    {t.matchBadge(score)}
-                  </span>
-                </div>
-                <div className="p-2.5 flex-1 flex flex-col justify-between gap-1.5">
-                  <p className="text-xs font-medium text-zinc-900 group-hover:text-brand line-clamp-2 leading-snug transition-colors">
-                    {product.name}
-                  </p>
-                  <div>
-                    <p className="text-sm font-extrabold text-[#F85606] tabular-nums">
-                      {formatTaka(product.selling_price)}
-                    </p>
-                    <div className="flex items-center gap-1 text-[10px] text-zinc-500 mt-0.5">
-                      <Star className="w-3 h-3 fill-[#F59E0B] text-[#F59E0B]" />
-                      <span className="tabular-nums">
-                        {product.rating.toFixed(1)}
-                      </span>
-                      <span>·</span>
-                      <span className="tabular-nums">
-                        {t.soldCount(product.sold_count)}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              </button>
-              <div className="px-2.5 pb-2.5">
-                {isOutOfStock ? (
-                  <button
-                    type="button"
-                    onClick={() => onToggleWishlist(product)}
-                    className={`w-full h-7 rounded-md text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition-colors ${
-                      isWishlisted
-                        ? "bg-rose-50 text-rose-600 border border-rose-200"
-                        : "bg-zinc-900 hover:bg-zinc-800 text-white"
-                    }`}
-                  >
-                    {isWishlisted ? (
-                      <>
-                        <Check className="w-3 h-3" />
-                        <span>{t.inWishlist}</span>
-                      </>
-                    ) : (
-                      <>
-                        <Heart className="w-3 h-3" />
-                        <span>{t.addToWishlist}</span>
-                      </>
-                    )}
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => onQuickAdd(product)}
-                    className="w-full h-7 rounded-md bg-[#f5f5f5] hover:bg-brand hover:text-brand-fg text-zinc-800 text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition-colors"
-                  >
-                    <ShoppingCart className="w-3 h-3" />
-                    <span>{t.addToCart}</span>
-                  </button>
-                )}
-              </div>
-            </article>
-          );
-        })}
-      </div>
-    );
-  };
+  const topMatch = rankedResults[0];
 
   return (
     <div
@@ -350,7 +232,9 @@ export default function ImageSearchModal({
                 <PackageOpen className="w-6 h-6" />
               </div>
               <p className="text-sm font-bold text-zinc-900">
-                No products available yet
+                {language === "bn"
+                  ? "এখনো কোনো পণ্য নেই"
+                  : "No products available yet"}
               </p>
             </div>
           ) : !previewSrc ? (
@@ -381,14 +265,21 @@ export default function ImageSearchModal({
             </div>
           ) : (
             <div className="space-y-4">
-              {/* Uploaded Image Thumbnail Header */}
+              {/* Query Photo Summary Header Card */}
               <div className="p-3 rounded-xl bg-[#fafafa] border border-zinc-200 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-16 h-16 rounded-lg overflow-hidden border border-zinc-200 bg-white shrink-0">
+                  <div
+                    onContextMenu={(e) => e.preventDefault()}
+                    style={NO_CALLOUT_WRAPPER_STYLE}
+                    className="w-16 h-16 rounded-lg overflow-hidden border border-zinc-200 bg-white shrink-0 select-none"
+                  >
                     <img
                       src={previewSrc}
                       alt={queryLabel}
-                      className="w-full h-full object-cover"
+                      draggable={false}
+                      style={NO_CALLOUT_IMG_STYLE}
+                      onContextMenu={(e) => e.preventDefault()}
+                      className="w-full h-full object-cover pointer-events-none select-none"
                     />
                   </div>
                   <div className="min-w-0">
@@ -397,32 +288,27 @@ export default function ImageSearchModal({
                         <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
                         <span>{t.analyzingImage}</span>
                       </div>
-                    ) : result ? (
-                      <>
-                        <p className="text-[11px] text-zinc-500">
-                          {t.detectedItem}
-                        </p>
-                        <p className="text-sm font-bold text-zinc-950 truncate">
-                          {result.detectedItem}
-                        </p>
-                        {result.hasExactMatch ? (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 mt-0.5">
-                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                            <span>
-                              {result.exactMatches.length} {t.exactMatchesFound}
-                            </span>
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 mt-0.5">
-                            <SearchX className="w-3.5 h-3.5 shrink-0" />
-                            <span>{t.noExactMatchFound}</span>
-                          </span>
-                        )}
-                      </>
                     ) : (
-                      <p className="text-sm font-bold text-zinc-900 truncate">
-                        {queryLabel}
-                      </p>
+                      <>
+                        <p className="text-[11px] font-semibold text-brand inline-flex items-center gap-1">
+                          <Sparkles className="w-3 h-3 shrink-0" />
+                          <span>{t.visualAndKeywordMatches}</span>
+                        </p>
+                        <p className="text-xs sm:text-sm font-bold text-zinc-950 truncate mt-0.5">
+                          {topMatch && topMatch.matchPercent > 0
+                            ? `${t.topMatchPrefix} ${topMatch.product.name}`
+                            : !queryReadable
+                            ? language === "bn"
+                              ? "ছবিটি বিশ্লেষণ করা যায়নি"
+                              : "Could not read image pixels"
+                            : language === "bn"
+                            ? "কোনো সরাসরি ভিজ্যুয়াল মিল পাওয়া যায়নি"
+                            : "No close visual match found"}
+                        </p>
+                        <p className="text-[11px] text-zinc-500 mt-0.5">
+                          {t.rankedByVisualMatch}
+                        </p>
+                      </>
                     )}
                   </div>
                 </div>
@@ -444,65 +330,147 @@ export default function ImageSearchModal({
                 </div>
               )}
 
-              {!analyzing && result && (
-                <div className="space-y-5">
-                  {result.hasExactMatch ? (
-                    <div className="space-y-2.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <h3 className="text-xs sm:text-sm font-bold text-zinc-950">
-                          {t.exactMatchesFound} ({result.exactMatches.length})
-                        </h3>
-                        <span className="text-[11px] text-zinc-400">
-                          {t.rankedByVisualMatch}
-                        </span>
-                      </div>
-                      {renderProductGrid(result.exactMatches)}
-                    </div>
-                  ) : (
-                    <div className="p-3.5 rounded-xl bg-amber-50/80 border border-amber-200 flex items-start gap-3">
-                      <div className="w-8 h-8 rounded-full bg-amber-100 text-amber-800 flex items-center justify-center shrink-0">
-                        <SearchX className="w-4 h-4" />
-                      </div>
-                      <div className="space-y-0.5 min-w-0">
-                        <p className="text-sm font-bold text-amber-950">
-                          {t.noExactMatchFound}
-                        </p>
-                        <p className="text-xs text-amber-800/90">
-                          {language === "bn"
-                            ? "রঙ, উজ্জ্বলতা, টেক্সচার ও ক্যাটাগরির মিল অনুযায়ী সর্বোচ্চ থেকে সর্বনিম্ন শতকরা হারে পণ্য সাজানো হয়েছে।"
-                            : "Showing available catalog items ranked from highest to lowest visual & feature match percentage."}
-                        </p>
-                      </div>
-                    </div>
-                  )}
+              {!analyzing && rankedResults.length > 0 && (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-xs sm:text-sm font-bold text-zinc-950">
+                      {t.visualAndKeywordMatches} ({rankedResults.length})
+                    </h3>
+                    <span className="text-[11px] text-zinc-400">
+                      {t.rankedByVisualMatch}
+                    </span>
+                  </div>
 
-                  {result.relatedProducts.length > 0 ? (
-                    <div className="space-y-2.5 pt-1 border-t border-zinc-100">
-                      <div className="flex items-center justify-between gap-2">
-                        <h3 className="text-xs sm:text-sm font-bold text-zinc-900">
-                          {t.visuallySimilarProducts} ({result.relatedProducts.length})
-                        </h3>
-                        {!result.hasExactMatch && (
-                          <span className="text-[11px] text-zinc-400 truncate">
-                            {t.rankedByVisualMatch}
-                          </span>
-                        )}
-                      </div>
-                      {renderProductGrid(result.relatedProducts)}
-                    </div>
-                  ) : (
-                    <div className="text-center py-3 space-y-2.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onBrowseAll();
-                        }}
-                        className="px-4 py-2 rounded-lg bg-brand hover:bg-brand-hover text-brand-fg text-xs font-semibold transition-colors"
-                      >
-                        {t.browseAllProducts}
-                      </button>
-                    </div>
-                  )}
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                    {rankedResults.map(
+                      ({ product, matchPercent, reasonTag, reasonBn }) => {
+                        const isOutOfStock = product.stock === 0;
+                        const isWishlisted = wishlistIds.includes(product.id);
+                        const discountPct =
+                          product.compare_at_price > product.selling_price
+                            ? Math.round(
+                                ((product.compare_at_price -
+                                  product.selling_price) /
+                                  product.compare_at_price) *
+                                  100
+                              )
+                            : 0;
+
+                        return (
+                          <article
+                            key={product.id}
+                            onContextMenu={(e) => e.preventDefault()}
+                            style={NO_CALLOUT_WRAPPER_STYLE}
+                            className="bg-white rounded-lg border border-zinc-200/80 hover:border-brand overflow-hidden flex flex-col transition-colors select-none touch-manipulation"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => onOpenProduct(product)}
+                              className="text-left flex-1 flex flex-col group cursor-pointer"
+                            >
+                              <div className="relative aspect-[4/3] w-full bg-zinc-100 overflow-hidden">
+                                <ProductVisual
+                                  src={getProductImageUrl(product)}
+                                  alt={product.name}
+                                  className="group-hover:scale-105 transition-transform duration-150"
+                                />
+                                {isOutOfStock ? (
+                                  <span className="absolute top-1.5 left-1.5 bg-zinc-900/85 text-white text-[10px] font-bold px-1.5 py-0.5 rounded pointer-events-none">
+                                    {t.outOfStock}
+                                  </span>
+                                ) : discountPct > 0 ? (
+                                  <span className="absolute top-1.5 left-1.5 bg-[#E11D48] text-white text-[10px] font-bold px-1.5 py-0.5 rounded tabular-nums pointer-events-none">
+                                    -{discountPct}%
+                                  </span>
+                                ) : null}
+
+                                <span
+                                  className={`absolute bottom-1.5 right-1.5 ${getMatchBadgeClass(
+                                    matchPercent
+                                  )} text-[10px] font-bold px-1.5 py-0.5 rounded shadow-xs tabular-nums pointer-events-none`}
+                                >
+                                  {t.matchBadge(matchPercent)}
+                                </span>
+                              </div>
+
+                              <div className="p-2.5 flex-1 flex flex-col justify-between gap-1.5">
+                                <div className="space-y-0.5">
+                                  <p className="text-[10px] font-semibold text-zinc-500 truncate">
+                                    {language === "bn" ? reasonBn : reasonTag}
+                                  </p>
+                                  <p className="text-xs font-medium text-zinc-900 group-hover:text-brand line-clamp-2 leading-snug transition-colors">
+                                    {product.name}
+                                  </p>
+                                </div>
+                                <div>
+                                  <p className="text-sm font-extrabold text-[#F85606] tabular-nums">
+                                    {formatTaka(product.selling_price)}
+                                  </p>
+                                  <div className="flex items-center gap-1 text-[10px] text-zinc-500 mt-0.5">
+                                    <Star className="w-3 h-3 fill-[#F59E0B] text-[#F59E0B]" />
+                                    <span className="tabular-nums">
+                                      {product.rating.toFixed(1)}
+                                    </span>
+                                    <span>·</span>
+                                    <span className="tabular-nums">
+                                      {t.soldCount(product.sold_count)}
+                                    </span>
+                                  </div>
+                                </div>
+                              </div>
+                            </button>
+
+                            <div className="px-2.5 pb-2.5">
+                              {isOutOfStock ? (
+                                <button
+                                  type="button"
+                                  onClick={() => onToggleWishlist(product)}
+                                  className={`w-full h-7 rounded-md text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition-colors ${
+                                    isWishlisted
+                                      ? "bg-rose-50 text-rose-600 border border-rose-200"
+                                      : "bg-zinc-900 hover:bg-zinc-800 text-white"
+                                  }`}
+                                >
+                                  {isWishlisted ? (
+                                    <>
+                                      <Check className="w-3 h-3" />
+                                      <span>{t.inWishlist}</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Heart className="w-3 h-3" />
+                                      <span>{t.addToWishlist}</span>
+                                    </>
+                                  )}
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => onQuickAdd(product)}
+                                  className="w-full h-7 rounded-md bg-[#f5f5f5] hover:bg-brand hover:text-brand-fg text-zinc-800 text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition-colors"
+                                >
+                                  <ShoppingCart className="w-3 h-3" />
+                                  <span>{t.addToCart}</span>
+                                </button>
+                              )}
+                            </div>
+                          </article>
+                        );
+                      }
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {!analyzing && rankedResults.length === 0 && (
+                <div className="text-center py-4">
+                  <button
+                    type="button"
+                    onClick={onBrowseAll}
+                    className="px-4 py-2 rounded-lg bg-brand hover:bg-brand-hover text-brand-fg text-xs font-semibold transition-colors"
+                  >
+                    {t.browseAllProducts}
+                  </button>
                 </div>
               )}
             </div>

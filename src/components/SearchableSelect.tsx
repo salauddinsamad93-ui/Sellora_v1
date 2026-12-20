@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { ChevronDown, Search, X } from "lucide-react";
+import { useModalHistoryLayer } from "../lib/navigationStack";
 
 interface SearchableSelectOption {
   value: string;
@@ -45,9 +46,8 @@ export default function SearchableSelect({
   const dropdownRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const sheetIdRef = useRef(
-    `loc_sheet_${Math.random().toString(36).slice(2, 10)}`
+    `searchable_select_${Math.random().toString(36).slice(2, 10)}`
   );
-  const pushedHistoryRef = useRef(false);
 
   const normalizedOptions: SearchableSelectOption[] = options.map((opt) =>
     typeof opt === "string" ? { value: opt, label: opt } : opt
@@ -99,20 +99,24 @@ export default function SearchableSelect({
     });
   }, []);
 
-  const closeCleanly = useCallback(() => {
-    const shouldPop = pushedHistoryRef.current;
-    pushedHistoryRef.current = false;
+  const closeSheetByPop = useCallback(() => {
     setOpen(false);
-    if (shouldPop && typeof window !== "undefined") {
-      try {
-        if (window.history.state?.__vexisoSheetOpen === sheetIdRef.current) {
-          window.history.back();
-        }
-      } catch {
-        // ignore
-      }
-    }
   }, []);
+
+  const { closeLayer } = useModalHistoryLayer(
+    sheetIdRef.current,
+    open && isMobileSheet,
+    closeSheetByPop,
+    { lockBodyScroll: true }
+  );
+
+  const closeCleanly = useCallback(() => {
+    if (isMobileSheet) {
+      closeLayer();
+    } else {
+      setOpen(false);
+    }
+  }, [isMobileSheet, closeLayer]);
 
   useEffect(() => {
     if (!open) {
@@ -159,56 +163,6 @@ export default function SearchableSelect({
       window.removeEventListener("scroll", handleReposition, true);
     };
   }, [open, updatePosition, closeCleanly]);
-
-  // Lock body scroll & push history entry when mobile bottom-sheet is open
-  useEffect(() => {
-    if (!open || !isMobileSheet || typeof window === "undefined") return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-
-    try {
-      const currentState =
-        window.history.state && typeof window.history.state === "object"
-          ? window.history.state
-          : {};
-      if (currentState.__vexisoSheetOpen !== sheetIdRef.current) {
-        window.history.pushState(
-          {
-            ...currentState,
-            __vexisoSheetOpen: sheetIdRef.current,
-          },
-          ""
-        );
-        pushedHistoryRef.current = true;
-      }
-    } catch {
-      pushedHistoryRef.current = false;
-    }
-
-    const handlePopState = (event: PopStateEvent) => {
-      if (!pushedHistoryRef.current) return;
-      if (event.state?.__vexisoSheetOpen !== sheetIdRef.current) {
-        pushedHistoryRef.current = false;
-        setOpen(false);
-      }
-    };
-
-    window.addEventListener("popstate", handlePopState);
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener("popstate", handlePopState);
-      if (pushedHistoryRef.current) {
-        pushedHistoryRef.current = false;
-        try {
-          if (window.history.state?.__vexisoSheetOpen === sheetIdRef.current) {
-            window.history.back();
-          }
-        } catch {
-          // ignore
-        }
-      }
-    };
-  }, [open, isMobileSheet]);
 
   const handleSelect = (val: string) => {
     onChange(val);

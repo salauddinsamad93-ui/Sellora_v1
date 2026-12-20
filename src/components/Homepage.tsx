@@ -33,7 +33,7 @@ import {
   getTranslations,
 } from "../utils/i18n";
 import { getProductImageUrl } from "../lib/supabase";
-import { useLongPress } from "../hooks/useLongPress";
+import { useLongPress, NO_CALLOUT_WRAPPER_STYLE } from "../hooks/useLongPress";
 import ProductCard from "./ProductCard";
 import ProductVisual from "./ProductVisual";
 import WhiteSelectSheet, { WhiteSelectOption } from "./WhiteSelectSheet";
@@ -91,20 +91,28 @@ function FlashSaleCard({
   onFindSimilar: (p: Product) => void;
 }) {
   const { handlers, consumeLongPress } = useLongPress({
-    delay: 500,
+    delay: 550,
     onLongPress: () => onFindSimilar(product),
   });
   const { remainingStock, claimedPercent } = getFlashSaleStockProgress(product);
 
   return (
-    <button
-      type="button"
+    <div
+      role="button"
+      tabIndex={0}
       {...handlers}
       onClick={() => {
         if (consumeLongPress()) return;
         onOpenProduct(product);
       }}
-      className="w-[140px] sm:w-[168px] shrink-0 rounded-lg border border-zinc-200/80 hover:border-brand bg-white overflow-hidden flex flex-col text-left transition-all group cursor-pointer select-none"
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onOpenProduct(product);
+        }
+      }}
+      style={NO_CALLOUT_WRAPPER_STYLE}
+      className="w-[140px] sm:w-[168px] shrink-0 rounded-lg border border-zinc-200/80 hover:border-brand bg-white overflow-hidden flex flex-col text-left transition-all group cursor-pointer select-none touch-manipulation"
     >
       <div className="relative aspect-square w-full bg-zinc-100 overflow-hidden">
         <ProductVisual
@@ -166,7 +174,7 @@ function FlashSaleCard({
           </div>
         </div>
       </div>
-    </button>
+    </div>
   );
 }
 
@@ -188,19 +196,27 @@ function TopRankingCard({
   onFindSimilar: (p: Product) => void;
 }) {
   const { handlers, consumeLongPress } = useLongPress({
-    delay: 500,
+    delay: 550,
     onLongPress: () => onFindSimilar(product),
   });
 
   return (
-    <button
-      type="button"
+    <div
+      role="button"
+      tabIndex={0}
       {...handlers}
       onClick={() => {
         if (consumeLongPress()) return;
         onOpenProduct(product);
       }}
-      className="w-[140px] sm:w-[168px] shrink-0 rounded-lg border border-zinc-200/80 hover:border-brand bg-white overflow-hidden flex flex-col text-left transition-all group cursor-pointer select-none"
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onOpenProduct(product);
+        }
+      }}
+      style={NO_CALLOUT_WRAPPER_STYLE}
+      className="w-[140px] sm:w-[168px] shrink-0 rounded-lg border border-zinc-200/80 hover:border-brand bg-white overflow-hidden flex flex-col text-left transition-all group cursor-pointer select-none touch-manipulation"
     >
       <div className="relative aspect-[4/3] w-full bg-zinc-100 overflow-hidden">
         <ProductVisual
@@ -233,7 +249,7 @@ function TopRankingCard({
           </span>
         </div>
       </div>
-    </button>
+    </div>
   );
 }
 

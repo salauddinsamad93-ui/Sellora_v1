@@ -13,7 +13,7 @@ import { Product } from "../types/store";
 import { formatTaka } from "../utils/formatters";
 import { getProductImageUrl } from "../lib/supabase";
 import { AppLanguage, getTranslations } from "../utils/i18n";
-import { useLongPress } from "../hooks/useLongPress";
+import { useLongPress, NO_CALLOUT_WRAPPER_STYLE } from "../hooks/useLongPress";
 import ProductVisual from "./ProductVisual";
 
 export interface ResolvedRecentlyViewedItem {
@@ -89,7 +89,7 @@ function RecentlyViewedGridCard({
   onLongPressSelect: () => void;
 }) {
   const { handlers, consumeLongPress } = useLongPress({
-    delay: 450,
+    delay: 550,
     onLongPress: onLongPressSelect,
   });
 
@@ -118,8 +118,9 @@ function RecentlyViewedGridCard({
           onTap();
         }
       }}
+      style={NO_CALLOUT_WRAPPER_STYLE}
       aria-pressed={selectMode ? selected : undefined}
-      className={`group relative bg-white rounded-lg border overflow-hidden flex flex-col text-left cursor-pointer transition-all select-none ${
+      className={`group relative bg-white rounded-lg border overflow-hidden flex flex-col text-left cursor-pointer transition-all select-none touch-manipulation ${
         selected
           ? "border-brand ring-2 ring-brand/80"
           : "border-zinc-200/80 hover:border-brand"
