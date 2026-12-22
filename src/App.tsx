@@ -84,7 +84,7 @@ import {
   updateReviewInSupabase,
   writeCachedStoreTheme,
 } from "./lib/supabase";
-import { formatTaka, normalizeBDPhone } from "./utils/formatters";
+import { normalizeBDPhone } from "./utils/formatters";
 import {
   initTrackingPixels,
   mergeTrackingConfig,
@@ -2992,10 +2992,7 @@ function StorefrontApp() {
     return list;
   }, [activeStore.supportLinks, t, pushNavState]);
 
-  const hasFooterContactOrDelivery =
-    supportChannelButtons.length > 0 ||
-    activeStore.deliveryInsideDhaka !== null ||
-    activeStore.deliveryOutsideDhaka !== null;
+  const hasFooterContactOrDelivery = supportChannelButtons.length > 0;
 
   const footerColCount =
     2 +
@@ -3727,26 +3724,6 @@ function StorefrontApp() {
                     );
                   })}
                 </div>
-              )}
-
-              {(activeStore.deliveryInsideDhaka !== null ||
-                activeStore.deliveryOutsideDhaka !== null) && (
-                <p className="text-xs text-zinc-500 pt-0.5">
-                  {[
-                    activeStore.deliveryInsideDhaka !== null
-                      ? language === "bn"
-                        ? `ঢাকার ভেতরে ${formatTaka(activeStore.deliveryInsideDhaka)}`
-                        : `Inside Dhaka ${formatTaka(activeStore.deliveryInsideDhaka)}`
-                      : null,
-                    activeStore.deliveryOutsideDhaka !== null
-                      ? language === "bn"
-                        ? `ঢাকার বাইরে ${formatTaka(activeStore.deliveryOutsideDhaka)}`
-                        : `Outside Dhaka ${formatTaka(activeStore.deliveryOutsideDhaka)}`
-                      : null,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </p>
               )}
             </div>
           )}
