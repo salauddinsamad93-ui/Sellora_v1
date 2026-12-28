@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { Search, Camera, Bell } from "lucide-react";
+import { Search, Camera, Sparkles } from "lucide-react";
 import { StoreInfo } from "../types/store";
 import { AppLanguage, getTranslations } from "../utils/i18n";
 
@@ -7,10 +7,10 @@ interface HeaderProps {
   store: StoreInfo;
   isLoadingStore?: boolean;
   searchQuery: string;
-  unreadNotificationsCount: number;
+  aiLogoUrl?: string | null;
   language: AppLanguage;
   onOpenSearchPage: () => void;
-  onOpenNotifications: () => void;
+  onOpenAssistant: () => void;
   onGoHome: () => void;
   onOpenImageSearch: () => void;
 }
@@ -19,30 +19,70 @@ export default function Header({
   store,
   isLoadingStore = false,
   searchQuery,
-  unreadNotificationsCount,
+  aiLogoUrl,
   language,
   onOpenSearchPage,
-  onOpenNotifications,
+  onOpenAssistant,
   onGoHome,
   onOpenImageSearch,
 }: HeaderProps) {
   const [logoFailed, setLogoFailed] = useState(false);
+  const [aiLogoFailed, setAiLogoFailed] = useState(false);
 
   useEffect(() => {
     setLogoFailed(false);
   }, [store.logoUrl]);
 
+  useEffect(() => {
+    setAiLogoFailed(false);
+  }, [aiLogoUrl]);
+
   const t = getTranslations(language);
   const displayName = store.name.trim() || store.slug.trim();
+
+  const [marqueePaused, setMarqueePaused] = useState(false);
+
+  const announcementText = store.announcementText?.trim() || "";
+  const announcementDir = store.announcementDirection || "static";
 
   return (
     <header className="sticky top-0 z-40 w-full max-w-full bg-white border-b border-zinc-200 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
       {/* Live Seller Announcement Bar (Rendered ONLY when store.announcement_text is set) */}
-      {store.announcementText && store.announcementText.trim().length > 0 && (
-        <div className="w-full bg-brand text-brand-fg px-3 py-1.5 text-center text-[11px] sm:text-xs font-semibold leading-snug">
-          <div className="max-w-7xl mx-auto truncate">
-            {store.announcementText.trim()}
-          </div>
+      {announcementText.length > 0 && (
+        <div
+          className="vexiso-marquee-container w-full bg-brand text-brand-fg py-1.5 text-[11px] sm:text-xs font-semibold leading-snug overflow-hidden select-none"
+          onPointerEnter={() => setMarqueePaused(true)}
+          onPointerLeave={() => setMarqueePaused(false)}
+          onTouchStart={() => setMarqueePaused(true)}
+          onTouchEnd={() => setMarqueePaused(false)}
+          onTouchCancel={() => setMarqueePaused(false)}
+        >
+          {announcementDir === "static" ? (
+            <div className="max-w-7xl mx-auto px-3 text-center truncate">
+              {announcementText}
+            </div>
+          ) : (
+            <div
+              className={`vexiso-marquee-track ${
+                announcementDir === "ltr"
+                  ? "vexiso-marquee-ltr"
+                  : "vexiso-marquee-rtl"
+              } ${marqueePaused ? "vexiso-marquee-paused" : ""}`}
+            >
+              {[0, 1, 2, 3].map((copyIdx) => (
+                <span
+                  key={copyIdx}
+                  aria-hidden={copyIdx > 0}
+                  className="inline-flex items-center whitespace-nowrap pr-10"
+                >
+                  <span>{announcementText}</span>
+                  <span className="ml-10 opacity-50" aria-hidden="true">
+                    •
+                  </span>
+                </span>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -126,18 +166,25 @@ export default function Header({
           </div>
         </div>
 
-        {/* Customer In-App Notification Bell Icon + Unread Count */}
+        {/* AI Shopping Assistant Logo Button (replaces header Bell; Notifications live in bottom nav) */}
         <button
           type="button"
-          onClick={onOpenNotifications}
-          aria-label={t.notificationsTitle}
-          title={t.notificationsTitle}
-          className="relative w-9 h-9 sm:w-10 sm:h-10 rounded-lg hover:bg-zinc-100 text-zinc-700 hover:text-zinc-950 flex items-center justify-center shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+          onClick={onOpenAssistant}
+          aria-label={language === "bn" ? "এআই শপিং অ্যাসিস্ট্যান্ট" : "AI Shopping Assistant"}
+          title={language === "bn" ? "এআই শপিং অ্যাসিস্ট্যান্ট" : "AI Shopping Assistant"}
+          className="relative w-9 h-9 sm:w-10 sm:h-10 rounded-lg hover:bg-zinc-100 text-zinc-700 hover:text-brand flex items-center justify-center shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand cursor-pointer"
         >
-          <Bell className="w-5 h-5" />
-          {unreadNotificationsCount > 0 && (
-            <span className="absolute top-1 right-1 min-w-[17px] h-[17px] px-1 rounded-full bg-[#EF4444] text-white text-[10px] font-bold flex items-center justify-center tabular-nums leading-none ring-2 ring-white">
-              {unreadNotificationsCount > 99 ? "99+" : unreadNotificationsCount}
+          {aiLogoUrl && !aiLogoFailed ? (
+            <img
+              src={aiLogoUrl}
+              alt={language === "bn" ? "এআই অ্যাসিস্ট্যান্ট" : "AI Assistant"}
+              referrerPolicy="no-referrer"
+              onError={() => setAiLogoFailed(true)}
+              className="w-7 h-7 object-contain rounded-md"
+            />
+          ) : (
+            <span className="w-7 h-7 rounded-md bg-brand/10 text-brand flex items-center justify-center">
+              <Sparkles className="w-4 h-4" />
             </span>
           )}
         </button>

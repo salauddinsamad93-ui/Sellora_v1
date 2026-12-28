@@ -1,10 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
+  Banknote,
+  Building2,
   Check,
   CheckCircle2,
   ChevronDown,
   Clock,
+  Copy,
   ExternalLink,
   Loader2,
   MapPin,
@@ -15,14 +18,18 @@ import {
   Plus,
   ShieldCheck,
   ShoppingBag,
+  Smartphone,
   Star,
   Truck,
   User,
 } from "lucide-react";
+import { BD_DIVISIONS, BD_LOCATIONS } from "../data/bdLocations";
 import {
+  BankAccountInfo,
   CustomerReviewRecord,
   LandingPagePackage,
   LandingPageRecord,
+  MobileBankingAccount,
   Order,
   PaymentMethod,
   Product,
@@ -40,6 +47,7 @@ import {
 } from "../lib/supabase";
 import {
   formatTaka,
+  isInsideDhaka,
   normalizeBDPhone,
   validateBDPhone,
 } from "../utils/formatters";
@@ -49,9 +57,12 @@ import {
   trackViewContent,
 } from "../lib/tracking";
 import { AppLanguage, getTranslations } from "../utils/i18n";
+import { useModalHistoryLayer } from "../lib/navigationStack";
+import AllReviewsView from "./AllReviewsView";
 import ProductVisual from "./ProductVisual";
 import PromoCodeBox from "./PromoCodeBox";
 import ReviewMediaLightbox, { LightboxMediaItem } from "./ReviewMediaLightbox";
+import WhiteSelectSheet from "./WhiteSelectSheet";
 
 interface LandingPageViewProps {
   store: StoreInfo;
@@ -71,6 +82,8 @@ type DeliveryZoneSelection =
   | { type: "inside_dhaka" }
   | { type: "outside_dhaka" }
   | { type: "custom"; areaId: string };
+
+type PaymentGroup = "cod" | "mobile" | "bank";
 
 function resolveVideoEmbed(url: string): {
   kind: "youtube" | "facebook" | "direct";
@@ -176,9 +189,9 @@ export default function LandingPageView({
   const accentSoftBg = `color-mix(in srgb, ${accentColor} 10%, white)`;
   const accentBorder = `color-mix(in srgb, ${accentColor} 38%, white)`;
 
-  const heroImage =
-    landingPage.hero_image ||
-    (linkedProduct ? getProductImageUrl(linkedProduct) : "");
+  const realProductImage = linkedProduct ? getProductImageUrl(linkedProduct) : "";
+  const heroImage = landingPage.hero_image || realProductImage || "";
+  const orderThumbImage = realProductImage || landingPage.hero_image || "";
   const displayHeadline =
     landingPage.headline || linkedProduct?.name || store.name || "Special Offer";
   const ctaLabel = landingPage.cta_text || t.lpOrderNow;
@@ -312,6 +325,59 @@ export default function LandingPageView({
   }, [productReviews, heroImage]);
 
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const [allReviewsOpen, setAllReviewsOpen] = useState(false);
+  const reviewsLayerIdRef = useRef(
+    `lp_all_reviews_${Math.random().toString(36).slice(2, 10)}`
+  );
+  const { closeLayer: closeAllReviewsLayer } = useModalHistoryLayer(
+    reviewsLayerIdRef.current,
+    allReviewsOpen,
+    () => setAllReviewsOpen(false),
+    { lockBodyScroll: true }
+  );
+
+  const allReviewsProduct = useMemo<Product>(() => {
+    const base: Product = linkedProduct || {
+      id: landingPage.product_id || landingPage.id,
+      store_id: landingPage.store_id || store.id,
+      name: displayHeadline,
+      slug: landingPage.slug,
+      category: "Offer",
+      selling_price: landingPage.packages[0]?.price || 0,
+      compare_at_price: landingPage.packages[0]?.compareAtPrice || 0,
+      buying_price: 0,
+      min_price: 0,
+      stock: 99,
+      sold_count: 0,
+      rating: avgRating,
+      review_count: productReviews.length,
+      image_url: orderThumbImage,
+      images: orderThumbImage ? [orderThumbImage] : [],
+      description: landingPage.subheadline || "",
+      specs: {},
+      variants: [],
+      reviews: productReviews,
+    };
+    return {
+      ...base,
+      rating: avgRating,
+      review_count: productReviews.length,
+      reviews: productReviews,
+    };
+  }, [
+    linkedProduct,
+    landingPage.product_id,
+    landingPage.id,
+    landingPage.store_id,
+    landingPage.slug,
+    landingPage.packages,
+    landingPage.subheadline,
+    store.id,
+    displayHeadline,
+    avgRating,
+    productReviews,
+    orderThumbImage,
+  ]);
 
   // FAQ accordion state
   const [openFaqId, setOpenFaqId] = useState<string | null>(
@@ -361,43 +427,121 @@ export default function LandingPageView({
     effectivePackages.find((p) => p.id === selectedPackageId) ||
     effectivePackages[0];
 
-  // Checkout Form State
+  // Checkout Form State (Cascading WhiteSelectSheet address picker — never default to Dhaka)
   const [fullName, setFullName] = useState("");
   const [mobile, setMobile] = useState("");
+  const [division, setDivision] = useState("");
+  const [district, setDistrict] = useState("");
+  const [upazila, setUpazila] = useState("");
   const [fullAddress, setFullAddress] = useState("");
+  const [activeSheet, setActiveSheet] = useState<
+    null | "division" | "district" | "upazila"
+  >(null);
   const [deliveryZone, setDeliveryZone] = useState<DeliveryZoneSelection>({
     type: "inside_dhaka",
   });
 
-  // Payment methods gated by store.payment_config (with fallback to bkashMerchant/nagadMerchant)
-  const codEnabled = store.paymentConfig?.codEnabled !== false;
-  const bkashNumber =
-    store.paymentConfig?.bkashNumber || store.bkashMerchant || "";
-  const nagadNumber =
-    store.paymentConfig?.nagadNumber || store.nagadMerchant || "";
-  const bkashEnabled = Boolean(
-    (store.paymentConfig?.bkashEnabled || bkashNumber) && bkashNumber
+  const districtOptions = useMemo(() => {
+    if (!division || !BD_LOCATIONS[division]) return [];
+    return Object.keys(BD_LOCATIONS[division]);
+  }, [division]);
+
+  const upazilaOptions = useMemo(() => {
+    if (!division || !district || !BD_LOCATIONS[division]?.[district]) return [];
+    return BD_LOCATIONS[division][district];
+  }, [division, district]);
+
+  // Dynamic Payment Methods mirroring Seller settings
+  const mobileAccounts = useMemo<MobileBankingAccount[]>(
+    () => (store.mobileBankingAccounts || []).filter((a) => a.number?.trim()),
+    [store.mobileBankingAccounts]
   );
-  const nagadEnabled = Boolean(
-    (store.paymentConfig?.nagadEnabled || nagadNumber) && nagadNumber
+  const bankAccounts = useMemo<BankAccountInfo[]>(
+    () =>
+      (store.bankAccounts || []).filter(
+        (b) => b.bankName?.trim() && b.accountNumber?.trim()
+      ),
+    [store.bankAccounts]
   );
 
-  const defaultPaymentMethod: PaymentMethod = codEnabled
-    ? "COD"
-    : bkashEnabled
-    ? "bKash"
-    : nagadEnabled
-    ? "Nagad"
-    : "COD";
+  const mobileBankingEnabled =
+    store.mobileBankingEnabled === true && mobileAccounts.length > 0;
+  const bankPaymentEnabled =
+    store.bankPaymentEnabled === true && bankAccounts.length > 0;
+  const codEnabled =
+    store.codEnabled !== false || (!mobileBankingEnabled && !bankPaymentEnabled);
 
-  const [paymentMethod, setPaymentMethod] =
-    useState<PaymentMethod>(defaultPaymentMethod);
+  const initialGroup: PaymentGroup = codEnabled
+    ? "cod"
+    : mobileBankingEnabled
+    ? "mobile"
+    : "bank";
+
+  const [paymentGroup, setPaymentGroup] = useState<PaymentGroup>(initialGroup);
+  const [selectedMobileAccountId, setSelectedMobileAccountId] = useState<string>(
+    mobileAccounts[0]?.id || ""
+  );
+  const [selectedBankAccountId, setSelectedBankAccountId] = useState<string>(
+    bankAccounts[0]?.id || ""
+  );
   const [senderPhone, setSenderPhone] = useState("");
   const [trxId, setTrxId] = useState("");
+  const [senderBank, setSenderBank] = useState("");
+  const [senderAccountLast4, setSenderAccountLast4] = useState("");
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [appliedPromo, setAppliedPromo] = useState<PromoCodeRecord | null>(null);
   const [submitError, setSubmitError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [confirmedOrder, setConfirmedOrder] = useState<Order | null>(null);
+
+  useEffect(() => {
+    if (
+      mobileAccounts.length > 0 &&
+      !mobileAccounts.some((a) => a.id === selectedMobileAccountId)
+    ) {
+      setSelectedMobileAccountId(mobileAccounts[0].id);
+    }
+  }, [mobileAccounts, selectedMobileAccountId]);
+
+  useEffect(() => {
+    if (
+      bankAccounts.length > 0 &&
+      !bankAccounts.some((b) => b.id === selectedBankAccountId)
+    ) {
+      setSelectedBankAccountId(bankAccounts[0].id);
+    }
+  }, [bankAccounts, selectedBankAccountId]);
+
+  useEffect(() => {
+    if (paymentGroup === "mobile" && !mobileBankingEnabled) {
+      setPaymentGroup(codEnabled ? "cod" : bankPaymentEnabled ? "bank" : "cod");
+    } else if (paymentGroup === "bank" && !bankPaymentEnabled) {
+      setPaymentGroup(
+        codEnabled ? "cod" : mobileBankingEnabled ? "mobile" : "cod"
+      );
+    } else if (paymentGroup === "cod" && !codEnabled) {
+      setPaymentGroup(mobileBankingEnabled ? "mobile" : "bank");
+    }
+  }, [paymentGroup, codEnabled, mobileBankingEnabled, bankPaymentEnabled]);
+
+  const selectedMobileAccount =
+    mobileAccounts.find((a) => a.id === selectedMobileAccountId) ||
+    mobileAccounts[0] ||
+    null;
+  const selectedBankAccount =
+    bankAccounts.find((b) => b.id === selectedBankAccountId) ||
+    bankAccounts[0] ||
+    null;
+
+  const handleCopyText = async (text: string, key: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      window.setTimeout(() => setCopiedKey(null), 1600);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
 
   const checkoutSectionRef = useRef<HTMLElement | null>(null);
   const initiateCheckoutFiredRef = useRef<boolean>(false);
@@ -411,35 +555,93 @@ export default function LandingPageView({
     }
   };
 
-  // Calculations
-  const customAreas = store.customDeliveryAreas || [];
+  // Per-package dynamic delivery zones & fees
+  const pkgFreeDelivery = selectedPackage?.free_delivery === true;
+  const pkgInsideFee =
+    selectedPackage?.inside_dhaka_fee !== null &&
+    selectedPackage?.inside_dhaka_fee !== undefined
+      ? selectedPackage.inside_dhaka_fee
+      : store.deliveryFees.insideDhaka;
+  const pkgOutsideFee =
+    selectedPackage?.outside_dhaka_fee !== null &&
+    selectedPackage?.outside_dhaka_fee !== undefined
+      ? selectedPackage.outside_dhaka_fee
+      : store.deliveryFees.outsideDhaka;
+
+  const activeCustomZones = useMemo(() => {
+    if (selectedPackage?.custom_zones && selectedPackage.custom_zones.length > 0) {
+      return selectedPackage.custom_zones;
+    }
+    return (store.customDeliveryAreas || []).map((a) => ({
+      id: a.id,
+      name: a.name,
+      fee: a.charge,
+    }));
+  }, [selectedPackage?.custom_zones, store.customDeliveryAreas]);
+
+  useEffect(() => {
+    if (
+      deliveryZone.type === "custom" &&
+      !activeCustomZones.some((z) => z.id === deliveryZone.areaId)
+    ) {
+      setDeliveryZone({
+        type: district && !isInsideDhaka(district) ? "outside_dhaka" : "inside_dhaka",
+      });
+    }
+  }, [activeCustomZones, deliveryZone, district]);
+
   const deliveryCharge = useMemo(() => {
+    if (pkgFreeDelivery) return 0;
     if (deliveryZone.type === "custom") {
-      const found = customAreas.find((a) => a.id === deliveryZone.areaId);
-      if (found) return found.charge;
+      const found = activeCustomZones.find((a) => a.id === deliveryZone.areaId);
+      if (found) return found.fee;
     }
     if (deliveryZone.type === "outside_dhaka") {
-      return store.deliveryFees.outsideDhaka;
+      return pkgOutsideFee;
     }
-    return store.deliveryFees.insideDhaka;
-  }, [deliveryZone, customAreas, store.deliveryFees]);
+    return pkgInsideFee;
+  }, [pkgFreeDelivery, deliveryZone, activeCustomZones, pkgInsideFee, pkgOutsideFee]);
 
   const deliveryZoneName = useMemo(() => {
+    if (pkgFreeDelivery) {
+      return language === "bn" ? "ফ্রি ডেলিভারি" : "Free Delivery";
+    }
     if (deliveryZone.type === "custom") {
-      const found = customAreas.find((a) => a.id === deliveryZone.areaId);
+      const found = activeCustomZones.find((a) => a.id === deliveryZone.areaId);
       if (found) return found.name;
     }
     return deliveryZone.type === "outside_dhaka"
-      ? "Outside Dhaka"
+      ? language === "bn"
+        ? "ঢাকার বাইরে"
+        : "Outside Dhaka"
+      : language === "bn"
+      ? "ঢাকার ভেতরে"
       : "Inside Dhaka";
-  }, [deliveryZone, customAreas]);
+  }, [pkgFreeDelivery, deliveryZone, activeCustomZones, language]);
 
   const subtotal = Math.max(0, (selectedPackage?.price || 0) * quantity);
-  const isAdvance = paymentMethod === "bKash" || paymentMethod === "Nagad";
-  const advanceDiscount =
-    isAdvance && (store.paymentConfig?.advanceDiscount ?? store.advancePaymentDiscount) > 0
-      ? store.paymentConfig?.advanceDiscount ?? store.advancePaymentDiscount
+  const isAdvance = paymentGroup === "mobile" || paymentGroup === "bank";
+
+  const advanceConfiguredAmount =
+    store.advancePaymentEnabled === true &&
+    (store.advanceDiscountAmount ?? 0) > 0
+      ? Number(store.advanceDiscountAmount) || 0
       : 0;
+  const advanceDiscountType = store.advanceDiscountType || "fixed";
+  const advanceDiscountBadgeLabel =
+    advanceConfiguredAmount > 0
+      ? advanceDiscountType === "percent"
+        ? `-${advanceConfiguredAmount}% Off`
+        : `-${formatTaka(advanceConfiguredAmount)} Off`
+      : null;
+
+  const advanceDiscount =
+    isAdvance && advanceConfiguredAmount > 0
+      ? advanceDiscountType === "percent"
+        ? Math.min(subtotal, Math.round((subtotal * advanceConfiguredAmount) / 100))
+        : Math.min(subtotal, advanceConfiguredAmount)
+      : 0;
+
   const promoDiscount = appliedPromo
     ? calculatePromoDiscount(appliedPromo, subtotal)
     : 0;
@@ -492,15 +694,33 @@ export default function LandingPageView({
   const handleSelectPackage = (pkg: LandingPagePackage) => {
     setSelectedPackageId(pkg.id);
     const nextSubtotal = Math.max(0, (pkg.price || 0) * quantity);
+    const nextDelivery =
+      pkg.free_delivery === true
+        ? 0
+        : deliveryZone.type === "outside_dhaka"
+        ? pkg.outside_dhaka_fee ?? store.deliveryFees.outsideDhaka
+        : deliveryZone.type === "inside_dhaka"
+        ? pkg.inside_dhaka_fee ?? store.deliveryFees.insideDhaka
+        : pkg.custom_zones?.find((z) => z.id === deliveryZone.areaId)?.fee ??
+          store.customDeliveryAreas.find((a) => a.id === deliveryZone.areaId)
+            ?.charge ??
+          pkg.inside_dhaka_fee ??
+          store.deliveryFees.insideDhaka;
     const nextPromoDiscount =
       appliedPromo &&
       (appliedPromo.min_order_amount === 0 ||
         nextSubtotal >= appliedPromo.min_order_amount)
         ? calculatePromoDiscount(appliedPromo, nextSubtotal)
         : 0;
+    const nextAdvanceDiscount =
+      isAdvance && advanceConfiguredAmount > 0
+        ? advanceDiscountType === "percent"
+          ? Math.min(nextSubtotal, Math.round((nextSubtotal * advanceConfiguredAmount) / 100))
+          : Math.min(nextSubtotal, advanceConfiguredAmount)
+        : 0;
     const nextTotal = Math.max(
       0,
-      nextSubtotal - nextPromoDiscount - advanceDiscount + deliveryCharge
+      nextSubtotal - nextPromoDiscount - nextAdvanceDiscount + nextDelivery
     );
     fireInitiateCheckout(nextTotal, true);
   };
@@ -532,6 +752,15 @@ export default function LandingPageView({
       return;
     }
 
+    if (!division || !district || !upazila) {
+      setSubmitError(
+        language === "bn"
+          ? "অনুগ্রহ করে বিভাগ, জেলা এবং উপজেলা/থানা নির্বাচন করুন।"
+          : "Please select your Division, District, and Upazila/Thana."
+      );
+      return;
+    }
+
     if (cleanAddr.length < 5) {
       setSubmitError(
         language === "bn"
@@ -541,11 +770,20 @@ export default function LandingPageView({
       return;
     }
 
-    const effectiveSenderPhone = isAdvance
-      ? normalizeBDPhone(senderPhone || cleanPhone)
-      : cleanPhone;
+    const effectiveSenderPhone =
+      paymentGroup === "mobile"
+        ? normalizeBDPhone(senderPhone || cleanPhone)
+        : cleanPhone;
 
-    if (isAdvance) {
+    if (paymentGroup === "mobile") {
+      if (!selectedMobileAccount) {
+        setSubmitError(
+          language === "bn"
+            ? "মোবাইল ব্যাংকিং অ্যাকাউন্ট নির্বাচন করুন।"
+            : "Please select a Mobile Banking account."
+        );
+        return;
+      }
       if (!validateBDPhone(effectiveSenderPhone)) {
         setSubmitError(
           language === "bn"
@@ -554,11 +792,36 @@ export default function LandingPageView({
         );
         return;
       }
-      if (trxId.trim().length < 5) {
+      if (trxId.trim().length < 4) {
         setSubmitError(
           language === "bn"
             ? "অনুগ্রহ করে সঠিক Transaction ID (TrxID) লিখুন।"
             : "Please enter your payment Transaction ID (TrxID)."
+        );
+        return;
+      }
+    } else if (paymentGroup === "bank") {
+      if (!selectedBankAccount) {
+        setSubmitError(
+          language === "bn"
+            ? "ব্যাংক অ্যাকাউন্ট নির্বাচন করুন।"
+            : "Please select a bank account."
+        );
+        return;
+      }
+      if (senderBank.trim().length < 2) {
+        setSubmitError(
+          language === "bn"
+            ? "আপনার প্রেরক ব্যাংকের নাম লিখুন।"
+            : "Please enter your sender bank name."
+        );
+        return;
+      }
+      if (trxId.trim().length < 4) {
+        setSubmitError(
+          language === "bn"
+            ? "অনুগ্রহ করে ব্যাংক রেফারেন্স / TrxID লিখুন।"
+            : "Please enter your bank reference / TrxID."
         );
         return;
       }
@@ -570,15 +833,42 @@ export default function LandingPageView({
       return;
     }
 
+    const resolvedPaymentMethod: PaymentMethod =
+      paymentGroup === "cod"
+        ? "COD"
+        : paymentGroup === "bank"
+        ? "Bank Transfer"
+        : (() => {
+            const p = (selectedMobileAccount?.provider || "").toLowerCase();
+            if (p.includes("bkash")) return "bKash";
+            if (p.includes("nagad")) return "Nagad";
+            if (p.includes("rocket")) return "Rocket";
+            if (p.includes("upay")) return "Upay";
+            return "Mobile Banking";
+          })();
+
     const now = new Date();
     const pendingUntil = new Date(now.getTime() + 12 * 60 * 60 * 1000);
     const orderCode = `ORD-${Math.floor(100000 + Math.random() * 900000)}`;
-    const itemTitle =
-      linkedProduct?.name &&
-      selectedPackage?.title &&
-      selectedPackage.title !== linkedProduct.name
-        ? `${linkedProduct.name} — ${selectedPackage.title}`
-        : selectedPackage?.title || linkedProduct?.name || displayHeadline;
+
+    const totalRealProductQty = Math.max(
+      1,
+      (selectedPackage?.quantity || 1) * quantity
+    );
+    const realUnitPrice =
+      linkedProduct && linkedProduct.selling_price > 0
+        ? linkedProduct.selling_price
+        : selectedPackage?.price || 0;
+    const packagePriceTotal = Math.max(
+      0,
+      (selectedPackage?.price || 0) * quantity
+    );
+    const packageDiscount = Math.max(
+      0,
+      realUnitPrice * totalRealProductQty - packagePriceTotal
+    );
+    const packageName = selectedPackage?.title || displayHeadline;
+    const itemTitle = linkedProduct?.name || packageName;
 
     const order: Order = {
       order_id: orderCode,
@@ -589,41 +879,72 @@ export default function LandingPageView({
       customer_mobile: cleanPhone,
       customer_email: "",
       sender_phone: effectiveSenderPhone,
+      delivery_division: division,
+      delivery_district: district,
+      delivery_upazila: upazila,
+      landing_package_name: packageName,
+      landing_package_qty: quantity,
+      landing_package_price: packagePriceTotal,
+      package_discount: packageDiscount,
       delivery_address: {
         name: cleanName,
         phone: cleanPhone,
-        division: deliveryZone.type === "inside_dhaka" ? "Dhaka" : "",
-        district: deliveryZone.type === "inside_dhaka" ? "Dhaka" : deliveryZoneName,
-        city: deliveryZoneName,
-        upazila: "",
+        division,
+        district,
+        city: district,
+        upazila,
         address: cleanAddr,
         exactAddress: cleanAddr,
         delivery_area: deliveryZoneName,
         delivery_zone_charge: deliveryCharge,
         trx_id: isAdvance ? trxId.trim().toUpperCase() : undefined,
+        payment_provider:
+          paymentGroup === "mobile"
+            ? selectedMobileAccount?.provider
+            : paymentGroup === "bank"
+            ? selectedBankAccount?.bankName
+            : undefined,
+        sender_bank: paymentGroup === "bank" ? senderBank.trim() : undefined,
+        sender_account_last4:
+          paymentGroup === "bank" && senderAccountLast4.trim()
+            ? senderAccountLast4.trim()
+            : undefined,
       },
       items: [
         {
           product_id: landingPage.product_id || linkedProduct?.id || "",
           name: itemTitle,
           variant_id: null,
-          variant_label:
-            landingPage.packages.length > 0 ? selectedPackage.title : "",
-          quantity,
-          unit_price: selectedPackage?.price || 0,
-          final_agreed_price: selectedPackage?.price || 0,
+          variant_label: packageName,
+          quantity: totalRealProductQty,
+          unit_price: realUnitPrice,
+          final_agreed_price: realUnitPrice,
+          package_name: packageName,
+          package_price: packagePriceTotal,
           specs: linkedProduct?.specs || {},
-          image: heroImage,
+          image: orderThumbImage,
         },
       ],
-      subtotal,
+      subtotal: packagePriceTotal,
       delivery_charge: deliveryCharge,
       advance_discount: advanceDiscount,
       promo_code: appliedPromo ? appliedPromo.code : undefined,
       promo_discount: appliedPromo ? promoDiscount : undefined,
       grand_total: grandTotal,
-      payment_method: paymentMethod,
-      advance_sender_phone: isAdvance ? effectiveSenderPhone : undefined,
+      payment_method: resolvedPaymentMethod,
+      payment_provider:
+        paymentGroup === "mobile"
+          ? selectedMobileAccount?.provider
+          : paymentGroup === "bank"
+          ? selectedBankAccount?.bankName
+          : undefined,
+      sender_bank: paymentGroup === "bank" ? senderBank.trim() : undefined,
+      sender_account_last4:
+        paymentGroup === "bank" && senderAccountLast4.trim()
+          ? senderAccountLast4.trim()
+          : undefined,
+      advance_sender_phone:
+        paymentGroup === "mobile" ? effectiveSenderPhone : undefined,
       advance_trx_id: isAdvance ? trxId.trim().toUpperCase() : undefined,
       status: "Pending (12h Window)",
       created_at: now.toISOString(),
@@ -650,7 +971,9 @@ export default function LandingPageView({
         name: cleanName,
         phone: cleanPhone,
         address: cleanAddr,
-        district: deliveryZoneName,
+        division,
+        district,
+        upazila,
       });
 
       const finalOrder = insertRes.order || order;
@@ -926,22 +1249,33 @@ export default function LandingPageView({
                   </p>
                 </div>
 
-                <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-amber-50 border border-amber-200/80 self-start sm:self-auto">
-                  <div className="flex items-center gap-0.5">
-                    {[1, 2, 3, 4, 5].map((star) => (
-                      <Star
-                        key={star}
-                        className={`w-4 h-4 ${
-                          star <= Math.round(avgRating || 5)
-                            ? "fill-[#F59E0B] text-[#F59E0B]"
-                            : "text-zinc-300"
-                        }`}
-                      />
-                    ))}
+                <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
+                  <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-amber-50 border border-amber-200/80">
+                    <div className="flex items-center gap-0.5">
+                      {[1, 2, 3, 4, 5].map((star) => (
+                        <Star
+                          key={star}
+                          className={`w-4 h-4 ${
+                            star <= Math.round(avgRating || 5)
+                              ? "fill-[#F59E0B] text-[#F59E0B]"
+                              : "text-zinc-300"
+                          }`}
+                        />
+                      ))}
+                    </div>
+                    <span className="font-extrabold text-sm text-zinc-900 tabular-nums">
+                      {avgRating > 0 ? avgRating.toFixed(1) : "5.0"}
+                    </span>
                   </div>
-                  <span className="font-extrabold text-sm text-zinc-900 tabular-nums">
-                    {avgRating > 0 ? avgRating.toFixed(1) : "5.0"}
-                  </span>
+
+                  <button
+                    type="button"
+                    onClick={() => setAllReviewsOpen(true)}
+                    className="px-3 py-2 rounded-xl border border-zinc-200 bg-white hover:bg-zinc-50 text-xs sm:text-sm font-bold transition-colors cursor-pointer"
+                    style={{ color: accentColor }}
+                  >
+                    {language === "bn" ? "সব দেখুন" : "View All"}
+                  </button>
                 </div>
               </div>
 
@@ -1312,6 +1646,11 @@ export default function LandingPageView({
                                     {pkg.badge}
                                   </span>
                                 )}
+                                {pkg.free_delivery === true && (
+                                  <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                                    {language === "bn" ? "ফ্রি ডেলিভারি" : "Free Delivery"}
+                                  </span>
+                                )}
                               </div>
                               {pkg.subtitle && (
                                 <p className="text-xs text-zinc-500 mt-0.5">
@@ -1378,6 +1717,74 @@ export default function LandingPageView({
                       </div>
                     </div>
 
+                    {/* Cascading Division / District / Upazila via WhiteSelectSheet */}
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <div className="space-y-1">
+                        <label className="text-xs font-bold text-zinc-800 block">
+                          {language === "bn" ? "বিভাগ *" : "Division *"}
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => setActiveSheet("division")}
+                          className={`w-full h-11 px-3 rounded-xl border bg-white text-left text-xs sm:text-sm flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                            division
+                              ? "border-zinc-300 text-zinc-900 font-semibold"
+                              : "border-zinc-300 text-zinc-400"
+                          }`}
+                        >
+                          <span className="truncate">
+                            {division ||
+                              (language === "bn" ? "বিভাগ নির্বাচন" : "Select Division")}
+                          </span>
+                          <ChevronDown className="w-4 h-4 text-zinc-400 shrink-0" />
+                        </button>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="text-xs font-bold text-zinc-800 block">
+                          {language === "bn" ? "জেলা *" : "District *"}
+                        </label>
+                        <button
+                          type="button"
+                          disabled={!division}
+                          onClick={() => setActiveSheet("district")}
+                          className={`w-full h-11 px-3 rounded-xl border bg-white text-left text-xs sm:text-sm flex items-center justify-between gap-2 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                            district
+                              ? "border-zinc-300 text-zinc-900 font-semibold"
+                              : "border-zinc-300 text-zinc-400"
+                          }`}
+                        >
+                          <span className="truncate">
+                            {district ||
+                              (language === "bn" ? "জেলা নির্বাচন" : "Select District")}
+                          </span>
+                          <ChevronDown className="w-4 h-4 text-zinc-400 shrink-0" />
+                        </button>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="text-xs font-bold text-zinc-800 block">
+                          {language === "bn" ? "উপজেলা / থানা *" : "Upazila / Thana *"}
+                        </label>
+                        <button
+                          type="button"
+                          disabled={!district}
+                          onClick={() => setActiveSheet("upazila")}
+                          className={`w-full h-11 px-3 rounded-xl border bg-white text-left text-xs sm:text-sm flex items-center justify-between gap-2 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                            upazila
+                              ? "border-zinc-300 text-zinc-900 font-semibold"
+                              : "border-zinc-300 text-zinc-400"
+                          }`}
+                        >
+                          <span className="truncate">
+                            {upazila ||
+                              (language === "bn" ? "উপজেলা নির্বাচন" : "Select Upazila")}
+                          </span>
+                          <ChevronDown className="w-4 h-4 text-zinc-400 shrink-0" />
+                        </button>
+                      </div>
+                    </div>
+
                     <div className="space-y-1">
                       <label className="text-xs font-bold text-zinc-800 flex items-center gap-1.5">
                         <MapPin className="w-3.5 h-3.5 text-zinc-500" />
@@ -1393,246 +1800,459 @@ export default function LandingPageView({
                       />
                     </div>
 
-                    {/* Delivery Zone */}
+                    {/* Dynamic Per-Package Delivery Zone */}
                     <div className="space-y-2">
                       <label className="text-xs font-bold text-zinc-800 flex items-center gap-1.5">
                         <Truck className="w-3.5 h-3.5 text-zinc-500" />
                         <span>{t.deliveryZoneLabel}</span>
                       </label>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        <label
-                          className={`flex items-center justify-between gap-2 p-3 rounded-xl border cursor-pointer transition-colors ${
-                            deliveryZone.type === "inside_dhaka"
-                              ? "border-zinc-900 bg-zinc-50"
-                              : "border-zinc-200 hover:border-zinc-300"
-                          }`}
-                        >
-                          <span className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-zinc-900">
-                            <input
-                              type="radio"
-                              name="lpDeliveryZone"
-                              checked={deliveryZone.type === "inside_dhaka"}
-                              onChange={() =>
-                                setDeliveryZone({ type: "inside_dhaka" })
-                              }
-                              className="w-4 h-4 accent-zinc-900"
-                            />
+
+                      {pkgFreeDelivery ? (
+                        <div className="p-3 rounded-xl border border-emerald-200 bg-emerald-50 flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-2 text-xs sm:text-sm font-bold text-emerald-800">
+                            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                             <span>
-                              {language === "bn" ? "ঢাকার ভেতরে" : "Inside Dhaka"}
+                              {language === "bn"
+                                ? "এই প্যাকেজে ফ্রি ডেলিভারি প্রযোজ্য!"
+                                : "Free Delivery included with this package!"}
                             </span>
                           </span>
-                          <span className="text-xs sm:text-sm font-bold text-[#F85606] tabular-nums">
-                            {formatTaka(store.deliveryFees.insideDhaka)}
+                          <span className="text-xs sm:text-sm font-extrabold text-emerald-700 tabular-nums">
+                            ৳0
                           </span>
-                        </label>
-
-                        <label
-                          className={`flex items-center justify-between gap-2 p-3 rounded-xl border cursor-pointer transition-colors ${
-                            deliveryZone.type === "outside_dhaka"
-                              ? "border-zinc-900 bg-zinc-50"
-                              : "border-zinc-200 hover:border-zinc-300"
-                          }`}
-                        >
-                          <span className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-zinc-900">
-                            <input
-                              type="radio"
-                              name="lpDeliveryZone"
-                              checked={deliveryZone.type === "outside_dhaka"}
-                              onChange={() =>
-                                setDeliveryZone({ type: "outside_dhaka" })
-                              }
-                              className="w-4 h-4 accent-zinc-900"
-                            />
-                            <span>
-                              {language === "bn" ? "ঢাকার বাইরে" : "Outside Dhaka"}
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <label
+                            className={`flex items-center justify-between gap-2 p-3 rounded-xl border cursor-pointer transition-colors ${
+                              deliveryZone.type === "inside_dhaka"
+                                ? "border-zinc-900 bg-zinc-50"
+                                : "border-zinc-200 hover:border-zinc-300"
+                            }`}
+                          >
+                            <span className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-zinc-900">
+                              <input
+                                type="radio"
+                                name="lpDeliveryZone"
+                                checked={deliveryZone.type === "inside_dhaka"}
+                                onChange={() =>
+                                  setDeliveryZone({ type: "inside_dhaka" })
+                                }
+                                className="w-4 h-4 accent-zinc-900"
+                              />
+                              <span>
+                                {language === "bn" ? "ঢাকার ভেতরে" : "Inside Dhaka"}
+                              </span>
                             </span>
-                          </span>
-                          <span className="text-xs sm:text-sm font-bold text-[#F85606] tabular-nums">
-                            {formatTaka(store.deliveryFees.outsideDhaka)}
-                          </span>
-                        </label>
+                            <span className="text-xs sm:text-sm font-bold text-[#F85606] tabular-nums">
+                              {formatTaka(pkgInsideFee)}
+                            </span>
+                          </label>
 
-                        {customAreas.map((area) => {
-                          const active =
-                            deliveryZone.type === "custom" &&
-                            deliveryZone.areaId === area.id;
-                          return (
-                            <label
-                              key={area.id}
-                              className={`flex items-center justify-between gap-2 p-3 rounded-xl border cursor-pointer transition-colors ${
-                                active
-                                  ? "border-zinc-900 bg-zinc-50"
-                                  : "border-zinc-200 hover:border-zinc-300"
-                              }`}
-                            >
-                              <span className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-zinc-900 truncate">
-                                <input
-                                  type="radio"
-                                  name="lpDeliveryZone"
-                                  checked={active}
-                                  onChange={() =>
-                                    setDeliveryZone({
-                                      type: "custom",
-                                      areaId: area.id,
-                                    })
-                                  }
-                                  className="w-4 h-4 accent-zinc-900 shrink-0"
-                                />
-                                <span className="truncate">{area.name}</span>
+                          <label
+                            className={`flex items-center justify-between gap-2 p-3 rounded-xl border cursor-pointer transition-colors ${
+                              deliveryZone.type === "outside_dhaka"
+                                ? "border-zinc-900 bg-zinc-50"
+                                : "border-zinc-200 hover:border-zinc-300"
+                            }`}
+                          >
+                            <span className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-zinc-900">
+                              <input
+                                type="radio"
+                                name="lpDeliveryZone"
+                                checked={deliveryZone.type === "outside_dhaka"}
+                                onChange={() =>
+                                  setDeliveryZone({ type: "outside_dhaka" })
+                                }
+                                className="w-4 h-4 accent-zinc-900"
+                              />
+                              <span>
+                                {language === "bn" ? "ঢাকার বাইরে" : "Outside Dhaka"}
                               </span>
-                              <span className="text-xs sm:text-sm font-bold text-[#F85606] tabular-nums shrink-0">
-                                {formatTaka(area.charge)}
-                              </span>
-                            </label>
-                          );
-                        })}
-                      </div>
+                            </span>
+                            <span className="text-xs sm:text-sm font-bold text-[#F85606] tabular-nums">
+                              {formatTaka(pkgOutsideFee)}
+                            </span>
+                          </label>
+
+                          {activeCustomZones.map((area) => {
+                            const active =
+                              deliveryZone.type === "custom" &&
+                              deliveryZone.areaId === area.id;
+                            return (
+                              <label
+                                key={area.id}
+                                className={`flex items-center justify-between gap-2 p-3 rounded-xl border cursor-pointer transition-colors ${
+                                  active
+                                    ? "border-zinc-900 bg-zinc-50"
+                                    : "border-zinc-200 hover:border-zinc-300"
+                                }`}
+                              >
+                                <span className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-zinc-900 truncate">
+                                  <input
+                                    type="radio"
+                                    name="lpDeliveryZone"
+                                    checked={active}
+                                    onChange={() =>
+                                      setDeliveryZone({
+                                        type: "custom",
+                                        areaId: area.id,
+                                      })
+                                    }
+                                    className="w-4 h-4 accent-zinc-900 shrink-0"
+                                  />
+                                  <span className="truncate">{area.name}</span>
+                                </span>
+                                <span className="text-xs sm:text-sm font-bold text-[#F85606] tabular-nums shrink-0">
+                                  {formatTaka(area.fee)}
+                                </span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
 
-                    {/* Payment Method */}
-                    <div className="space-y-2">
+                    {/* 3-Section Payment Methods mirroring Seller Settings */}
+                    <div className="space-y-2.5">
                       <label className="text-xs font-bold text-zinc-800 block">
                         {t.paymentMethod}
                       </label>
                       <div className="space-y-2">
-                        {(codEnabled || (!bkashEnabled && !nagadEnabled)) && (
-                          <label
-                            className={`flex items-center justify-between gap-3 p-3 rounded-xl border cursor-pointer transition-colors ${
-                              paymentMethod === "COD"
+                        {/* Section 1: COD */}
+                        {codEnabled && (
+                          <button
+                            type="button"
+                            onClick={() => setPaymentGroup("cod")}
+                            className={`w-full flex items-center justify-between gap-3 p-3.5 rounded-xl border text-left transition-colors cursor-pointer ${
+                              paymentGroup === "cod"
                                 ? "border-zinc-900 bg-zinc-50"
-                                : "border-zinc-200 hover:border-zinc-300"
+                                : "border-zinc-200 bg-white hover:border-zinc-300"
                             }`}
                           >
                             <span className="flex items-center gap-2.5 text-xs sm:text-sm font-bold text-zinc-900">
-                              <input
-                                type="radio"
-                                name="lpPaymentMethod"
-                                checked={paymentMethod === "COD"}
-                                onChange={() => setPaymentMethod("COD")}
-                                className="w-4 h-4 accent-zinc-900"
-                              />
+                              <Banknote className="w-4 h-4 text-emerald-600 shrink-0" />
                               <span>{t.cashOnDelivery}</span>
                             </span>
-                          </label>
+                            <span
+                              className={`w-4 h-4 rounded-full border-2 shrink-0 ${
+                                paymentGroup === "cod"
+                                  ? "border-zinc-900 bg-zinc-900"
+                                  : "border-zinc-300"
+                              }`}
+                            />
+                          </button>
                         )}
 
-                        {bkashEnabled && (
-                          <label
-                            className={`flex items-start justify-between gap-3 p-3 rounded-xl border cursor-pointer transition-colors ${
-                              paymentMethod === "bKash"
-                                ? "border-zinc-900 bg-zinc-50"
-                                : "border-zinc-200 hover:border-zinc-300"
+                        {/* Section 2: Mobile Banking */}
+                        {mobileBankingEnabled && (
+                          <div
+                            className={`rounded-xl border transition-colors ${
+                              paymentGroup === "mobile"
+                                ? "border-zinc-900 bg-zinc-50/70"
+                                : "border-zinc-200 bg-white"
                             }`}
                           >
-                            <span className="flex items-start gap-2.5">
-                              <input
-                                type="radio"
-                                name="lpPaymentMethod"
-                                checked={paymentMethod === "bKash"}
-                                onChange={() => setPaymentMethod("bKash")}
-                                className="mt-0.5 w-4 h-4 accent-zinc-900"
-                              />
-                              <span>
-                                <span className="block text-xs sm:text-sm font-bold text-zinc-900">
-                                  {t.advanceBkash}
+                            <button
+                              type="button"
+                              onClick={() => setPaymentGroup("mobile")}
+                              className="w-full flex items-center justify-between gap-3 p-3.5 text-left cursor-pointer"
+                            >
+                              <span className="flex items-center gap-2.5 flex-wrap">
+                                <Smartphone className="w-4 h-4 text-pink-600 shrink-0" />
+                                <span className="text-xs sm:text-sm font-bold text-zinc-900">
+                                  {language === "bn"
+                                    ? "মোবাইল ব্যাংকিং (bKash/Nagad/Rocket/Upay)"
+                                    : "Mobile Banking"}
                                 </span>
-                                <span className="block text-xs text-zinc-500 mt-0.5">
-                                  bKash:{" "}
-                                  <span className="font-mono font-semibold text-zinc-800">
-                                    {bkashNumber}
+                                {advanceDiscountBadgeLabel && (
+                                  <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold tabular-nums">
+                                    {advanceDiscountBadgeLabel}
                                   </span>
-                                </span>
-                              </span>
-                            </span>
-                            {(store.paymentConfig?.advanceDiscount ??
-                              store.advancePaymentDiscount) > 0 && (
-                              <span className="text-xs font-bold text-emerald-700 tabular-nums shrink-0">
-                                -{formatTaka(
-                                  store.paymentConfig?.advanceDiscount ??
-                                    store.advancePaymentDiscount
                                 )}
                               </span>
+                              <span
+                                className={`w-4 h-4 rounded-full border-2 shrink-0 ${
+                                  paymentGroup === "mobile"
+                                    ? "border-zinc-900 bg-zinc-900"
+                                    : "border-zinc-300"
+                                }`}
+                              />
+                            </button>
+
+                            {paymentGroup === "mobile" && (
+                              <div className="px-3.5 pb-3.5 space-y-3 border-t border-zinc-200 pt-3">
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                  {mobileAccounts.map((acc) => {
+                                    const active = acc.id === selectedMobileAccount?.id;
+                                    const copyKey = `lp-mob-${acc.id}`;
+                                    return (
+                                      <div
+                                        key={acc.id}
+                                        role="button"
+                                        tabIndex={0}
+                                        onClick={() => setSelectedMobileAccountId(acc.id)}
+                                        onKeyDown={(e) => {
+                                          if (e.key === "Enter" || e.key === " ") {
+                                            e.preventDefault();
+                                            setSelectedMobileAccountId(acc.id);
+                                          }
+                                        }}
+                                        className={`p-3 rounded-lg border text-left space-y-1.5 transition-colors cursor-pointer ${
+                                          active
+                                            ? "border-zinc-900 bg-white"
+                                            : "border-zinc-200 bg-white/70 hover:border-zinc-300"
+                                        }`}
+                                      >
+                                        <div className="flex items-center justify-between gap-2">
+                                          <span className="text-xs font-extrabold text-zinc-900">
+                                            {acc.provider}
+                                            {acc.accountType
+                                              ? ` · ${acc.accountType}`
+                                              : ""}
+                                          </span>
+                                          <button
+                                            type="button"
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              void handleCopyText(acc.number, copyKey);
+                                            }}
+                                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-zinc-100 hover:bg-zinc-200 text-[10px] font-bold text-zinc-700 cursor-pointer"
+                                          >
+                                            {copiedKey === copyKey ? (
+                                              <>
+                                                <Check className="w-3 h-3 text-emerald-600" />
+                                                <span>Copied</span>
+                                              </>
+                                            ) : (
+                                              <>
+                                                <Copy className="w-3 h-3" />
+                                                <span>Copy</span>
+                                              </>
+                                            )}
+                                          </button>
+                                        </div>
+                                        <p className="font-mono text-sm font-bold text-zinc-950">
+                                          {acc.number}
+                                        </p>
+                                        {acc.instruction && (
+                                          <p className="text-[11px] text-zinc-500 leading-snug">
+                                            {acc.instruction}
+                                          </p>
+                                        )}
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                  <div className="space-y-1">
+                                    <label className="text-xs font-semibold text-zinc-800 block">
+                                      {language === "bn"
+                                        ? "সেন্ডার মোবাইল নম্বর *"
+                                        : "Sender Number *"}
+                                    </label>
+                                    <input
+                                      type="tel"
+                                      inputMode="numeric"
+                                      maxLength={11}
+                                      value={senderPhone}
+                                      onChange={(e) =>
+                                        setSenderPhone(
+                                          e.target.value.replace(/[^\d]/g, "")
+                                        )
+                                      }
+                                      placeholder="017XXXXXXXX"
+                                      className="w-full h-10 px-3 rounded-lg border border-zinc-300 bg-white text-sm font-mono text-zinc-900 outline-none"
+                                      required
+                                    />
+                                  </div>
+                                  <div className="space-y-1">
+                                    <label className="text-xs font-semibold text-zinc-800 block">
+                                      Transaction ID (TrxID) *
+                                    </label>
+                                    <input
+                                      type="text"
+                                      value={trxId}
+                                      onChange={(e) => setTrxId(e.target.value)}
+                                      placeholder="e.g. BKS8492A1X"
+                                      className="w-full h-10 px-3 rounded-lg border border-zinc-300 bg-white text-sm font-mono uppercase text-zinc-900 outline-none"
+                                      required
+                                    />
+                                  </div>
+                                </div>
+                              </div>
                             )}
-                          </label>
+                          </div>
                         )}
 
-                        {nagadEnabled && (
-                          <label
-                            className={`flex items-start justify-between gap-3 p-3 rounded-xl border cursor-pointer transition-colors ${
-                              paymentMethod === "Nagad"
-                                ? "border-zinc-900 bg-zinc-50"
-                                : "border-zinc-200 hover:border-zinc-300"
+                        {/* Section 3: Card / Bank Transfer */}
+                        {bankPaymentEnabled && (
+                          <div
+                            className={`rounded-xl border transition-colors ${
+                              paymentGroup === "bank"
+                                ? "border-zinc-900 bg-zinc-50/70"
+                                : "border-zinc-200 bg-white"
                             }`}
                           >
-                            <span className="flex items-start gap-2.5">
-                              <input
-                                type="radio"
-                                name="lpPaymentMethod"
-                                checked={paymentMethod === "Nagad"}
-                                onChange={() => setPaymentMethod("Nagad")}
-                                className="mt-0.5 w-4 h-4 accent-zinc-900"
-                              />
-                              <span>
-                                <span className="block text-xs sm:text-sm font-bold text-zinc-900">
-                                  {t.advanceNagad}
+                            <button
+                              type="button"
+                              onClick={() => setPaymentGroup("bank")}
+                              className="w-full flex items-center justify-between gap-3 p-3.5 text-left cursor-pointer"
+                            >
+                              <span className="flex items-center gap-2.5 flex-wrap">
+                                <Building2 className="w-4 h-4 text-blue-600 shrink-0" />
+                                <span className="text-xs sm:text-sm font-bold text-zinc-900">
+                                  {language === "bn"
+                                    ? "কার্ড / ব্যাংক ট্রান্সফার"
+                                    : "Card / Bank Transfer"}
                                 </span>
-                                <span className="block text-xs text-zinc-500 mt-0.5">
-                                  Nagad:{" "}
-                                  <span className="font-mono font-semibold text-zinc-800">
-                                    {nagadNumber}
+                                {advanceDiscountBadgeLabel && (
+                                  <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold tabular-nums">
+                                    {advanceDiscountBadgeLabel}
                                   </span>
-                                </span>
-                              </span>
-                            </span>
-                            {(store.paymentConfig?.advanceDiscount ??
-                              store.advancePaymentDiscount) > 0 && (
-                              <span className="text-xs font-bold text-emerald-700 tabular-nums shrink-0">
-                                -{formatTaka(
-                                  store.paymentConfig?.advanceDiscount ??
-                                    store.advancePaymentDiscount
                                 )}
                               </span>
+                              <span
+                                className={`w-4 h-4 rounded-full border-2 shrink-0 ${
+                                  paymentGroup === "bank"
+                                    ? "border-zinc-900 bg-zinc-900"
+                                    : "border-zinc-300"
+                                }`}
+                              />
+                            </button>
+
+                            {paymentGroup === "bank" && (
+                              <div className="px-3.5 pb-3.5 space-y-3 border-t border-zinc-200 pt-3">
+                                <div className="space-y-2">
+                                  {bankAccounts.map((bank) => {
+                                    const active = bank.id === selectedBankAccount?.id;
+                                    const copyKey = `lp-bank-${bank.id}`;
+                                    return (
+                                      <div
+                                        key={bank.id}
+                                        role="button"
+                                        tabIndex={0}
+                                        onClick={() => setSelectedBankAccountId(bank.id)}
+                                        onKeyDown={(e) => {
+                                          if (e.key === "Enter" || e.key === " ") {
+                                            e.preventDefault();
+                                            setSelectedBankAccountId(bank.id);
+                                          }
+                                        }}
+                                        className={`p-3 rounded-lg border text-left space-y-1 transition-colors cursor-pointer ${
+                                          active
+                                            ? "border-zinc-900 bg-white"
+                                            : "border-zinc-200 bg-white/70 hover:border-zinc-300"
+                                        }`}
+                                      >
+                                        <div className="flex items-center justify-between gap-2">
+                                          <span className="text-xs font-extrabold text-zinc-900">
+                                            {bank.bankName}
+                                          </span>
+                                          <button
+                                            type="button"
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              void handleCopyText(
+                                                bank.accountNumber,
+                                                copyKey
+                                              );
+                                            }}
+                                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-zinc-100 hover:bg-zinc-200 text-[10px] font-bold text-zinc-700 cursor-pointer"
+                                          >
+                                            {copiedKey === copyKey ? (
+                                              <>
+                                                <Check className="w-3 h-3 text-emerald-600" />
+                                                <span>Copied</span>
+                                              </>
+                                            ) : (
+                                              <>
+                                                <Copy className="w-3 h-3" />
+                                                <span>Copy A/C</span>
+                                              </>
+                                            )}
+                                          </button>
+                                        </div>
+                                        <p className="text-xs text-zinc-700">
+                                          A/C Name:{" "}
+                                          <span className="font-semibold">
+                                            {bank.accountName}
+                                          </span>
+                                        </p>
+                                        <p className="font-mono text-sm font-bold text-zinc-950">
+                                          {bank.accountNumber}
+                                        </p>
+                                        {(bank.branch || bank.routingNumber) && (
+                                          <p className="text-[11px] text-zinc-500">
+                                            {bank.branch ? `Branch: ${bank.branch}` : ""}
+                                            {bank.branch && bank.routingNumber ? " · " : ""}
+                                            {bank.routingNumber
+                                              ? `Routing: ${bank.routingNumber}`
+                                              : ""}
+                                          </p>
+                                        )}
+                                        {bank.instruction && (
+                                          <p className="text-[11px] text-zinc-500 leading-snug">
+                                            {bank.instruction}
+                                          </p>
+                                        )}
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+
+                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                                  <div className="space-y-1 sm:col-span-1">
+                                    <label className="text-xs font-semibold text-zinc-800 block">
+                                      {language === "bn" ? "প্রেরক ব্যাংক *" : "Sender Bank *"}
+                                    </label>
+                                    <input
+                                      type="text"
+                                      value={senderBank}
+                                      onChange={(e) => setSenderBank(e.target.value)}
+                                      placeholder="e.g. City Bank"
+                                      className="w-full h-10 px-3 rounded-lg border border-zinc-300 bg-white text-xs sm:text-sm text-zinc-900 outline-none"
+                                      required
+                                    />
+                                  </div>
+                                  <div className="space-y-1 sm:col-span-1">
+                                    <label className="text-xs font-semibold text-zinc-800 block">
+                                      {language === "bn" ? "শেষ ৪ ডিজিট" : "Last 4 Digits"}
+                                    </label>
+                                    <input
+                                      type="text"
+                                      inputMode="numeric"
+                                      maxLength={4}
+                                      value={senderAccountLast4}
+                                      onChange={(e) =>
+                                        setSenderAccountLast4(
+                                          e.target.value.replace(/[^\d]/g, "")
+                                        )
+                                      }
+                                      placeholder="1234"
+                                      className="w-full h-10 px-3 rounded-lg border border-zinc-300 bg-white text-xs sm:text-sm font-mono text-zinc-900 outline-none"
+                                    />
+                                  </div>
+                                  <div className="space-y-1 sm:col-span-1">
+                                    <label className="text-xs font-semibold text-zinc-800 block">
+                                      Ref / TrxID *
+                                    </label>
+                                    <input
+                                      type="text"
+                                      value={trxId}
+                                      onChange={(e) => setTrxId(e.target.value)}
+                                      placeholder="REF-12345"
+                                      className="w-full h-10 px-3 rounded-lg border border-zinc-300 bg-white text-xs sm:text-sm font-mono uppercase text-zinc-900 outline-none"
+                                      required
+                                    />
+                                  </div>
+                                </div>
+                              </div>
                             )}
-                          </label>
+                          </div>
                         )}
                       </div>
-
-                      {isAdvance && (
-                        <div className="p-3.5 rounded-xl bg-[#FAF9F7] border border-zinc-200 grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
-                          <div className="space-y-1">
-                            <label className="text-xs font-semibold text-zinc-800 block">
-                              {language === "bn"
-                                ? "সেন্ডার মোবাইল নম্বর *"
-                                : "Sender Mobile Number *"}
-                            </label>
-                            <input
-                              type="tel"
-                              inputMode="numeric"
-                              maxLength={11}
-                              value={senderPhone || mobile}
-                              onChange={(e) =>
-                                setSenderPhone(e.target.value.replace(/[^\d]/g, ""))
-                              }
-                              placeholder="017XXXXXXXX"
-                              className="w-full h-10 px-3 rounded-lg border border-zinc-300 bg-white text-sm font-mono text-zinc-900 outline-none"
-                              required
-                            />
-                          </div>
-                          <div className="space-y-1">
-                            <label className="text-xs font-semibold text-zinc-800 block">
-                              Transaction ID (TrxID) *
-                            </label>
-                            <input
-                              type="text"
-                              value={trxId}
-                              onChange={(e) => setTrxId(e.target.value)}
-                              placeholder="e.g. BKS8492A1X"
-                              className="w-full h-10 px-3 rounded-lg border border-zinc-300 bg-white text-sm font-mono uppercase text-zinc-900 outline-none"
-                              required
-                            />
-                          </div>
-                        </div>
-                      )}
                     </div>
                   </div>
 
@@ -1645,7 +2265,7 @@ export default function LandingPageView({
                     <div className="flex items-center gap-3 pb-3 border-b border-zinc-200">
                       <div className="w-12 h-12 rounded-lg overflow-hidden bg-white border border-zinc-200 shrink-0">
                         <ProductVisual
-                          src={heroImage}
+                          src={orderThumbImage}
                           alt={selectedPackage?.title || displayHeadline}
                           className="w-full h-full object-cover"
                         />
@@ -1655,7 +2275,10 @@ export default function LandingPageView({
                           {selectedPackage?.title || displayHeadline}
                         </p>
                         <p className="text-xs text-zinc-500">
-                          {t.quantity}: {quantity}
+                          {quantity} × {formatTaka(selectedPackage?.price || 0)}
+                          {(selectedPackage?.quantity || 1) > 1
+                            ? ` (${(selectedPackage?.quantity || 1) * quantity} pcs)`
+                            : ""}
                         </p>
                       </div>
                     </div>
@@ -1680,8 +2303,16 @@ export default function LandingPageView({
                         <span>
                           {t.deliveryCharge} ({deliveryZoneName})
                         </span>
-                        <span className="font-semibold text-zinc-900 tabular-nums">
-                          {formatTaka(deliveryCharge)}
+                        <span
+                          className={`font-semibold tabular-nums ${
+                            pkgFreeDelivery ? "text-emerald-700" : "text-zinc-900"
+                          }`}
+                        >
+                          {pkgFreeDelivery
+                            ? language === "bn"
+                              ? "৳০ (ফ্রি)"
+                              : "৳0 (Free)"
+                            : formatTaka(deliveryCharge)}
                         </span>
                       </div>
                       {appliedPromo && promoDiscount > 0 && (
@@ -1761,6 +2392,53 @@ export default function LandingPageView({
         currentIndex={lightboxIndex}
         onChangeIndex={setLightboxIndex}
         onClose={() => setLightboxIndex(null)}
+      />
+
+      {allReviewsOpen && (
+        <AllReviewsView
+          product={allReviewsProduct}
+          initialFilter="all"
+          onClose={closeAllReviewsLayer}
+        />
+      )}
+
+      <WhiteSelectSheet
+        isOpen={activeSheet === "division"}
+        title={language === "bn" ? "বিভাগ নির্বাচন করুন" : "Select Division"}
+        value={division}
+        options={BD_DIVISIONS.map((d) => ({ value: d, label: d }))}
+        onSelect={(val) => {
+          setDivision(val);
+          setDistrict("");
+          setUpazila("");
+        }}
+        onClose={() => setActiveSheet(null)}
+      />
+
+      <WhiteSelectSheet
+        isOpen={activeSheet === "district"}
+        title={language === "bn" ? "জেলা নির্বাচন করুন" : "Select District"}
+        value={district}
+        options={districtOptions.map((d) => ({ value: d, label: d }))}
+        onSelect={(val) => {
+          setDistrict(val);
+          setUpazila("");
+          if (deliveryZone.type !== "custom") {
+            setDeliveryZone({
+              type: isInsideDhaka(val) ? "inside_dhaka" : "outside_dhaka",
+            });
+          }
+        }}
+        onClose={() => setActiveSheet(null)}
+      />
+
+      <WhiteSelectSheet
+        isOpen={activeSheet === "upazila"}
+        title={language === "bn" ? "উপজেলা / থানা নির্বাচন করুন" : "Select Upazila / Thana"}
+        value={upazila}
+        options={upazilaOptions.map((u) => ({ value: u, label: u }))}
+        onSelect={(val) => setUpazila(val)}
+        onClose={() => setActiveSheet(null)}
       />
     </div>
   );

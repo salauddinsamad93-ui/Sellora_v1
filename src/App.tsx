@@ -66,6 +66,7 @@ import {
   deleteStoreNotificationsInSupabase,
   fetchLandingPageFromSupabase,
   fetchOrdersFromSupabase,
+  fetchPlatformAiLogoUrl,
   fetchReturnRequestsFromSupabase,
   fetchReviewsFromSupabase,
   fetchStorefrontDataFromSupabase,
@@ -75,6 +76,7 @@ import {
   incrementLandingPageViewsInSupabase,
   markStoreMessagesReadInSupabase,
   markStoreNotificationsReadInSupabase,
+  readCachedPlatformAiLogoUrl,
   readCachedStoreTheme,
   RESOLVED_SUPABASE_URL,
   resolveCurrentTenantSlugKey,
@@ -118,6 +120,13 @@ import {
   NavigationStackProvider,
   useNavigationStack,
 } from "./lib/navigationStack";
+import {
+  StoreThemeMode,
+  applyThemeModeToDocument,
+  readStoredThemeMode,
+  subscribeToSystemThemeChange,
+  writeStoredThemeMode,
+} from "./lib/theme";
 import SettingsPage, {
   NotificationPrefs,
   SettingsSection,
@@ -131,6 +140,7 @@ import SimilarProductsSheet from "./components/SimilarProductsSheet";
 import PolicyModal from "./components/PolicyModal";
 import LandingPageView from "./components/LandingPageView";
 import OrderTrackingPage from "./components/OrderTrackingPage";
+import StoreAssistantDrawer from "./components/StoreAssistantDrawer";
 
 type ViewState =
   | "home"
@@ -208,6 +218,15 @@ function normalizeTelegramSupportHref(raw: string | undefined): string | null {
   if (lower.startsWith("javascript:") || lower.startsWith("data:")) return null;
   if (lower.startsWith("http://") || lower.startsWith("https://")) {
     return trimmed;
+  }
+  const stripped = trimmed.replace(/[\s\-()]/g, "");
+  if (/^\+?\d{7,15}$/.test(stripped)) {
+    const digits = stripped.replace(/[^\d]/g, "");
+    const intl =
+      digits.length === 11 && digits.startsWith("01")
+        ? `88${digits}`
+        : digits;
+    return `https://t.me/+${intl}`;
   }
   const handle = trimmed.replace(/^@+/, "");
   return handle ? `https://t.me/${handle}` : null;
@@ -392,13 +411,16 @@ function StorefrontApp() {
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>(null);
   const [messagesSurface, setMessagesSurface] = useState<"chat" | "alerts">(
-    "chat"
+    "alerts"
   );
   const [trackOrderCode, setTrackOrderCode] = useState<string>("");
   const [trackOrderPhone, setTrackOrderPhone] = useState<string>("");
 
   const [cart, setCart] = useState<CartItem[]>(() =>
     readStorage<CartItem[]>(STORAGE_KEYS.cart, [])
+  );
+  const [directCheckoutItem, setDirectCheckoutItem] = useState<CartItem | null>(
+    null
   );
   const [cartOpen, setCartOpen] = useState(false);
   const [imageSearchOpen, setImageSearchOpen] = useState(false);
@@ -407,7 +429,6 @@ function StorefrontApp() {
     null
   );
   const [cartDistrict, setCartDistrict] = useState("Dhaka");
-  const [advancePaymentEnabled, setAdvancePaymentEnabled] = useState(false);
 
   const [users, setUsers] = useState<CustomerUser[]>(() =>
     readStorage<CustomerUser[]>(STORAGE_KEYS.users, [])
@@ -442,6 +463,39 @@ function StorefrontApp() {
   const [footerLogoFailed, setFooterLogoFailed] = useState(false);
   const [products, setProducts] = useState<Product[]>([]);
   const [banners, setBanners] = useState<StoreBanner[]>([]);
+  const [themeMode, setThemeMode] = useState<StoreThemeMode>(() =>
+    readStoredThemeMode()
+  );
+  const [aiLogoUrl, setAiLogoUrl] = useState<string | null>(() =>
+    readCachedPlatformAiLogoUrl()
+  );
+  const [assistantOpen, setAssistantOpen] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void fetchPlatformAiLogoUrl().then((url) => {
+      if (active && url) {
+        setAiLogoUrl(url);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    applyThemeModeToDocument(themeMode);
+    if (themeMode !== "system") return;
+    return subscribeToSystemThemeChange(() => {
+      applyThemeModeToDocument("system");
+    });
+  }, [themeMode]);
+
+  const handleChangeThemeMode = useCallback((mode: StoreThemeMode) => {
+    setThemeMode(mode);
+    writeStoredThemeMode(mode);
+    applyThemeModeToDocument(mode);
+  }, []);
   const [isLoadingProducts, setIsLoadingProducts] = useState(true);
   const [supabaseDiagnostics, setSupabaseDiagnostics] =
     useState<SupabaseDiagnostics | null>(null);
@@ -1102,7 +1156,7 @@ function StorefrontApp() {
     setAccountInitialOrderFilter(snap.accountInitialOrderFilter);
     setExpandedOrderId(snap.expandedOrderId);
     setSettingsSection(snap.settingsSection ?? null);
-    setMessagesSurface(snap.messagesSurface ?? "chat");
+    setMessagesSurface(snap.messagesSurface ?? "alerts");
     setCartOpen(snap.cartOpen);
     setNotificationsOpen(snap.notificationsOpen);
     setImageSearchOpen(snap.imageSearchOpen);
@@ -1116,6 +1170,29 @@ function StorefrontApp() {
     setTrackOrderCode(snap.trackOrderCode || "");
     setTrackOrderPhone(snap.trackOrderPhone || "");
   }, []);
+
+  // Clear isolated Buy Now item when leaving Checkout without pending auth intent
+  useEffect(() => {
+    if (view !== "checkout" && !authModalOpen && !pendingCheckoutIntent) {
+      setDirectCheckoutItem(null);
+    }
+  }, [view, authModalOpen, pendingCheckoutIntent]);
+
+  // Immediately jump to top on forward view transitions so the Footer never flashes first
+  useEffect(() => {
+    if (nav.isHandlingPopRef.current) return;
+    if (
+      view === "messages" ||
+      view === "checkout" ||
+      view === "account" ||
+      view === "settings" ||
+      view === "product" ||
+      view === "recently_viewed" ||
+      view === "track_order"
+    ) {
+      window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
+    }
+  }, [view, messagesSurface, settingsSection, nav.isHandlingPopRef]);
 
   nav.setSnapshotAdapter({
     getCurrentSnapshot: () => currentSnapshotRef.current,
@@ -1641,13 +1718,12 @@ function StorefrontApp() {
     []
   );
 
-  const addItemToCart = useCallback(
+  const buildCartItemFromProduct = useCallback(
     (
       product: Product,
       variant: ProductVariant | null,
-      quantity: number,
-      openDrawer = false
-    ) => {
+      quantity: number
+    ): { item: CartItem; chosenVariant: ProductVariant | null } => {
       let chosenVariant = variant || product.variants[0] || null;
       if (!chosenVariant && product.variants_tree?.options?.length) {
         const parts: string[] = [];
@@ -1680,12 +1756,47 @@ function StorefrontApp() {
       const unitPrice = chosenVariant?.price ?? product.selling_price;
       const maxStock = chosenVariant?.stock ?? product.stock;
       const key = `${product.id}__${chosenVariant?.id || "default"}`;
+      const safeQty = Math.min(maxStock || 99, Math.max(1, quantity));
+      const item: CartItem = {
+        key,
+        product_id: product.id,
+        store_id: product.store_id,
+        name: product.name,
+        category: product.category,
+        image: chosenVariant?.image_url || getProductImageUrl(product),
+        visualKey: product.visualKey,
+        variant_id: chosenVariant?.id || null,
+        variant_label: chosenVariant?.label || "",
+        unit_price: unitPrice,
+        final_agreed_price: unitPrice,
+        quantity: safeQty,
+        max_stock: maxStock || 99,
+        specs: product.specs,
+      };
+      return { item, chosenVariant };
+    },
+    []
+  );
+
+  const addItemToCart = useCallback(
+    (
+      product: Product,
+      variant: ProductVariant | null,
+      quantity: number,
+      openDrawer = false
+    ) => {
+      const { item: nextItem, chosenVariant } = buildCartItemFromProduct(
+        product,
+        variant,
+        quantity
+      );
+      const maxStock = nextItem.max_stock;
 
       setCart((prev) => {
-        const existing = prev.find((i) => i.key === key);
+        const existing = prev.find((i) => i.key === nextItem.key);
         if (existing) {
           return prev.map((i) =>
-            i.key === key
+            i.key === nextItem.key
               ? {
                   ...i,
                   quantity: Math.min(maxStock || 99, i.quantity + quantity),
@@ -1693,36 +1804,19 @@ function StorefrontApp() {
               : i
           );
         }
-        const nextItem: CartItem = {
-          key,
-          product_id: product.id,
-          store_id: product.store_id,
-          name: product.name,
-          category: product.category,
-          image: chosenVariant?.image_url || getProductImageUrl(product),
-          visualKey: product.visualKey,
-          variant_id: chosenVariant?.id || null,
-          variant_label: chosenVariant?.label || "",
-          unit_price: unitPrice,
-          final_agreed_price: unitPrice,
-          quantity: Math.min(maxStock || 99, Math.max(1, quantity)),
-          max_stock: maxStock || 99,
-          specs: product.specs,
-        };
         return [...prev, nextItem];
       });
 
-      const addedQty = Math.min(maxStock || 99, Math.max(1, quantity));
       trackAddToCart(
         {
           id: product.id,
           name: product.name,
           category: product.category,
           variant: chosenVariant?.label || undefined,
-          price: unitPrice,
-          quantity: addedQty,
+          price: nextItem.unit_price,
+          quantity: nextItem.quantity,
         },
-        addedQty
+        nextItem.quantity
       );
 
       recordCategoryInterest(product.category, 2);
@@ -1735,7 +1829,13 @@ function StorefrontApp() {
         );
       }
     },
-    [showToast, recordCategoryInterest, language, pushNavState]
+    [
+      buildCartItemFromProduct,
+      showToast,
+      recordCategoryInterest,
+      language,
+      pushNavState,
+    ]
   );
 
   const handleUpdateCartQty = (key: string, delta: number) => {
@@ -1754,6 +1854,28 @@ function StorefrontApp() {
   const handleRemoveCartItem = (key: string) => {
     setCart((prev) => prev.filter((item) => item.key !== key));
   };
+
+  const handleRemoveCheckoutItems = useCallback(
+    (itemKeys: string[]) => {
+      if (!itemKeys.length) return;
+      const keySet = new Set(itemKeys);
+      if (directCheckoutItem) {
+        if (keySet.has(directCheckoutItem.key)) {
+          setDirectCheckoutItem(null);
+          stepBack();
+        }
+        return;
+      }
+      setCart((prev) => {
+        const next = prev.filter((item) => !keySet.has(item.key));
+        if (next.length === 0) {
+          window.setTimeout(() => stepBack(), 0);
+        }
+        return next;
+      });
+    },
+    [directCheckoutItem, stepBack]
+  );
 
   const goHome = useCallback(() => {
     clearStackToRoot({}, { scrollTop: true });
@@ -2120,6 +2242,7 @@ function StorefrontApp() {
   }, [dismissedDbMessageIds, storeNotifications, handleDeleteNotifications]);
 
   const requireAuthOrProceedCheckout = () => {
+    setDirectCheckoutItem(null);
     if (!currentUser) {
       setPendingCheckoutIntent(true);
       setCheckoutAuthNotice(true);
@@ -2135,7 +2258,9 @@ function StorefrontApp() {
     variant: ProductVariant | null,
     quantity: number
   ) => {
-    addItemToCart(product, variant, quantity, false);
+    const { item } = buildCartItemFromProduct(product, variant, quantity);
+    setDirectCheckoutItem(item);
+    recordCategoryInterest(product.category, 2);
     if (!currentUser) {
       setPendingCheckoutIntent(true);
       setCheckoutAuthNotice(true);
@@ -2144,6 +2269,7 @@ function StorefrontApp() {
       return;
     }
     pushNavState({ view: "checkout", cartOpen: false }, { scrollTop: true });
+    window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
   };
 
   const handleLoginSuccess = (user: CustomerUser) => {
@@ -2295,7 +2421,11 @@ function StorefrontApp() {
       savedOrder,
       ...prev.filter((o) => o.order_id !== savedOrder.order_id),
     ]);
-    setCart([]);
+    if (directCheckoutItem) {
+      setDirectCheckoutItem(null);
+    } else {
+      setCart([]);
+    }
     setOrdersError(null);
 
     trackPurchase(
@@ -3216,13 +3346,10 @@ function StorefrontApp() {
         store={activeStore}
         isLoadingStore={isLoadingStore}
         searchQuery={searchQuery}
-        unreadNotificationsCount={unreadBellCount}
+        aiLogoUrl={aiLogoUrl}
         language={language}
         onOpenSearchPage={handleOpenSearchPage}
-        onOpenNotifications={() => {
-          handleMarkAllStoreNotificationsRead();
-          pushNavState({ notificationsOpen: true, cartOpen: false });
-        }}
+        onOpenAssistant={() => setAssistantOpen(true)}
         onGoHome={goHome}
         onOpenImageSearch={() => {
           setImageSearchSessionId((s) => s + 1);
@@ -3230,7 +3357,7 @@ function StorefrontApp() {
         }}
       />
 
-      <div className="flex-1 min-w-0">
+      <div className="flex-1 min-w-0 min-h-[65dvh]">
         {/* Small Supabase Connection Diagnostic Box (Visible ONLY when URL is missing, query errors, or 0 stores returned) */}
         {!isLoadingStore &&
           !diagnosticDismissed &&
@@ -3341,6 +3468,7 @@ function StorefrontApp() {
             storeReviews={storeReviews}
             wishlistIds={wishlistIds}
             language={language}
+            store={activeStore}
             returnPolicyEnabled={activeStore.returnPolicyEnabled}
             onBack={stepBack}
             onAddToCart={(product, variant, qty) =>
@@ -3360,14 +3488,19 @@ function StorefrontApp() {
           <CheckoutPage
             store={activeStore}
             currentUser={currentUser}
-            items={cart}
-            initialAdvancePayment={advancePaymentEnabled}
+            items={directCheckoutItem ? [directCheckoutItem] : cart}
+            initialAdvancePayment={false}
             language={language}
             onUpdateUserAddress={handleUpdateUserAddress}
+            onRemoveItems={handleRemoveCheckoutItems}
             onPlaceOrder={handlePlaceOrder}
             onOpenProductById={handleOpenProductById}
-            onBackHome={stepBack}
+            onBackHome={() => {
+              setDirectCheckoutItem(null);
+              stepBack();
+            }}
             onOpenAccountOrders={() => {
+              setDirectCheckoutItem(null);
               clearStackToRoot(
                 {
                   view: "account",
@@ -3396,6 +3529,7 @@ function StorefrontApp() {
             onMarkAlertsRead={handleMarkAllStoreNotificationsRead}
             notifications={alertsFeed}
             language={language}
+            mode={messagesSurface === "chat" ? "chat_only" : "alerts_only"}
             activeSurface={messagesSurface}
             onChangeSurface={(surface) => {
               if (surface !== messagesSurface) {
@@ -3548,6 +3682,7 @@ function StorefrontApp() {
             currentUser={currentUser}
             avatarUrl={activeAvatarUrl}
             language={language}
+            themeMode={themeMode}
             activeSection={settingsSection}
             onSelectSection={(sec) => {
               if (sec === null) {
@@ -3566,6 +3701,22 @@ function StorefrontApp() {
                   : "Language set to English"
               );
             }}
+            onChangeThemeMode={(mode) => {
+              handleChangeThemeMode(mode);
+              const label =
+                mode === "dark"
+                  ? language === "bn"
+                    ? "ডার্ক মোড চালু হয়েছে"
+                    : "Dark Mode enabled"
+                  : mode === "light"
+                  ? language === "bn"
+                    ? "লাইট মোড চালু হয়েছে"
+                    : "Light Mode enabled"
+                  : language === "bn"
+                  ? "সিস্টেম ডিফল্ট থিম চালু হয়েছে"
+                  : "System Default theme enabled";
+              showToast(label);
+            }}
             onUpdateNotificationPrefs={(prefs) => {
               setNotificationPrefs(prefs);
             }}
@@ -3580,6 +3731,20 @@ function StorefrontApp() {
               setPendingCheckoutIntent(false);
               setAuthInitialTab(tab);
               pushNavState({ authModalOpen: true });
+            }}
+            unreadChatCount={unreadChatCount}
+            onOpenLiveChat={() => {
+              if (unreadChatCount > 0) {
+                handleMarkUnreadChatMessagesRead();
+              }
+              pushNavState(
+                { view: "messages", messagesSurface: "chat" },
+                { scrollTop: true }
+              );
+              window.scrollTo({
+                top: 0,
+                behavior: "instant" as ScrollBehavior,
+              });
             }}
             onBack={stepBack}
           />
@@ -3821,11 +3986,14 @@ function StorefrontApp() {
       {showBottomNav && (
         <BottomNav
           activeTab={activeBottomTab}
-          unreadMessagesCount={unreadMessagesCount}
+          unreadMessagesCount={unreadAlertsCount}
           cartCount={cartCount}
           language={language}
           onSelectHome={goHome}
           onSelectMessages={() => {
+            if (unreadAlertsCount > 0) {
+              handleMarkAllStoreNotificationsRead();
+            }
             const noOverlayOpen =
               !cartOpen &&
               !notificationsOpen &&
@@ -3835,17 +4003,19 @@ function StorefrontApp() {
               !activePolicyKey &&
               !authModalOpen;
             if (view === "messages" && noOverlayOpen) {
-              if (messagesSurface !== "chat") {
-                pushNavState({ messagesSurface: "chat" }, { scrollTop: true });
-              } else {
-                window.scrollTo({ top: 0, behavior: "smooth" });
+              if (messagesSurface !== "alerts") {
+                pushNavState({ messagesSurface: "alerts" }, { scrollTop: true });
               }
+              window.scrollTo({
+                top: 0,
+                behavior: "instant" as ScrollBehavior,
+              });
               return;
             }
             pushNavState(
               {
                 view: "messages",
-                messagesSurface: "chat",
+                messagesSurface: "alerts",
                 cartOpen: false,
                 notificationsOpen: false,
                 searchPageOpen: false,
@@ -3856,6 +4026,7 @@ function StorefrontApp() {
               },
               { scrollTop: true }
             );
+            window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
           }}
           onSelectCart={() => {
             if (!cartOpen) {
@@ -3926,6 +4097,29 @@ function StorefrontApp() {
           }}
         />
       )}
+
+      {/* Isolated Session-Only Store AI Shopping Assistant Drawer */}
+      <StoreAssistantDrawer
+        isOpen={assistantOpen}
+        store={activeStore}
+        aiLogoUrl={aiLogoUrl}
+        language={language}
+        onClose={() => setAssistantOpen(false)}
+        onOpenLiveChat={() => {
+          if (unreadChatCount > 0) {
+            handleMarkUnreadChatMessagesRead();
+          }
+          pushNavState(
+            { view: "messages", messagesSurface: "chat" },
+            { scrollTop: true }
+          );
+          window.scrollTo({
+            top: 0,
+            behavior: "instant" as ScrollBehavior,
+          });
+        }}
+        onConfirmOrderAction={handlePlaceOrder}
+      />
 
       {/* Customer In-App Notification Drawer (Supabase store_notifications) */}
       <NotificationsDrawer
@@ -4010,11 +4204,7 @@ function StorefrontApp() {
         store={activeStore}
         isOpen={cartOpen}
         items={cart}
-        selectedDistrict={cartDistrict}
-        advancePaymentEnabled={advancePaymentEnabled}
         language={language}
-        onChangeDistrict={setCartDistrict}
-        onToggleAdvancePayment={setAdvancePaymentEnabled}
         onUpdateQty={handleUpdateCartQty}
         onRemoveItem={handleRemoveCartItem}
         onOpenProductById={handleOpenProductById}

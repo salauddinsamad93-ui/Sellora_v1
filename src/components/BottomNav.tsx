@@ -1,5 +1,5 @@
 import React from "react";
-import { Home, MessageSquare, ShoppingCart, User } from "lucide-react";
+import { Home, Bell, ShoppingCart, User } from "lucide-react";
 
 export type BottomNavTab = "home" | "messages" | "cart" | "account";
 
@@ -28,13 +28,13 @@ export default function BottomNav({
     language === "bn"
       ? {
           home: "হোম",
-          messages: "মেসেজ",
+          messages: "নোটিফিকেশন",
           cart: "কার্ট",
           account: "অ্যাকাউন্ট",
         }
       : {
           home: "Home",
-          messages: "Messages",
+          messages: "Notifications",
           cart: "Cart",
           account: "Account",
         };
@@ -55,7 +55,7 @@ export default function BottomNav({
     {
       id: "messages",
       label: labels.messages,
-      icon: MessageSquare,
+      icon: Bell,
       badge: unreadMessagesCount,
       onClick: onSelectMessages,
     },

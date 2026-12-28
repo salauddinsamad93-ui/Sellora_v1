@@ -65,20 +65,20 @@ export default function WhiteSelectSheet<T extends string = string>({
         onClick={closeLayer}
       />
 
-      <div className="relative w-full sm:max-w-md bg-white text-zinc-900 rounded-t-2xl sm:rounded-2xl shadow-2xl border border-zinc-200 max-h-[78vh] flex flex-col overflow-hidden">
+      <div className="relative w-full sm:max-w-md bg-white dark:bg-[#14171c] text-zinc-900 dark:text-zinc-100 rounded-t-2xl sm:rounded-2xl shadow-2xl border border-zinc-200 dark:border-zinc-800 max-h-[78vh] flex flex-col overflow-hidden">
         <div className="sm:hidden flex justify-center pt-2.5 pb-0.5 shrink-0">
-          <span className="w-10 h-1 rounded-full bg-zinc-300" />
+          <span className="w-10 h-1 rounded-full bg-zinc-300 dark:bg-zinc-600" />
         </div>
 
-        <div className="px-5 py-3.5 border-b border-zinc-200 flex items-center justify-between gap-3 shrink-0 bg-white">
-          <h3 className="text-sm sm:text-base font-bold text-zinc-950 truncate">
+        <div className="px-5 py-3.5 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-3 shrink-0 bg-white dark:bg-[#14171c]">
+          <h3 className="text-sm sm:text-base font-bold text-zinc-950 dark:text-zinc-50 truncate">
             {title}
           </h3>
           <button
             type="button"
             onClick={closeLayer}
             aria-label="Close"
-            className="w-8 h-8 rounded-lg hover:bg-zinc-100 text-zinc-500 flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+            className="w-8 h-8 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500 dark:text-zinc-400 flex items-center justify-center shrink-0 transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -87,7 +87,7 @@ export default function WhiteSelectSheet<T extends string = string>({
         <ul
           role="radiogroup"
           aria-label={title}
-          className="overflow-y-auto divide-y divide-zinc-100 py-1 pb-6 sm:pb-2 bg-white overscroll-contain"
+          className="overflow-y-auto divide-y divide-zinc-100 dark:divide-zinc-800 py-1 pb-6 sm:pb-2 bg-white dark:bg-[#14171c] overscroll-contain"
         >
           {options.map((opt) => {
             const selected = opt.value === value;
@@ -103,22 +103,22 @@ export default function WhiteSelectSheet<T extends string = string>({
                   }}
                   className={`w-full px-5 py-3.5 text-left flex items-center justify-between gap-3 transition-colors cursor-pointer ${
                     selected
-                      ? "bg-brand/8 text-zinc-950"
-                      : "bg-white text-zinc-800 hover:bg-zinc-50 active:bg-zinc-100"
+                      ? "bg-brand/10 text-zinc-950 dark:text-white"
+                      : "bg-white dark:bg-[#14171c] text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800/70 active:bg-zinc-100 dark:active:bg-zinc-800"
                   }`}
                 >
                   <div className="min-w-0 flex-1">
                     <span
                       className={`block text-sm truncate ${
                         selected
-                          ? "font-bold text-zinc-950"
-                          : "font-medium text-zinc-800"
+                          ? "font-bold text-zinc-950 dark:text-white"
+                          : "font-medium text-zinc-800 dark:text-zinc-200"
                       }`}
                     >
                       {opt.label}
                     </span>
                     {opt.description && (
-                      <span className="block text-xs text-zinc-500 mt-0.5">
+                      <span className="block text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
                         {opt.description}
                       </span>
                     )}
@@ -128,8 +128,8 @@ export default function WhiteSelectSheet<T extends string = string>({
                     aria-hidden="true"
                     className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 transition-colors ${
                       selected
-                        ? "border-brand bg-white"
-                        : "border-zinc-300 bg-white"
+                        ? "border-brand bg-white dark:bg-[#14171c]"
+                        : "border-zinc-300 dark:border-zinc-600 bg-white dark:bg-[#14171c]"
                     }`}
                   >
                     {selected && (

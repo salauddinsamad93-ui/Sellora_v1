@@ -197,9 +197,9 @@ export default function ImageSearchModal({
         onClick={onClose}
       />
 
-      <div className="relative w-full max-w-2xl bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl border border-zinc-200 max-h-[90vh] flex flex-col overflow-hidden">
+      <div className="relative w-full h-[100dvh] sm:h-auto sm:max-h-[90vh] max-w-2xl bg-white rounded-none sm:rounded-2xl shadow-2xl border-0 sm:border border-zinc-200 flex flex-col overflow-hidden">
         {/* Modal Header */}
-        <div className="px-4 sm:px-5 py-3.5 border-b border-zinc-200 flex items-center justify-between gap-2 shrink-0 bg-white">
+        <div className="px-4 sm:px-5 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 sm:py-3.5 border-b border-zinc-200 flex items-center justify-between gap-2 shrink-0 bg-white">
           <div className="flex items-center gap-2 min-w-0">
             <span className="w-8 h-8 rounded-lg bg-brand/10 text-brand flex items-center justify-center shrink-0">
               <Camera className="w-4 h-4" />
@@ -225,7 +225,7 @@ export default function ImageSearchModal({
         </div>
 
         {/* Scrollable Body */}
-        <div className="flex-1 overflow-y-auto overflow-x-hidden p-4 sm:p-5 space-y-5">
+        <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden pt-4 px-4 pb-6 sm:p-5 space-y-5">
           {products.length === 0 ? (
             <div className="py-10 text-center flex flex-col items-center justify-center gap-2.5">
               <div className="w-12 h-12 rounded-2xl bg-[#f5f5f5] text-zinc-400 flex items-center justify-center">

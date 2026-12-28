@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import {
   CategoryId,
+  CustomHomepageSection,
   HomepageSectionConfig,
   HomepageSectionKey,
   Product,
@@ -275,6 +276,11 @@ export default function Homepage({
 }: HomepageProps) {
   const t = getTranslations(language);
   const [slideIdx, setSlideIdx] = useState(0);
+  const [heroDragOffset, setHeroDragOffset] = useState(0);
+  const [isHeroDragging, setIsHeroDragging] = useState(false);
+  const [isHeroHovered, setIsHeroHovered] = useState(false);
+  const heroDragStartXRef = useRef<number | null>(null);
+  const heroDragMovedRef = useRef(false);
   const [visibleCount, setVisibleCount] = useState(INITIAL_FEED_COUNT);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [jfySortBy, setJfySortBy] = useState<JustForYouSort>("recommended");
@@ -284,6 +290,38 @@ export default function Homepage({
   );
   const [jfyMaxPrice, setJfyMaxPrice] = useState<number | null>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
+
+  const effectiveBanners: StoreBanner[] = useMemo(() => {
+    if (store?.heroBanners && store.heroBanners.length > 0) {
+      return store.heroBanners;
+    }
+    if (banners.length > 0) {
+      return banners;
+    }
+    if (store?.bannerUrl) {
+      return [
+        {
+          id: `store-hero-${store.id || "main"}`,
+          title: store.bannerTitle || store.name,
+          subtitle: store.bannerSubtitle || store.tagline || undefined,
+          image: store.bannerUrl,
+        },
+      ];
+    }
+    return [];
+  }, [
+    store?.heroBanners,
+    store?.bannerUrl,
+    store?.bannerTitle,
+    store?.bannerSubtitle,
+    store?.tagline,
+    store?.name,
+    store?.id,
+    banners,
+  ]);
+
+  const heroIntervalMs =
+    Math.max(2, store?.heroBannerIntervalSec ?? 5) * 1000;
 
   const sortOptions: WhiteSelectOption<JustForYouSort>[] = useMemo(
     () => [
@@ -315,17 +353,144 @@ export default function Homepage({
     sortOptions.find((o) => o.value === jfySortBy)?.label ||
     sortOptions[0].label;
 
-  // Auto-slide live Supabase banners only when more than 1 banner exists
+  // Auto-slide hero banners using seller-configured interval, pausing while dragging or hovered
   useEffect(() => {
-    if (banners.length <= 1) {
+    if (effectiveBanners.length <= 1) {
       setSlideIdx(0);
       return;
     }
-    const timer = setInterval(() => {
-      setSlideIdx((prev) => (prev + 1) % banners.length);
-    }, 5000);
-    return () => clearInterval(timer);
-  }, [banners.length]);
+    if (isHeroDragging || isHeroHovered) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setSlideIdx((prev) => (prev + 1) % effectiveBanners.length);
+    }, heroIntervalMs);
+    return () => window.clearInterval(timer);
+  }, [effectiveBanners.length, heroIntervalMs, isHeroDragging, isHeroHovered]);
+
+  const isBannerClickable = (slide: StoreBanner): boolean => {
+    return Boolean(
+      slide.productId ||
+        slide.sectionKey ||
+        slide.customUrl ||
+        slide.category ||
+        slide.searchQuery ||
+        (slide.linkType && slide.linkValue)
+    );
+  };
+
+  const handleBannerNavigate = (slide: StoreBanner) => {
+    const type = slide.linkType;
+    const val = (slide.linkValue || "").trim();
+
+    if (type === "product" || (!type && slide.productId)) {
+      const targetId = (slide.productId || val).trim();
+      const matched = products.find(
+        (p) => p.id === targetId || p.slug === targetId
+      );
+      if (matched) {
+        onOpenProduct(matched);
+      }
+      return;
+    }
+
+    if (type === "section" || (!type && slide.sectionKey)) {
+      const rawSec = (slide.sectionKey || val)
+        .trim()
+        .toLowerCase()
+        .replace(/[\s-]+/g, "_");
+      const sectionIdMap: Record<string, string> = {
+        flash: "section-flash-sale",
+        flash_sale: "section-flash-sale",
+        flash_sales: "section-flash-sale",
+        top_selling: "section-top-selling",
+        top_ranking: "section-top-selling",
+        best_sellers: "section-top-selling",
+        just_for_you: "section-just-for-you",
+        products: "section-just-for-you",
+        categories: "section-categories",
+        category: "section-categories",
+      };
+      const domId =
+        sectionIdMap[rawSec] ||
+        (rawSec.startsWith("custom_")
+          ? rawSec.replace(/^custom_/, "custom-section-")
+          : `custom-section-${slide.sectionKey || val}`);
+      const el =
+        document.getElementById(domId) ||
+        document.getElementById(slide.sectionKey || val);
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+      return;
+    }
+
+    if (type === "category" || (!type && slide.category)) {
+      const cat = (slide.category || val).trim();
+      if (cat) onSelectCategory(cat);
+      return;
+    }
+
+    if (type === "search" || (!type && slide.searchQuery)) {
+      const q = (slide.searchQuery || val).trim();
+      if (q) onSearchQuery(q);
+      return;
+    }
+
+    if (type === "url" || (!type && slide.customUrl)) {
+      const rawUrl = (slide.customUrl || val).trim();
+      if (!rawUrl) return;
+      if (
+        rawUrl.startsWith("https://") ||
+        rawUrl.startsWith("http://") ||
+        rawUrl.startsWith("/")
+      ) {
+        if (rawUrl.startsWith("/") && !rawUrl.startsWith("//")) {
+          window.location.assign(rawUrl);
+        } else {
+          const anchor = document.createElement("a");
+          anchor.href = rawUrl;
+          anchor.target = "_blank";
+          anchor.rel = "noopener noreferrer";
+          anchor.click();
+        }
+      }
+    }
+  };
+
+  const handleHeroPointerStart = (clientX: number) => {
+    if (effectiveBanners.length <= 1) return;
+    heroDragStartXRef.current = clientX;
+    heroDragMovedRef.current = false;
+    setIsHeroDragging(true);
+    setHeroDragOffset(0);
+  };
+
+  const handleHeroPointerMove = (clientX: number) => {
+    if (!isHeroDragging || heroDragStartXRef.current === null) return;
+    const dx = clientX - heroDragStartXRef.current;
+    if (Math.abs(dx) > 6) {
+      heroDragMovedRef.current = true;
+    }
+    setHeroDragOffset(dx);
+  };
+
+  const handleHeroPointerEnd = () => {
+    if (!isHeroDragging) return;
+    const dx = heroDragOffset;
+    setIsHeroDragging(false);
+    setHeroDragOffset(0);
+    heroDragStartXRef.current = null;
+    if (effectiveBanners.length > 1 && Math.abs(dx) > 48) {
+      if (dx < 0) {
+        setSlideIdx((prev) => (prev + 1) % effectiveBanners.length);
+      } else {
+        setSlideIdx(
+          (prev) => (prev - 1 + effectiveBanners.length) % effectiveBanners.length
+        );
+      }
+    }
+  };
 
   // Flash Sale: include products marked is_flash_sale or with active price discount
   const flashSaleProducts = useMemo(() => {
@@ -536,7 +701,8 @@ export default function Homepage({
     setJfySortBy("recommended");
   };
 
-  const currentSlide = banners.length > 0 ? banners[slideIdx % banners.length] : null;
+  const activeSlideIndex =
+    effectiveBanners.length > 0 ? slideIdx % effectiveBanners.length : 0;
   const visibleJustForYou = filteredJustForYouFeed.slice(0, visibleCount);
 
   const defaultSectionOrder: HomepageSectionConfig[] = [
@@ -569,9 +735,10 @@ export default function Homepage({
     if (asTopBar) {
       return (
         <nav
+          id="section-categories"
           key="section-categories"
           aria-label={t.categoriesHeading}
-          className="bg-white border-b border-zinc-200/80"
+          className="bg-white border-b border-zinc-200/80 scroll-mt-20"
         >
           <div className="max-w-7xl mx-auto px-3 sm:px-5">
             <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar py-2">
@@ -593,9 +760,10 @@ export default function Homepage({
     }
     return (
       <nav
+        id="section-categories"
         key="section-categories"
         aria-label={t.categoriesHeading}
-        className="bg-white rounded-xl border border-zinc-200/80 px-3 py-2"
+        className="bg-white rounded-xl border border-zinc-200/80 px-3 py-2 scroll-mt-20"
       >
         <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar">
           {categories.map((cat) => (
@@ -615,144 +783,294 @@ export default function Homepage({
   };
 
   const renderHeroSection = () => {
-    if (!currentSlide) return null;
+    if (effectiveBanners.length === 0) return null;
+    const hasMultiple = effectiveBanners.length > 1;
     return (
-      <section key="section-hero" aria-label="Promotional banner">
-        {currentSlide.image &&
-        !currentSlide.kicker &&
-        !currentSlide.category &&
-        !currentSlide.searchQuery ? (
-          <div className="relative rounded-xl overflow-hidden bg-zinc-900 h-[156px] sm:h-[230px] md:h-[260px] shadow-xs">
-            <ProductVisual
-              src={currentSlide.image}
-              alt={currentSlide.title || "Store banner"}
-              className="w-full h-full object-cover"
-            />
-            {(currentSlide.title || currentSlide.subtitle) && (
-              <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 via-black/35 to-transparent px-4 py-3 sm:px-7 sm:py-5">
-                {currentSlide.title && (
-                  <h1 className="text-base sm:text-2xl lg:text-3xl font-extrabold tracking-tight leading-tight text-white line-clamp-1">
-                    {language === "bn"
-                      ? currentSlide.titleBn || currentSlide.title
-                      : currentSlide.title}
-                  </h1>
-                )}
-                {currentSlide.subtitle && (
-                  <p className="text-xs sm:text-sm text-white/90 line-clamp-1 mt-0.5">
-                    {language === "bn"
-                      ? currentSlide.subtitleBn || currentSlide.subtitle
-                      : currentSlide.subtitle}
-                  </p>
-                )}
-              </div>
-            )}
-          </div>
-        ) : (
+      <section
+        key="section-hero"
+        aria-label="Promotional banner"
+        onMouseEnter={() => setIsHeroHovered(true)}
+        onMouseLeave={() => {
+          setIsHeroHovered(false);
+          handleHeroPointerEnd();
+        }}
+      >
+        <div
+          className="relative rounded-xl overflow-hidden shadow-xs touch-pan-y select-none"
+          onTouchStart={(e) => {
+            if (e.touches[0]) handleHeroPointerStart(e.touches[0].clientX);
+          }}
+          onTouchMove={(e) => {
+            if (e.touches[0]) handleHeroPointerMove(e.touches[0].clientX);
+          }}
+          onTouchEnd={handleHeroPointerEnd}
+          onTouchCancel={handleHeroPointerEnd}
+          onMouseDown={(e) => {
+            if (e.button !== 0) return;
+            handleHeroPointerStart(e.clientX);
+          }}
+          onMouseMove={(e) => {
+            if (!isHeroDragging) return;
+            handleHeroPointerMove(e.clientX);
+          }}
+          onMouseUp={handleHeroPointerEnd}
+        >
           <div
-            className={`relative rounded-xl overflow-hidden bg-gradient-to-r ${
-              currentSlide.gradient || "from-zinc-900 via-zinc-800 to-zinc-900"
-            } text-white h-[148px] sm:h-[215px] shadow-xs`}
+            className="flex w-full"
+            style={{
+              transform: `translate3d(calc(-${activeSlideIndex * 100}% + ${heroDragOffset}px), 0, 0)`,
+              transition: isHeroDragging
+                ? "none"
+                : "transform 420ms cubic-bezier(0.22, 1, 0.36, 1)",
+            }}
           >
-            <div className="grid grid-cols-12 h-full items-stretch">
-              <div className="col-span-8 sm:col-span-7 p-4 sm:px-8 sm:py-6 flex flex-col justify-between z-10">
-                <div className="space-y-1 sm:space-y-1.5">
-                  {(currentSlide.kicker || currentSlide.kickerBn) && (
-                    <p className="text-[11px] sm:text-xs font-medium text-white/80 truncate">
-                      {language === "bn"
-                        ? currentSlide.kickerBn || currentSlide.kicker
-                        : currentSlide.kicker}
-                    </p>
-                  )}
-                  <h1 className="text-base sm:text-2xl lg:text-3xl font-extrabold tracking-tight leading-tight text-white line-clamp-2">
-                    {language === "bn"
-                      ? currentSlide.titleBn || currentSlide.title
-                      : currentSlide.title}
-                  </h1>
-                  {(currentSlide.subtitle || currentSlide.subtitleBn) && (
-                    <p className="hidden sm:block text-xs sm:text-sm text-zinc-200/90 line-clamp-1">
-                      {language === "bn"
-                        ? currentSlide.subtitleBn || currentSlide.subtitle
-                        : currentSlide.subtitle}
-                    </p>
-                  )}
-                </div>
-
-                <div className="flex items-center gap-3">
-                  {(currentSlide.category || currentSlide.searchQuery) && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        currentSlide.category
-                          ? onSelectCategory(currentSlide.category)
-                          : onSearchQuery(currentSlide.searchQuery || "")
-                      }
-                      className="inline-flex items-center gap-1.5 bg-brand hover:bg-brand-hover text-brand-fg font-semibold text-xs sm:text-sm px-3.5 sm:px-5 py-1.5 sm:py-2 rounded-md transition-colors whitespace-nowrap shrink-0"
+            {effectiveBanners.map((slide) => {
+              const clickable = isBannerClickable(slide);
+              const isFullImageStyle =
+                Boolean(slide.image) &&
+                !slide.kicker &&
+                !slide.category &&
+                !slide.searchQuery;
+              return (
+                <div
+                  key={slide.id}
+                  role={clickable ? "button" : undefined}
+                  tabIndex={clickable ? 0 : undefined}
+                  onClick={() => {
+                    if (heroDragMovedRef.current) return;
+                    if (clickable) handleBannerNavigate(slide);
+                  }}
+                  onKeyDown={(e) => {
+                    if (clickable && (e.key === "Enter" || e.key === " ")) {
+                      e.preventDefault();
+                      handleBannerNavigate(slide);
+                    }
+                  }}
+                  className={`w-full shrink-0 ${
+                    clickable ? "cursor-pointer" : ""
+                  }`}
+                >
+                  {isFullImageStyle ? (
+                    <div className="relative bg-zinc-900 h-[156px] sm:h-[230px] md:h-[260px]">
+                      <ProductVisual
+                        src={slide.image}
+                        alt={slide.title || "Store banner"}
+                        className="w-full h-full object-cover"
+                      />
+                      {(slide.title || slide.subtitle || slide.cta) && (
+                        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 via-black/35 to-transparent px-4 py-3 sm:px-7 sm:py-5 flex items-end justify-between gap-3">
+                          <div className="min-w-0">
+                            {slide.title && (
+                              <h1 className="text-base sm:text-2xl lg:text-3xl font-extrabold tracking-tight leading-tight text-white line-clamp-1">
+                                {language === "bn"
+                                  ? slide.titleBn || slide.title
+                                  : slide.title}
+                              </h1>
+                            )}
+                            {slide.subtitle && (
+                              <p className="text-xs sm:text-sm text-white/90 line-clamp-1 mt-0.5">
+                                {language === "bn"
+                                  ? slide.subtitleBn || slide.subtitle
+                                  : slide.subtitle}
+                              </p>
+                            )}
+                          </div>
+                          {slide.cta && clickable && (
+                            <span className="inline-flex items-center gap-1 bg-brand text-brand-fg font-semibold text-xs px-3 py-1.5 rounded-md whitespace-nowrap shrink-0">
+                              <span>
+                                {language === "bn"
+                                  ? slide.ctaBn || slide.cta
+                                  : slide.cta}
+                              </span>
+                              <ArrowRight className="w-3.5 h-3.5" />
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div
+                      className={`relative bg-gradient-to-r ${
+                        slide.gradient || "from-zinc-900 via-zinc-800 to-zinc-900"
+                      } text-white h-[148px] sm:h-[215px]`}
                     >
-                      <span>
-                        {language === "bn"
-                          ? currentSlide.ctaBn || currentSlide.cta || "দেখুন"
-                          : currentSlide.cta || "Shop Now"}
-                      </span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
-                  )}
+                      <div className="grid grid-cols-12 h-full items-stretch">
+                        <div className="col-span-8 sm:col-span-7 p-4 sm:px-8 sm:py-6 flex flex-col justify-between z-10">
+                          <div className="space-y-1 sm:space-y-1.5">
+                            {(slide.kicker || slide.kickerBn) && (
+                              <p className="text-[11px] sm:text-xs font-medium text-white/80 truncate">
+                                {language === "bn"
+                                  ? slide.kickerBn || slide.kicker
+                                  : slide.kicker}
+                              </p>
+                            )}
+                            <h1 className="text-base sm:text-2xl lg:text-3xl font-extrabold tracking-tight leading-tight text-white line-clamp-2">
+                              {language === "bn"
+                                ? slide.titleBn || slide.title
+                                : slide.title}
+                            </h1>
+                            {(slide.subtitle || slide.subtitleBn) && (
+                              <p className="hidden sm:block text-xs sm:text-sm text-zinc-200/90 line-clamp-1">
+                                {language === "bn"
+                                  ? slide.subtitleBn || slide.subtitle
+                                  : slide.subtitle}
+                              </p>
+                            )}
+                          </div>
 
-                  {banners.length > 1 && (
-                    <div className="flex items-center gap-1.5">
-                      {banners.map((s, idx) => (
-                        <button
-                          key={s.id}
-                          type="button"
-                          onClick={() => setSlideIdx(idx)}
-                          aria-label={`Banner ${idx + 1}`}
-                          className={`h-1.5 rounded-full transition-all ${
-                            idx === slideIdx % banners.length
-                              ? "w-5 bg-brand"
-                              : "w-1.5 bg-white/45 hover:bg-white/75"
-                          }`}
-                        />
-                      ))}
+                          <div className="flex items-center gap-3">
+                            {clickable && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleBannerNavigate(slide);
+                                }}
+                                className="inline-flex items-center gap-1.5 bg-brand hover:bg-brand-hover text-brand-fg font-semibold text-xs sm:text-sm px-3.5 sm:px-5 py-1.5 sm:py-2 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                              >
+                                <span>
+                                  {language === "bn"
+                                    ? slide.ctaBn || slide.cta || "দেখুন"
+                                    : slide.cta || "Shop Now"}
+                                </span>
+                                <ArrowRight className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="col-span-4 sm:col-span-5 relative h-full overflow-hidden">
+                          <ProductVisual
+                            src={slide.image}
+                            alt={slide.title}
+                            className="w-full h-full object-cover"
+                          />
+                          <div className="absolute inset-y-0 left-0 w-10 sm:w-16 bg-gradient-to-r from-zinc-900/70 to-transparent pointer-events-none" />
+                        </div>
+                      </div>
                     </div>
                   )}
                 </div>
-              </div>
+              );
+            })}
+          </div>
 
-              <div className="col-span-4 sm:col-span-5 relative h-full overflow-hidden">
-                <ProductVisual
-                  src={currentSlide.image}
-                  alt={currentSlide.title}
-                  className="w-full h-full object-cover"
-                />
-                <div className="absolute inset-y-0 left-0 w-10 sm:w-16 bg-gradient-to-r from-zinc-900/70 to-transparent pointer-events-none" />
-              </div>
-            </div>
+          {hasMultiple && (
+            <>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setSlideIdx(
+                    (prev) =>
+                      (prev - 1 + effectiveBanners.length) %
+                      effectiveBanners.length
+                  );
+                }}
+                aria-label="Previous slide"
+                className="hidden sm:flex absolute left-2.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/35 hover:bg-black/60 text-white items-center justify-center transition-colors z-10 cursor-pointer"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setSlideIdx((prev) => (prev + 1) % effectiveBanners.length);
+                }}
+                aria-label="Next slide"
+                className="hidden sm:flex absolute right-2.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/35 hover:bg-black/60 text-white items-center justify-center transition-colors z-10 cursor-pointer"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
 
-            {banners.length > 1 && (
-              <>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setSlideIdx(
-                      (prev) => (prev - 1 + banners.length) % banners.length
-                    )
-                  }
-                  aria-label="Previous slide"
-                  className="hidden sm:flex absolute left-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/30 hover:bg-black/55 text-white items-center justify-center transition-colors"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setSlideIdx((prev) => (prev + 1) % banners.length)
-                  }
-                  aria-label="Next slide"
-                  className="hidden sm:flex absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/30 hover:bg-black/55 text-white items-center justify-center transition-colors"
-                >
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-              </>
+              <div className="absolute bottom-2.5 left-1/2 -translate-x-1/2 flex items-center gap-1.5 px-2 py-1 rounded-full bg-black/25 backdrop-blur-[2px] z-10">
+                {effectiveBanners.map((s, idx) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setSlideIdx(idx);
+                    }}
+                    aria-label={`Banner ${idx + 1}`}
+                    className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                      idx === activeSlideIndex
+                        ? "w-5 bg-brand"
+                        : "w-1.5 bg-white/60 hover:bg-white/90"
+                    }`}
+                  />
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+      </section>
+    );
+  };
+
+  const renderCustomSection = (sec: CustomHomepageSection) => {
+    const matchedProducts = sec.productIds
+      .map((pid) => products.find((p) => p.id === pid || p.slug === pid))
+      .filter((p): p is Product => Boolean(p));
+    if (matchedProducts.length === 0) return null;
+
+    return (
+      <section
+        id={`custom-section-${sec.id}`}
+        key={`custom-section-${sec.id}`}
+        aria-labelledby={`custom-heading-${sec.id}`}
+        className="bg-white rounded-xl border border-zinc-200/80 p-3 sm:p-4 space-y-3 scroll-mt-20"
+      >
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <h2
+              id={`custom-heading-${sec.id}`}
+              className="text-sm sm:text-base font-extrabold tracking-tight text-zinc-950"
+            >
+              {sec.title}
+            </h2>
+            {sec.subtitle && (
+              <p className="text-xs text-zinc-500 mt-0.5 line-clamp-1">
+                {sec.subtitle}
+              </p>
             )}
+          </div>
+        </div>
+
+        {sec.layout === "grid" ? (
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5 sm:gap-3.5">
+            {matchedProducts.map((product) => (
+              <ProductCard
+                key={`cs-${sec.id}-${product.id}`}
+                product={product}
+                language={language}
+                isWishlisted={wishlistIds.includes(product.id)}
+                onOpenProduct={onOpenProduct}
+                onQuickAdd={onQuickAdd}
+                onToggleWishlist={onToggleWishlist}
+                onFindSimilar={onFindSimilar}
+              />
+            ))}
+          </div>
+        ) : (
+          <div className="flex items-stretch gap-2.5 overflow-x-auto no-scrollbar pb-1">
+            {matchedProducts.map((product) => (
+              <div
+                key={`cs-${sec.id}-${product.id}`}
+                className="w-[155px] sm:w-[190px] shrink-0"
+              >
+                <ProductCard
+                  product={product}
+                  language={language}
+                  isWishlisted={wishlistIds.includes(product.id)}
+                  onOpenProduct={onOpenProduct}
+                  onQuickAdd={onQuickAdd}
+                  onToggleWishlist={onToggleWishlist}
+                  onFindSimilar={onFindSimilar}
+                />
+              </div>
+            ))}
           </div>
         )}
       </section>
@@ -763,9 +1081,10 @@ export default function Homepage({
     if (flashSaleProducts.length === 0) return null;
     return (
       <section
+        id="section-flash-sale"
         key="section-flash-sale"
         aria-labelledby="flash-sale-heading"
-        className="bg-white rounded-xl border border-zinc-200/80 p-3 sm:p-4 space-y-3"
+        className="bg-white rounded-xl border border-zinc-200/80 p-3 sm:p-4 space-y-3 scroll-mt-20"
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 min-w-0">
@@ -823,9 +1142,10 @@ export default function Homepage({
     if (topRankingProducts.length === 0) return null;
     return (
       <section
+        id="section-top-selling"
         key="section-top-selling"
         aria-labelledby="top-ranking-heading"
-        className="bg-white rounded-xl border border-zinc-200/80 p-3 sm:p-4 space-y-3"
+        className="bg-white rounded-xl border border-zinc-200/80 p-3 sm:p-4 space-y-3 scroll-mt-20"
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 min-w-0">
@@ -882,9 +1202,10 @@ export default function Homepage({
 
   const renderJustForYouSection = () => (
     <section
+      id="section-just-for-you"
       key="section-just-for-you"
       aria-labelledby="just-for-you-heading"
-      className="space-y-3 pt-1"
+      className="space-y-3 pt-1 scroll-mt-20"
     >
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex items-center gap-2 min-w-0">
@@ -1142,10 +1463,22 @@ export default function Homepage({
             return renderTopSellingSection();
           }
           if (sec.key === "just_for_you") {
-            return renderJustForYouSection();
+            return (
+              <React.Fragment key="section-just-for-you-wrap">
+                {store?.customSections &&
+                  store.customSections.length > 0 &&
+                  store.customSections.map((cs) => renderCustomSection(cs))}
+                {renderJustForYouSection()}
+              </React.Fragment>
+            );
           }
           return null;
         })}
+
+        {!showEmptyOrLoadingFallback &&
+          !mainSections.some((s) => s.key === "just_for_you") &&
+          store?.customSections &&
+          store.customSections.map((cs) => renderCustomSection(cs))}
 
         {showEmptyOrLoadingFallback &&
           firstProductShelfIndex === -1 &&

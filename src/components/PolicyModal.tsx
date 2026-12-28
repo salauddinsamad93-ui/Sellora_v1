@@ -64,7 +64,11 @@ function buildDynamicPolicySections(
             body: `${storeName}-এ সকল পণ্যের মূল্য বাংলাদেশী টাকায় (৳) প্রদর্শিত হয়। আপনি ক্যাশ অন ডেলিভারি (COD) অথবা বিকাশ / নগদ অগ্রিম পেমেন্টের মাধ্যমে মূল্য পরিশোধ করতে পারবেন।`,
           },
           {
-            heading: "৪. যোগাযোগ",
+            heading: "৪. এআই অ্যাসিস্ট্যান্ট ও ডেটা সুরক্ষা",
+            body: `ঐচ্ছিক এআই ভয়েস বা টেক্সট শপিং অ্যাসিস্ট্যান্ট শুধুমাত্র আপনার বর্তমান সেশন/অ্যাকাউন্টের অনুরোধ প্রক্রিয়া করে। আপনার ব্যক্তিগত তথ্য কোনোভাবেই অন্য ব্যবহারকারী বা অন্য স্টোরের সাথে শেয়ার করা হয় না। অ্যাসিস্ট্যান্ট চ্যাট ডাটাবেজে সংরক্ষণ না করে কেবল সেশন-ভিত্তিক রাখা হয় এবং কোনো অর্ডার বা গুরুত্বপূর্ণ কাজের আগে আপনার স্পষ্ট সম্মতি (Confirm / Cancel) নেওয়া হয়।`,
+          },
+          {
+            heading: "৫. যোগাযোগ",
             body:
               contactLines ||
               `${storeName}-এর কাস্টমার সাপোর্ট চ্যানেলের মাধ্যমে যোগাযোগ করুন।`,
@@ -86,7 +90,11 @@ function buildDynamicPolicySections(
             body: `পণ্য গ্রহণের পর আপনি যে রিভিউ, ছবি বা ভিডিও শেয়ার করেন তা ${storeName}-এর অন্যান্য ক্রেতাদের সহায়তার জন্য পণ্যের পেজে প্রদর্শিত হয়।`,
           },
           {
-            heading: "৪. গোপনীয়তা সংক্রান্ত যোগাযোগ",
+            heading: "৪. এআই অ্যাসিস্ট্যান্ট ও ডেটা বিচ্ছিন্নতা (Data Isolation)",
+            body: `এআই ভয়েস ও টেক্সট সহায়তা সম্পূর্ণ ঐচ্ছিক। এটি কেবল সক্রিয় ব্যবহারকারীর বর্তমান সেশন ও নির্দিষ্ট স্টোরের মধ্যেই সীমাবদ্ধ থাকে—অন্য ক্রেতা বা স্টোরের সাথে কোনো ব্যক্তিগত রেকর্ড শেয়ার করা হয় না। অ্যাসিস্ট্যান্ট চ্যাটের ইতিহাস ডাটাবেজে স্থায়ীভাবে সংরক্ষণ করা হয় না এবং অর্ডার প্লেস বা যেকোনো অ্যাকশনের আগে আপনার স্পষ্ট অনুমতি (Confirm / Cancel) নেওয়া হয়।`,
+          },
+          {
+            heading: "৫. গোপনীয়তা সংক্রান্ত যোগাযোগ",
             body:
               contactLines ||
               `আপনার তথ্য সংশোধন বা গোপনীয়তা সংক্রান্ত প্রশ্নের জন্য ${storeName} সাপোর্টে যোগাযোগ করুন।`,
@@ -177,7 +185,11 @@ function buildDynamicPolicySections(
           body: `All prices are listed in Bangladeshi Taka (৳). ${storeName} accepts Cash on Delivery (COD) as well as advance payment via bKash or Nagad where available.`,
         },
         {
-          heading: "4. Store Contact Information",
+          heading: "4. AI Assistant & Data Isolation",
+          body: `The optional AI voice and text shopping assistant processes only your active request within your isolated account and browser session. It does not share personal records across users or stores, keeps assistant chat session-only to minimize database retention, and always asks for your explicit confirmation (Confirm / Cancel) before placing any order or taking action.`,
+        },
+        {
+          heading: "5. Store Contact Information",
           body:
             contactLines ||
             `For order inquiries, please reach out through ${storeName}'s customer support channels.`,
@@ -199,7 +211,11 @@ function buildDynamicPolicySections(
           body: `Product ratings, written comments, photos, and videos you submit on delivered orders are displayed on ${storeName} product pages to help fellow shoppers make informed decisions.`,
         },
         {
-          heading: "4. Privacy Inquiries",
+          heading: "4. AI Assistant & Data Isolation",
+          body: `Optional AI voice/text assistance processes only the active user's request within their isolated account and session. Personal records are never shared across users or stores. Assistant conversations are kept session-only to minimize database chat retention, and explicit confirmation (Confirm / Cancel) is always required before placing orders or performing actions.`,
+        },
+        {
+          heading: "5. Privacy Inquiries",
           body:
             contactLines ||
             `If you wish to update your account information or have privacy questions, please contact ${storeName} support.`,
@@ -381,6 +397,20 @@ export default function PolicyModal({
                     ))}
                   </div>
                 )}
+              {(policyKey === "terms" || policyKey === "privacy") && (
+                <section className="pt-3 border-t border-zinc-200 space-y-1">
+                  <h3 className="text-xs sm:text-sm font-bold text-zinc-900">
+                    {language === "bn"
+                      ? "এআই অ্যাসিস্ট্যান্ট ও ডেটা বিচ্ছিন্নতা (AI Assistant & Data Isolation)"
+                      : "AI Assistant & Data Isolation"}
+                  </h3>
+                  <p className="text-xs sm:text-sm text-zinc-600 leading-relaxed break-words">
+                    {language === "bn"
+                      ? "ঐচ্ছিক এআই ভয়েস/টেক্সট সহায়তা শুধুমাত্র আপনার বর্তমান বিচ্ছিন্ন অ্যাকাউন্ট ও সেশনের অনুরোধ প্রক্রিয়া করে। কোনো ব্যক্তিগত তথ্য অন্য ব্যবহারকারী বা অন্য স্টোরের সাথে শেয়ার করা হয় না। ডাটাবেজে চ্যাট সংরক্ষণ ন্যূনতম (সেশন-ভিত্তিক) রাখা হয় এবং কোনো অর্ডার বা অ্যাকশনের আগে স্পষ্ট সম্মতি (Confirm / Cancel) নেওয়া হয়।"
+                      : "Optional AI voice/text assistance processes only the active user's request within their isolated account and session, does not share personal records across users or stores, minimizes database chat retention (session-only), and always requests explicit confirmation (Confirm / Cancel) before placing orders or performing actions."}
+                  </p>
+                </section>
+              )}
             </>
           ) : isSellerWrittenOnly && sellerWrittenText ? (
             <div className="text-xs sm:text-sm text-zinc-700 leading-relaxed whitespace-pre-line break-words">

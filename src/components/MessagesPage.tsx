@@ -59,6 +59,7 @@ interface MessagesPageProps {
   notifications: StoreNotification[];
   language: AppLanguage;
   activeSurface?: "chat" | "alerts";
+  mode?: "both" | "alerts_only" | "chat_only";
   onChangeSurface?: (surface: "chat" | "alerts") => void;
   onBack?: () => void;
   onMarkRead: (id: string) => void;
@@ -237,6 +238,7 @@ export default function MessagesPage({
   notifications,
   language,
   activeSurface: controlledActiveSurface,
+  mode = "both",
   onChangeSurface,
   onBack,
   onMarkRead,
@@ -250,13 +252,39 @@ export default function MessagesPage({
 }: MessagesPageProps) {
   const t = getTranslations(language);
   const [internalSurface, setInternalSurface] = useState<"chat" | "alerts">(
-    "chat"
+    mode === "alerts_only" ? "alerts" : "chat"
   );
   const activeSurface = controlledActiveSurface ?? internalSurface;
+  const effectiveSurface: "chat" | "alerts" =
+    mode === "alerts_only"
+      ? "alerts"
+      : mode === "chat_only"
+      ? "chat"
+      : activeSurface;
   const setActiveSurface = (next: "chat" | "alerts") => {
     setInternalSurface(next);
     onChangeSurface?.(next);
   };
+
+  const telegramChatHref = useMemo(() => {
+    const raw = (store.telegramNumber || store.supportLinks?.telegram || "").trim();
+    if (!raw) return null;
+    const lower = raw.toLowerCase();
+    if (lower.startsWith("javascript:") || lower.startsWith("data:")) return null;
+    if (lower.startsWith("https://") || lower.startsWith("http://")) return raw;
+    const digitsOnly = raw.replace(/[^\d]/g, "");
+    if (/^[\d\s+\-()]+$/.test(raw) && digitsOnly.length >= 10) {
+      const intl =
+        digitsOnly.startsWith("880")
+          ? digitsOnly
+          : digitsOnly.startsWith("01")
+          ? `88${digitsOnly}`
+          : digitsOnly;
+      return `https://t.me/+${intl}`;
+    }
+    const handle = raw.replace(/^@+/, "");
+    return handle ? `https://t.me/${handle}` : null;
+  }, [store.telegramNumber, store.supportLinks?.telegram]);
 
   // Guest identity fallback if user is not signed in
   const guestStorageKey = `vexiso_chat_guest_${store.slug || store.id || "default"}`;
@@ -322,23 +350,27 @@ export default function MessagesPage({
   }, [chatMessages]);
 
   useEffect(() => {
-    if (activeSurface === "chat") {
+    window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
+  }, [effectiveSurface]);
+
+  useEffect(() => {
+    if (effectiveSurface === "chat") {
       chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
     }
-  }, [sortedChatMessages.length, activeSurface]);
+  }, [sortedChatMessages.length, effectiveSurface]);
 
   // Messenger-style immediate unread clearing when viewing Live Chat or Alerts & Updates
   useEffect(() => {
-    if (activeSurface === "chat" && unreadChatCount > 0) {
+    if (effectiveSurface === "chat" && unreadChatCount > 0) {
       onMarkChatRead();
     }
-  }, [activeSurface, unreadChatCount, onMarkChatRead]);
+  }, [effectiveSurface, unreadChatCount, onMarkChatRead]);
 
   useEffect(() => {
-    if (activeSurface === "alerts" && unreadAlertsCount > 0) {
+    if (effectiveSurface === "alerts" && unreadAlertsCount > 0) {
       onMarkAlertsRead();
     }
-  }, [activeSurface, unreadAlertsCount, onMarkAlertsRead]);
+  }, [effectiveSurface, unreadAlertsCount, onMarkAlertsRead]);
 
   // Smooth auto-expanding height for multiline textarea up to max-h-32 (128px)
   useEffect(() => {
@@ -346,7 +378,7 @@ export default function MessagesPage({
     if (!el) return;
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 128)}px`;
-  }, [draftText, activeSurface]);
+  }, [draftText, effectiveSurface]);
 
   const handleSaveGuestIdentity = (e: React.FormEvent) => {
     e.preventDefault();
@@ -463,7 +495,7 @@ export default function MessagesPage({
     store.name?.trim() || (language === "bn" ? "বিক্রেতা" : "Seller");
 
   return (
-    <main className="w-full max-w-4xl mx-auto px-3 sm:px-5 py-4 sm:py-6 space-y-3.5 overflow-x-clip">
+    <main className="w-full max-w-4xl mx-auto px-3 sm:px-5 py-4 sm:py-6 min-h-[65dvh] space-y-3.5 overflow-x-clip">
       {onBack && (
         <div className="bg-white rounded-xl border border-zinc-200/80 px-3.5 py-2.5 flex items-center gap-3 shadow-xs">
           <button
@@ -476,16 +508,27 @@ export default function MessagesPage({
           </button>
           <div className="min-w-0 flex-1">
             <h1 className="text-sm sm:text-base font-bold text-zinc-950 truncate">
-              {activeSurface === "chat" ? t.liveChatTab : t.alertsTab}
+              {effectiveSurface === "chat" ? t.liveChatTab : t.alertsTab}
             </h1>
             <p className="text-[11px] text-zinc-500 truncate">
               {storeDisplayName}
             </p>
           </div>
+          {effectiveSurface === "chat" && telegramChatHref && (
+            <a
+              href={telegramChatHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-700 text-xs font-semibold shrink-0 transition-colors"
+            >
+              <span>Telegram</span>
+            </a>
+          )}
         </div>
       )}
 
-      {/* Top Mode Switcher: Live Chat vs Alerts & Updates */}
+      {/* Top Mode Switcher (Hidden when separated into Alerts-only Notifications tab or Chat-only Help & Support view) */}
+      {mode === "both" && (
       <div className="bg-white rounded-xl border border-zinc-200/80 p-1.5 grid grid-cols-2 gap-1.5 shadow-xs">
         <button
           type="button"
@@ -545,8 +588,9 @@ export default function MessagesPage({
           )}
         </button>
       </div>
+      )}
 
-      {activeSurface === "chat" ? (
+      {effectiveSurface === "chat" ? (
         /* MESSENGER-STYLE CONTINUOUS LIVE CHAT */
         <section className="bg-white rounded-2xl border border-zinc-200/80 shadow-xs overflow-hidden flex flex-col">
           {/* Chat Thread Header */}

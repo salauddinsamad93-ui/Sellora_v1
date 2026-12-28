@@ -42,13 +42,9 @@ export default function AuthModal({
   const [mobile, setMobile] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [division, setDivision] = useState(BD_DIVISIONS[0]);
-  const [district, setDistrict] = useState(
-    Object.keys(BD_LOCATIONS[BD_DIVISIONS[0]])[0]
-  );
-  const [upazila, setUpazila] = useState(
-    BD_LOCATIONS[BD_DIVISIONS[0]][Object.keys(BD_LOCATIONS[BD_DIVISIONS[0]])[0]][0]
-  );
+  const [division, setDivision] = useState("");
+  const [district, setDistrict] = useState("");
+  const [upazila, setUpazila] = useState("");
   const [exactAddress, setExactAddress] = useState("");
 
   useEffect(() => {

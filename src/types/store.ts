@@ -167,6 +167,9 @@ export interface CustomerAddress {
   delivery_zone_charge?: number;
   trx_id?: string;
   customer_id?: string;
+  payment_provider?: string;
+  sender_bank?: string;
+  sender_account_last4?: string;
 }
 
 export interface CustomerUser {
@@ -185,6 +188,10 @@ export type PaymentMethod =
   | "COD"
   | "bKash"
   | "Nagad"
+  | "Rocket"
+  | "Upay"
+  | "Mobile Banking"
+  | "Bank Transfer"
   | "ADVANCE_BKASH"
   | "ADVANCE_NAGAD";
 
@@ -208,6 +215,9 @@ export interface OrderItem {
   specs: ProductSpecs;
   image: string;
   visualKey?: string;
+  buying_cost?: number;
+  package_name?: string;
+  package_price?: number;
 }
 
 export interface PromoCodeRecord {
@@ -250,6 +260,16 @@ export interface Order {
   /** ISO timestamp when the 12-hour self-cancel window expires and order auto-confirms */
   pending_until?: string;
   cancelled_at?: string;
+  payment_provider?: string;
+  sender_bank?: string;
+  sender_account_last4?: string;
+  delivery_division?: string;
+  delivery_district?: string;
+  delivery_upazila?: string;
+  landing_package_name?: string;
+  landing_package_qty?: number;
+  landing_package_price?: number;
+  package_discount?: number;
 }
 
 export type SortOption =
@@ -259,6 +279,13 @@ export type SortOption =
   | "best_selling"
   | "price_asc"
   | "price_desc";
+
+export type BannerLinkType =
+  | "section"
+  | "product"
+  | "url"
+  | "category"
+  | "search";
 
 export interface StoreBanner {
   id: string;
@@ -274,6 +301,11 @@ export interface StoreBanner {
   category?: CategoryId;
   image: string;
   gradient?: string;
+  linkType?: BannerLinkType;
+  linkValue?: string;
+  productId?: string;
+  sectionKey?: string;
+  customUrl?: string;
 }
 
 export type StorePolicyKey =
@@ -330,6 +362,24 @@ export interface ReturnRequestRecord {
   updated_at?: string;
 }
 
+export interface MobileBankingAccount {
+  id: string;
+  provider: string;
+  number: string;
+  accountType?: string;
+  instruction?: string;
+}
+
+export interface BankAccountInfo {
+  id: string;
+  bankName: string;
+  accountName: string;
+  accountNumber: string;
+  branch?: string;
+  routingNumber?: string;
+  instruction?: string;
+}
+
 export interface StorePaymentConfig {
   codEnabled: boolean;
   bkashEnabled: boolean;
@@ -337,6 +387,12 @@ export interface StorePaymentConfig {
   bkashNumber: string;
   nagadNumber: string;
   advanceDiscount: number;
+}
+
+export interface LandingPageCustomZone {
+  id: string;
+  name: string;
+  fee: number;
 }
 
 export interface LandingPagePackage {
@@ -347,6 +403,10 @@ export interface LandingPagePackage {
   compareAtPrice?: number;
   badge?: string;
   quantity?: number;
+  free_delivery?: boolean;
+  inside_dhaka_fee?: number | null;
+  outside_dhaka_fee?: number | null;
+  custom_zones?: LandingPageCustomZone[];
 }
 
 export interface LandingPageFaq {
@@ -407,6 +467,17 @@ export interface HomepageSectionConfig {
   visible: boolean;
 }
 
+export type AnnouncementDirection = "rtl" | "ltr" | "static";
+
+export interface CustomHomepageSection {
+  id: string;
+  title: string;
+  subtitle?: string;
+  layout?: "horizontal" | "grid";
+  productIds: string[];
+  visible: boolean;
+}
+
 export interface StoreInfo {
   id: string;
   slug: string;
@@ -417,7 +488,11 @@ export interface StoreInfo {
   bannerTitle?: string;
   bannerSubtitle?: string;
   announcementText?: string;
+  announcementDirection?: AnnouncementDirection;
   storeBanners?: StoreBanner[];
+  heroBanners?: StoreBanner[];
+  heroBannerIntervalSec?: number;
+  customSections?: CustomHomepageSection[];
   customCategories: string[];
   storeCategories: string[];
   tagline: string;
@@ -428,17 +503,30 @@ export interface StoreInfo {
   address?: string;
   bkashMerchant: string;
   nagadMerchant: string;
+  codEnabled?: boolean;
+  mobileBankingEnabled?: boolean;
+  mobileBankingAccounts?: MobileBankingAccount[];
+  bankPaymentEnabled?: boolean;
+  bankAccounts?: BankAccountInfo[];
+  telegramNumber?: string;
   paymentConfig?: StorePaymentConfig;
   deliveryInsideDhaka: number | null;
   deliveryOutsideDhaka: number | null;
   deliveryTimeInside?: string;
   deliveryTimeOutside?: string;
+  deliveryInsideDays?: string;
+  deliveryOutsideDays?: string;
   customDeliveryAreas: CustomDeliveryArea[];
   deliveryFees: {
     insideDhaka: number;
     outsideDhaka: number;
   };
+  advancePaymentEnabled?: boolean;
   advancePaymentDiscount: number;
+  advanceDiscountAmount?: number;
+  advanceDiscountType?: "fixed" | "percent";
+  freeCancelEnabled?: boolean;
+  freeCancelHours?: number;
   primaryColor?: string;
   returnPolicyEnabled: boolean;
   customReturnPolicy?: string;

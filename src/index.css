@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 :root {
   --store-primary: #18181b;
@@ -28,6 +29,12 @@
     overflow-x: hidden;
   }
 
+  html.dark,
+  html.dark body {
+    background-color: #0b0d10;
+    color: #f4f4f5;
+  }
+
   h1,
   h2,
   h3,
@@ -43,6 +50,120 @@
   textarea {
     transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
   }
+}
+
+/* Dark mode neutral surface adaptation (never touches .bg-brand, .text-brand-fg, badges, or images) */
+html.dark .bg-white:not(.keep-light) {
+  background-color: #14171c;
+}
+
+html.dark .bg-\[\#fafafa\],
+html.dark .bg-zinc-50 {
+  background-color: #191d24;
+}
+
+html.dark .bg-\[\#f5f5f5\],
+html.dark .bg-zinc-100 {
+  background-color: #0f1216;
+}
+
+html.dark .bg-zinc-200\/80 {
+  background-color: #272c36;
+}
+
+html.dark .hover\:bg-zinc-50:hover,
+html.dark .hover\:bg-zinc-100:hover,
+html.dark .hover\:bg-zinc-200\/70:hover,
+html.dark .hover\:bg-zinc-200\/60:hover {
+  background-color: #20252e;
+}
+
+html.dark .border-zinc-100,
+html.dark .border-zinc-200,
+html.dark .border-zinc-200\/80,
+html.dark .border-zinc-200\/90,
+html.dark .border-zinc-300,
+html.dark .divide-zinc-100 > :not(:first-child),
+html.dark .divide-zinc-200 > :not(:first-child) {
+  border-color: #272c36;
+}
+
+html.dark .text-zinc-950,
+html.dark .text-zinc-900 {
+  color: #f4f4f5;
+}
+
+html.dark .text-zinc-800 {
+  color: #e4e4e7;
+}
+
+html.dark .text-zinc-700 {
+  color: #d4d4d8;
+}
+
+html.dark .text-zinc-600 {
+  color: #a1a1aa;
+}
+
+html.dark .text-zinc-500 {
+  color: #8c939e;
+}
+
+html.dark input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+html.dark textarea,
+html.dark select {
+  background-color: #1b2028;
+  color: #f4f4f5;
+  border-color: #2d333f;
+}
+
+html.dark input::placeholder,
+html.dark textarea::placeholder {
+  color: #71717a;
+}
+
+html.dark .ring-white {
+  --tw-ring-color: #14171c;
+}
+
+/* Smooth announcement marquee keyframes */
+@keyframes vexiso-marquee-rtl {
+  0% {
+    transform: translate3d(0%, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@keyframes vexiso-marquee-ltr {
+  0% {
+    transform: translate3d(-50%, 0, 0);
+  }
+  100% {
+    transform: translate3d(0%, 0, 0);
+  }
+}
+
+.vexiso-marquee-track {
+  display: inline-flex;
+  align-items: center;
+  width: max-content;
+  will-change: transform;
+}
+
+.vexiso-marquee-rtl {
+  animation: vexiso-marquee-rtl 22s linear infinite;
+}
+
+.vexiso-marquee-ltr {
+  animation: vexiso-marquee-ltr 22s linear infinite;
+}
+
+.vexiso-marquee-container:hover .vexiso-marquee-track,
+.vexiso-marquee-container:active .vexiso-marquee-track,
+.vexiso-marquee-paused {
+  animation-play-state: paused !important;
 }
 
 .tabular-nums {

@@ -143,7 +143,7 @@ export function NavigationStackProvider({
     const target = Math.max(0, scrollY || 0);
     window.requestAnimationFrame(() => {
       window.requestAnimationFrame(() => {
-        window.scrollTo({ top: target, behavior: "auto" });
+        window.scrollTo({ top: target, behavior: "instant" as ScrollBehavior });
       });
     });
   }, []);
@@ -234,7 +234,7 @@ export function NavigationStackProvider({
       }
 
       if (scrollTop && typeof window !== "undefined") {
-        window.scrollTo({ top: 0, behavior: "auto" });
+        window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
       }
     },
     []
@@ -336,7 +336,7 @@ export function NavigationStackProvider({
           // ignore
         }
         if (options?.scrollTop && typeof window !== "undefined") {
-          window.scrollTo({ top: 0, behavior: "auto" });
+          window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
         }
         return;
       }
@@ -373,7 +373,7 @@ export function NavigationStackProvider({
       }
 
       if (options?.scrollTop && typeof window !== "undefined") {
-        window.scrollTo({ top: 0, behavior: "auto" });
+        window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
       }
     },
     []
@@ -413,7 +413,7 @@ export function NavigationStackProvider({
       }
 
       if (options?.scrollTop && typeof window !== "undefined") {
-        window.scrollTo({ top: 0, behavior: "auto" });
+        window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
       }
     },
     []
@@ -510,7 +510,7 @@ export function NavigationStackProvider({
 
       adapterRef.current?.onRestoreSnapshot(deepLinkSnap);
       if (typeof window !== "undefined") {
-        window.scrollTo({ top: 0, behavior: "auto" });
+        window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
       }
     },
     []

@@ -1,11 +1,17 @@
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import { DEFAULT_STORE_SETTINGS } from "../config/storeConfig";
 import {
+  AnnouncementDirection,
+  BankAccountInfo,
+  BannerLinkType,
   CustomDeliveryArea,
+  CustomHomepageSection,
   CustomerNotificationRecord,
   CustomerReviewRecord,
   HomepageSectionConfig,
   HomepageSectionKey,
+  MobileBankingAccount,
+  LandingPageCustomZone,
   LandingPageFaq,
   LandingPagePackage,
   LandingPageRecord,
@@ -743,31 +749,119 @@ export function normalizeSupabaseStore(
     settingsObj?.announcement_text
   );
 
-  const rawInlineBanners = parseJsonIfString<unknown>(
+  const rawAnnouncementDir = pickString(
+    row.announcement_direction,
+    settingsObj?.announcement_direction
+  ).toLowerCase();
+  const announcementDirection: AnnouncementDirection =
+    rawAnnouncementDir === "rtl" ||
+    rawAnnouncementDir === "right_to_left" ||
+    rawAnnouncementDir === "left"
+      ? "rtl"
+      : rawAnnouncementDir === "ltr" ||
+        rawAnnouncementDir === "left_to_right" ||
+        rawAnnouncementDir === "right"
+      ? "ltr"
+      : "static";
+
+  const parseBannerArray = (raw: unknown, prefix: string): StoreBanner[] => {
+    const parsed = parseJsonIfString<unknown>(raw, []);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .map((item, idx): StoreBanner | null => {
+        if (typeof item === "string" && item.trim()) {
+          return {
+            id: `${prefix}-${idx + 1}`,
+            title: bannerTitle || name,
+            subtitle: bannerSubtitle,
+            image: item.trim(),
+          };
+        }
+        if (item && typeof item === "object") {
+          const obj = item as Record<string, unknown>;
+          if (obj.is_active === false || obj.active === false || obj.visible === false) {
+            return null;
+          }
+          const normalized = normalizeSupabaseBanner({
+            id: `${prefix}-${idx + 1}`,
+            ...obj,
+          });
+          if (normalized.image || normalized.title) return normalized;
+        }
+        return null;
+      })
+      .filter((b): b is StoreBanner => b !== null);
+  };
+
+  const heroBanners = parseBannerArray(
+    row.hero_banners ?? settingsObj?.hero_banners,
+    "hero-banner"
+  );
+  const storeBanners = parseBannerArray(
     row.banners ?? settingsObj?.banners,
+    "store-banner"
+  );
+
+  const rawIntervalSec = pickOptionalNumber(
+    row.hero_banner_interval_sec,
+    row.hero_interval_sec,
+    row.banner_interval_sec,
+    settingsObj?.hero_banner_interval_sec,
+    settingsObj?.heroBannerIntervalSec
+  );
+  const heroBannerIntervalSec =
+    rawIntervalSec !== null && rawIntervalSec > 0
+      ? Math.max(2, Math.min(30, rawIntervalSec))
+      : 5;
+
+  const rawCustomSections = parseJsonIfString<unknown>(
+    row.custom_sections ?? settingsObj?.custom_sections,
     []
   );
-  const storeBanners: StoreBanner[] = Array.isArray(rawInlineBanners)
-    ? rawInlineBanners
-        .map((item, idx): StoreBanner | null => {
-          if (typeof item === "string" && item.trim()) {
-            return {
-              id: `store-banner-${idx + 1}`,
-              title: bannerTitle || name,
-              subtitle: bannerSubtitle,
-              image: item.trim(),
-            };
-          }
-          if (item && typeof item === "object") {
-            const normalized = normalizeSupabaseBanner({
-              id: `store-banner-${idx + 1}`,
-              ...(item as Record<string, unknown>),
-            });
-            if (normalized.image || normalized.title) return normalized;
-          }
-          return null;
+  const customSections: CustomHomepageSection[] = Array.isArray(rawCustomSections)
+    ? rawCustomSections
+        .map((item, idx): CustomHomepageSection | null => {
+          if (!item || typeof item !== "object") return null;
+          const obj = item as Record<string, unknown>;
+          const visible =
+            obj.visible !== false &&
+            obj.active !== false &&
+            obj.enabled !== false &&
+            obj.is_active !== false &&
+            obj.is_visible !== false &&
+            obj.hidden !== true;
+          if (!visible) return null;
+          const title = pickString(obj.title, obj.name, obj.heading);
+          if (!title) return null;
+          const subtitle = pickString(obj.subtitle, obj.description, obj.subheading) || undefined;
+          const rawLayout = pickString(obj.layout, obj.display_style, obj.view).toLowerCase();
+          const layout: "horizontal" | "grid" =
+            rawLayout === "grid" ? "grid" : "horizontal";
+          const rawProductIds = parseJsonIfString<unknown>(
+            obj.product_ids ?? obj.productIds ?? obj.products,
+            []
+          );
+          const productIds = Array.isArray(rawProductIds)
+            ? rawProductIds
+                .map((pid) =>
+                  typeof pid === "string"
+                    ? pid.trim()
+                    : pid && typeof pid === "object"
+                    ? pickString((pid as Record<string, unknown>).id)
+                    : String(pid ?? "").trim()
+                )
+                .filter((pid) => pid.length > 0)
+            : [];
+          return {
+            id: pickString(obj.id, obj.key, obj.slug) || `custom-sec-${idx + 1}`,
+            title,
+            subtitle,
+            layout,
+            productIds,
+            visible,
+          };
         })
-        .filter((b): b is StoreBanner => b !== null)
+        .filter((s): s is CustomHomepageSection => s !== null)
     : [];
 
   const customCategories = parseCategoryList(
@@ -890,7 +984,26 @@ export function normalizeSupabaseStore(
     settingsObj?.delivery_outside_dhaka
   );
 
+  const deliveryInsideDays =
+    pickString(
+      row.delivery_inside_days,
+      row.inside_dhaka_days,
+      deliveryObj?.inside_days,
+      deliveryObj?.delivery_inside_days,
+      settingsObj?.delivery_inside_days
+    ) || undefined;
+
+  const deliveryOutsideDays =
+    pickString(
+      row.delivery_outside_days,
+      row.outside_dhaka_days,
+      deliveryObj?.outside_days,
+      deliveryObj?.delivery_outside_days,
+      settingsObj?.delivery_outside_days
+    ) || undefined;
+
   const deliveryTimeInside =
+    deliveryInsideDays ||
     pickString(
       row.delivery_time_inside,
       row.inside_dhaka_time,
@@ -899,9 +1012,11 @@ export function normalizeSupabaseStore(
       deliveryObj?.inside_time,
       deliveryObj?.delivery_time_inside,
       settingsObj?.delivery_time_inside
-    ) || undefined;
+    ) ||
+    undefined;
 
   const deliveryTimeOutside =
+    deliveryOutsideDays ||
     pickString(
       row.delivery_time_outside,
       row.outside_dhaka_time,
@@ -910,7 +1025,8 @@ export function normalizeSupabaseStore(
       deliveryObj?.outside_time,
       deliveryObj?.delivery_time_outside,
       settingsObj?.delivery_time_outside
-    ) || undefined;
+    ) ||
+    undefined;
 
   const rawCustomAreas = parseJsonIfString<unknown>(
     row.custom_delivery_areas ??
@@ -964,17 +1080,219 @@ export function normalizeSupabaseStore(
     );
   }
 
-  const advancePaymentDiscount = pickNumber(
-    DEFAULT_STORE_SETTINGS.advancePaymentDiscount,
-    rawPaymentConfig?.advance_discount,
-    rawPaymentConfig?.advanceDiscount,
-    row.advance_payment_discount,
-    row.advance_discount,
-    settingsObj?.advance_payment_discount
+  const rawAdvanceEnabled = parseOptionalBool(
+    row.advance_payment_enabled ??
+      row.advance_enabled ??
+      rawPaymentConfig?.advance_payment_enabled ??
+      rawPaymentConfig?.advance_enabled ??
+      rawPaymentConfig?.advanceEnabled ??
+      settingsObj?.advance_payment_enabled
   );
 
+  const rawAdvanceAmount = pickOptionalNumber(
+    row.advance_discount_amount,
+    row.advance_payment_discount,
+    row.advance_discount,
+    rawPaymentConfig?.advance_discount_amount,
+    rawPaymentConfig?.advance_discount,
+    rawPaymentConfig?.advanceDiscount,
+    settingsObj?.advance_discount_amount,
+    settingsObj?.advance_payment_discount
+  );
+  const advanceDiscountAmount = rawAdvanceAmount !== null && rawAdvanceAmount > 0 ? rawAdvanceAmount : 0;
+
+  const rawAdvanceType = pickString(
+    row.advance_discount_type,
+    row.advance_payment_discount_type,
+    rawPaymentConfig?.advance_discount_type,
+    rawPaymentConfig?.advanceDiscountType,
+    rawPaymentConfig?.discount_type,
+    settingsObj?.advance_discount_type
+  ).toLowerCase();
+  const advanceDiscountType: "fixed" | "percent" =
+    rawAdvanceType === "percent" ||
+    rawAdvanceType === "percentage" ||
+    rawAdvanceType === "%"
+      ? "percent"
+      : "fixed";
+
+  const advancePaymentEnabled =
+    rawAdvanceEnabled !== undefined
+      ? rawAdvanceEnabled
+      : Boolean(
+          (rawBkashFlag === true || rawNagadFlag === true || bkashMerchant || nagadMerchant) &&
+            advanceDiscountAmount > 0
+        );
+
+  const advancePaymentDiscount = advancePaymentEnabled ? advanceDiscountAmount : 0;
+
+  const rawFreeCancelEnabled = parseOptionalBool(
+    row.free_cancel_enabled ??
+      row.freeCancelEnabled ??
+      settingsObj?.free_cancel_enabled ??
+      settingsObj?.freeCancelEnabled
+  );
+  const freeCancelEnabled = rawFreeCancelEnabled !== false;
+
+  const rawFreeCancelHours = pickOptionalNumber(
+    row.free_cancel_hours,
+    row.freeCancelHours,
+    row.cancel_window_hours,
+    settingsObj?.free_cancel_hours,
+    settingsObj?.freeCancelHours
+  );
+  const freeCancelHours =
+    rawFreeCancelHours !== null && rawFreeCancelHours > 0
+      ? Math.round(rawFreeCancelHours)
+      : 12;
+
+  const codEnabled =
+    parseOptionalBool(
+      row.cod_enabled ??
+        row.codEnabled ??
+        rawPaymentConfig?.cod_enabled ??
+        rawPaymentConfig?.codEnabled ??
+        settingsObj?.cod_enabled
+    ) !== false;
+
+  const rawMobileBankingAccounts = parseJsonIfString<unknown>(
+    row.mobile_banking_accounts ??
+      rawPaymentConfig?.mobile_banking_accounts ??
+      rawPaymentConfig?.mobileBankingAccounts ??
+      settingsObj?.mobile_banking_accounts,
+    []
+  );
+  const mobileBankingAccounts: MobileBankingAccount[] = [];
+  if (Array.isArray(rawMobileBankingAccounts)) {
+    rawMobileBankingAccounts.forEach((item, idx) => {
+      if (!item || typeof item !== "object") return;
+      const obj = item as Record<string, unknown>;
+      if (obj.enabled === false || obj.is_active === false || obj.active === false) {
+        return;
+      }
+      const provider = pickString(obj.provider, obj.name, obj.method, obj.wallet, obj.label);
+      const number = pickString(obj.number, obj.account_number, obj.phone, obj.merchant_number);
+      if (!provider || !number) return;
+      mobileBankingAccounts.push({
+        id: pickString(obj.id) || `mb-${idx + 1}`,
+        provider,
+        number,
+        accountType: pickString(obj.account_type, obj.accountType, obj.type) || undefined,
+        instruction: pickString(obj.instruction, obj.instructions, obj.note) || undefined,
+      });
+    });
+  }
+
+  // Fallback: map legacy bkash/nagad/rocket/upay columns if mobile_banking_accounts array is empty
+  if (mobileBankingAccounts.length === 0) {
+    const rocketNumber = pickString(
+      rawPaymentConfig?.rocket_number,
+      rawPaymentConfig?.rocketNumber,
+      rawPaymentConfig?.rocket,
+      row.rocket_number,
+      row.rocket,
+      settingsObj?.rocket_number
+    );
+    const upayNumber = pickString(
+      rawPaymentConfig?.upay_number,
+      rawPaymentConfig?.upayNumber,
+      rawPaymentConfig?.upay,
+      row.upay_number,
+      row.upay,
+      settingsObj?.upay_number
+    );
+    if (bkashMerchant && rawBkashFlag !== false) {
+      mobileBankingAccounts.push({
+        id: "mb-bkash",
+        provider: "bKash",
+        number: bkashMerchant,
+        accountType: pickString(rawPaymentConfig?.bkash_type, rawPaymentConfig?.bkashType) || undefined,
+        instruction: pickString(rawPaymentConfig?.bkash_instruction) || undefined,
+      });
+    }
+    if (nagadMerchant && rawNagadFlag !== false) {
+      mobileBankingAccounts.push({
+        id: "mb-nagad",
+        provider: "Nagad",
+        number: nagadMerchant,
+        accountType: pickString(rawPaymentConfig?.nagad_type, rawPaymentConfig?.nagadType) || undefined,
+        instruction: pickString(rawPaymentConfig?.nagad_instruction) || undefined,
+      });
+    }
+    if (rocketNumber) {
+      mobileBankingAccounts.push({
+        id: "mb-rocket",
+        provider: "Rocket",
+        number: rocketNumber,
+        accountType: pickString(rawPaymentConfig?.rocket_type) || undefined,
+        instruction: pickString(rawPaymentConfig?.rocket_instruction) || undefined,
+      });
+    }
+    if (upayNumber) {
+      mobileBankingAccounts.push({
+        id: "mb-upay",
+        provider: "Upay",
+        number: upayNumber,
+        accountType: pickString(rawPaymentConfig?.upay_type) || undefined,
+        instruction: pickString(rawPaymentConfig?.upay_instruction) || undefined,
+      });
+    }
+  }
+
+  const rawMobileBankingEnabled = parseOptionalBool(
+    row.mobile_banking_enabled ??
+      row.mobileBankingEnabled ??
+      rawPaymentConfig?.mobile_banking_enabled ??
+      rawPaymentConfig?.mobileBankingEnabled ??
+      settingsObj?.mobile_banking_enabled
+  );
+  const mobileBankingEnabled =
+    rawMobileBankingEnabled === true && mobileBankingAccounts.length > 0;
+
+  const rawBankAccounts = parseJsonIfString<unknown>(
+    row.bank_accounts ??
+      row.bank_payment_accounts ??
+      rawPaymentConfig?.bank_accounts ??
+      rawPaymentConfig?.bankAccounts ??
+      settingsObj?.bank_accounts,
+    []
+  );
+  const bankAccounts: BankAccountInfo[] = [];
+  if (Array.isArray(rawBankAccounts)) {
+    rawBankAccounts.forEach((item, idx) => {
+      if (!item || typeof item !== "object") return;
+      const obj = item as Record<string, unknown>;
+      if (obj.enabled === false || obj.is_active === false || obj.active === false) {
+        return;
+      }
+      const bankName = pickString(obj.bank_name, obj.bankName, obj.bank, obj.name);
+      const accountNumber = pickString(obj.account_number, obj.accountNumber, obj.number, obj.ac_no);
+      const accountName = pickString(obj.account_name, obj.accountName, obj.holder_name, obj.holder) || name;
+      if (!bankName || !accountNumber) return;
+      bankAccounts.push({
+        id: pickString(obj.id) || `bank-${idx + 1}`,
+        bankName,
+        accountName,
+        accountNumber,
+        branch: pickString(obj.branch, obj.branch_name, obj.branchName) || undefined,
+        routingNumber: pickString(obj.routing_number, obj.routingNumber, obj.routing) || undefined,
+        instruction: pickString(obj.instruction, obj.instructions, obj.note) || undefined,
+      });
+    });
+  }
+
+  const rawBankPaymentEnabled = parseOptionalBool(
+    row.bank_payment_enabled ??
+      row.bankPaymentEnabled ??
+      rawPaymentConfig?.bank_payment_enabled ??
+      rawPaymentConfig?.bankPaymentEnabled ??
+      settingsObj?.bank_payment_enabled
+  );
+  const bankPaymentEnabled =
+    rawBankPaymentEnabled === true && bankAccounts.length > 0;
+
   const paymentConfig: StorePaymentConfig = {
-    codEnabled: rawCodFlag !== undefined ? rawCodFlag : true,
+    codEnabled,
     bkashEnabled:
       rawBkashFlag !== undefined ? rawBkashFlag : Boolean(bkashMerchant),
     nagadEnabled:
@@ -1127,10 +1445,20 @@ export function normalizeSupabaseStore(
       pickString(
         rawSupportLinks?.telegram,
         rawSupportLinks?.tg,
-        rawSupportLinks?.telegram_url
+        rawSupportLinks?.telegram_url,
+        row.telegram_number,
+        rawSupportLinks?.telegram_number
       ) || undefined,
     liveChat: liveChatEnabled || undefined,
   };
+  const telegramNumber =
+    pickString(
+      row.telegram_number,
+      row.telegram,
+      rawSupportLinks?.telegram_number,
+      rawSupportLinks?.telegram,
+      settingsObj?.telegram_number
+    ) || undefined;
 
   const normalizeSectionKey = (raw: unknown): HomepageSectionKey | null => {
     if (typeof raw !== "string") return null;
@@ -1276,7 +1604,11 @@ export function normalizeSupabaseStore(
     bannerTitle,
     bannerSubtitle,
     announcementText,
+    announcementDirection,
     storeBanners,
+    heroBanners,
+    heroBannerIntervalSec,
+    customSections,
     customCategories,
     storeCategories,
     tagline,
@@ -1287,11 +1619,19 @@ export function normalizeSupabaseStore(
     address,
     bkashMerchant,
     nagadMerchant,
+    codEnabled,
+    mobileBankingEnabled,
+    mobileBankingAccounts,
+    bankPaymentEnabled,
+    bankAccounts,
+    telegramNumber,
     paymentConfig,
     deliveryInsideDhaka,
     deliveryOutsideDhaka,
     deliveryTimeInside,
     deliveryTimeOutside,
+    deliveryInsideDays,
+    deliveryOutsideDays,
     customDeliveryAreas,
     deliveryFees: {
       insideDhaka:
@@ -1299,7 +1639,12 @@ export function normalizeSupabaseStore(
       outsideDhaka:
         deliveryOutsideDhaka ?? DEFAULT_STORE_SETTINGS.deliveryFees.outsideDhaka,
     },
+    advancePaymentEnabled,
     advancePaymentDiscount,
+    advanceDiscountAmount,
+    advanceDiscountType,
+    freeCancelEnabled,
+    freeCancelHours,
     primaryColor,
     returnPolicyEnabled,
     customReturnPolicy,
@@ -1719,6 +2064,31 @@ export function normalizeSupabaseProduct(row: Record<string, unknown>): Product 
 }
 
 export function normalizeSupabaseBanner(row: Record<string, unknown>): StoreBanner {
+  const rawLinkType = pickString(
+    row.link_type,
+    row.linkType,
+    row.action_type,
+    row.target_type
+  ).toLowerCase();
+
+  let linkType: BannerLinkType | undefined;
+  if (rawLinkType === "section" || rawLinkType === "scroll") linkType = "section";
+  else if (rawLinkType === "product") linkType = "product";
+  else if (rawLinkType === "url" || rawLinkType === "link" || rawLinkType === "external" || rawLinkType === "custom_url") linkType = "url";
+  else if (rawLinkType === "category") linkType = "category";
+  else if (rawLinkType === "search") linkType = "search";
+
+  const productId = pickString(row.product_id, row.productId) || undefined;
+  const sectionKey = pickString(row.section_key, row.sectionKey, row.section_id, row.section) || undefined;
+  const customUrl = pickString(row.custom_url, row.customUrl, row.href, row.target_url, row.link_url, row.link) || undefined;
+  const linkValue = pickString(row.link_value, row.linkValue, row.target, productId, sectionKey, customUrl) || undefined;
+
+  if (!linkType) {
+    if (productId) linkType = "product";
+    else if (sectionKey) linkType = "section";
+    else if (customUrl) linkType = "url";
+  }
+
   return {
     id: String(row.id ?? ""),
     kicker: typeof row.kicker === "string" ? row.kicker : undefined,
@@ -1761,6 +2131,11 @@ export function normalizeSupabaseBanner(row: Record<string, unknown>): StoreBann
         : undefined,
     image: pickString(row.image, row.image_url, row.banner_url, row.url),
     gradient: typeof row.gradient === "string" ? row.gradient : undefined,
+    linkType,
+    linkValue,
+    productId,
+    sectionKey,
+    customUrl,
   };
 }
 
@@ -2120,12 +2495,20 @@ function mapDbPaymentMethodToUi(raw: unknown): PaymentMethod {
   const val = typeof raw === "string" ? raw.trim().toLowerCase() : "";
   if (val === "bkash" || val === "advance_bkash") return "bKash";
   if (val === "nagad" || val === "advance_nagad") return "Nagad";
+  if (val === "rocket") return "Rocket";
+  if (val === "upay") return "Upay";
+  if (val.includes("bank") || val.includes("card")) return "Bank Transfer";
+  if (val.includes("mobile")) return "Mobile Banking";
   return "COD";
 }
 
-function mapUiPaymentMethodToDb(method: PaymentMethod): "COD" | "bKash" | "Nagad" {
+function mapUiPaymentMethodToDb(method: PaymentMethod): string {
   if (method === "bKash" || method === "ADVANCE_BKASH") return "bKash";
   if (method === "Nagad" || method === "ADVANCE_NAGAD") return "Nagad";
+  if (method === "Rocket") return "Rocket";
+  if (method === "Upay") return "Upay";
+  if (method === "Bank Transfer") return "Bank Transfer";
+  if (method === "Mobile Banking") return "Mobile Banking";
   return "COD";
 }
 
@@ -2163,6 +2546,10 @@ export interface SupabaseOrderInsertPayload {
     image: string;
     variants: string | null;
     specs?: ProductSpecs;
+    unit_price?: number;
+    buying_cost?: number;
+    package_name?: string;
+    package_price?: number;
   }[];
   subtotal: number;
   delivery_charge: number;
@@ -2170,8 +2557,15 @@ export interface SupabaseOrderInsertPayload {
   promo_code?: string;
   promo_discount?: number;
   grand_total: number;
-  payment_method: "COD" | "bKash" | "Nagad";
+  payment_method: string;
   sender_phone: string;
+  delivery_division?: string;
+  delivery_district?: string;
+  delivery_upazila?: string;
+  landing_package_name?: string;
+  landing_package_qty?: number;
+  landing_package_price?: number;
+  package_discount?: number;
   delivery_address: {
     name: string;
     phone: string;
@@ -2181,8 +2575,13 @@ export interface SupabaseOrderInsertPayload {
     upazila: string;
     address: string;
     exactAddress: string;
+    delivery_area?: string;
+    delivery_zone_charge?: number;
     trx_id?: string;
     customer_id?: string;
+    payment_provider?: string;
+    sender_bank?: string;
+    sender_account_last4?: string;
   };
   status: "pending" | "Pending (12h)";
 }
@@ -2205,6 +2604,15 @@ export function buildSupabaseOrderInsertPayload(
     "";
   const cleanPromoCode = order.promo_code?.trim().toUpperCase();
   const cleanPromoDiscount = Math.max(0, Number(order.promo_discount) || 0);
+  const division =
+    order.delivery_division || order.delivery_address?.division || "";
+  const district =
+    order.delivery_district ||
+    order.delivery_address?.district ||
+    order.delivery_address?.city ||
+    "";
+  const upazila =
+    order.delivery_upazila || order.delivery_address?.upazila || "";
 
   return {
     store_id: order.store_id.trim(),
@@ -2213,10 +2621,18 @@ export function buildSupabaseOrderInsertPayload(
       product_id: item.product_id || undefined,
       title: item.name,
       price: Number(item.final_agreed_price ?? item.unit_price) || 0,
+      unit_price: Number(item.unit_price ?? item.final_agreed_price) || 0,
       quantity: Math.max(1, Number(item.quantity) || 1),
       image: item.image || "",
       variants: item.variant_label ? item.variant_label : null,
       specs: item.specs,
+      ...(item.buying_cost !== undefined
+        ? { buying_cost: Number(item.buying_cost) || 0 }
+        : {}),
+      ...(item.package_name ? { package_name: item.package_name } : {}),
+      ...(item.package_price !== undefined
+        ? { package_price: Number(item.package_price) || 0 }
+        : {}),
     })),
     subtotal: Number(order.subtotal) || 0,
     delivery_charge: Number(order.delivery_charge) || 0,
@@ -2230,19 +2646,50 @@ export function buildSupabaseOrderInsertPayload(
     grand_total: Number(order.grand_total) || 0,
     payment_method: dbPaymentMethod,
     sender_phone: customerPhone || deliveryPhone,
+    ...(division ? { delivery_division: division } : {}),
+    ...(district ? { delivery_district: district } : {}),
+    ...(upazila ? { delivery_upazila: upazila } : {}),
+    ...(order.landing_package_name
+      ? { landing_package_name: order.landing_package_name }
+      : {}),
+    ...(order.landing_package_qty !== undefined
+      ? { landing_package_qty: Math.max(1, Number(order.landing_package_qty) || 1) }
+      : {}),
+    ...(order.landing_package_price !== undefined
+      ? { landing_package_price: Math.max(0, Number(order.landing_package_price) || 0) }
+      : {}),
+    ...(order.package_discount !== undefined
+      ? { package_discount: Math.max(0, Number(order.package_discount) || 0) }
+      : {}),
     delivery_address: {
       name: order.delivery_address?.name || order.customer_name || "",
       phone: deliveryPhone || customerPhone,
-      division: order.delivery_address?.division || "",
-      district:
-        order.delivery_address?.district || order.delivery_address?.city || "",
-      city:
-        order.delivery_address?.city || order.delivery_address?.district || "",
-      upazila: order.delivery_address?.upazila || "",
+      division,
+      district,
+      city: order.delivery_address?.city || district,
+      upazila,
       address: fullAddress,
       exactAddress: fullAddress,
+      ...(order.delivery_address?.delivery_area
+        ? { delivery_area: order.delivery_address.delivery_area }
+        : {}),
+      ...(order.delivery_address?.delivery_zone_charge !== undefined
+        ? {
+            delivery_zone_charge: Math.max(
+              0,
+              Number(order.delivery_address.delivery_zone_charge) || 0
+            ),
+          }
+        : {}),
       ...(order.advance_trx_id ? { trx_id: order.advance_trx_id } : {}),
       ...(order.customer_id ? { customer_id: order.customer_id } : {}),
+      ...(order.payment_provider
+        ? { payment_provider: order.payment_provider }
+        : {}),
+      ...(order.sender_bank ? { sender_bank: order.sender_bank } : {}),
+      ...(order.sender_account_last4
+        ? { sender_account_last4: order.sender_account_last4 }
+        : {}),
     },
     status: statusOverride || "pending",
   };
@@ -2533,27 +2980,75 @@ export async function createOrderInSupabase(
 
   if (supabase) {
     try {
+      // For landing page combo orders, enrich items[0].buying_cost strictly at insert time
+      // without exposing buying cost in storefront catalog state or UI.
+      const mutablePayload: Record<string, unknown> = {
+        ...insertPayload,
+        items: insertPayload.items.map((it) => ({ ...it })),
+      };
+      if (
+        insertPayload.landing_package_name &&
+        insertPayload.items[0]?.product_id &&
+        insertPayload.items[0]?.buying_cost === undefined
+      ) {
+        try {
+          const { data: prodRow } = await supabase
+            .from("products")
+            .select("*")
+            .eq("id", insertPayload.items[0].product_id)
+            .maybeSingle();
+          if (prodRow && typeof prodRow === "object") {
+            const p = prodRow as Record<string, unknown>;
+            const bc = pickOptionalNumber(
+              p.buying_cost,
+              p.buying_price,
+              p.cost_price,
+              p.purchase_price
+            );
+            if (bc !== null && bc >= 0) {
+              const itemsArr = mutablePayload.items as Record<string, unknown>[];
+              if (itemsArr[0]) {
+                itemsArr[0].buying_cost = bc;
+              }
+            }
+          }
+        } catch {
+          // Non-blocking if products row is restricted
+        }
+      }
+
+      const optionalCols = [
+        "promo_code",
+        "promo_discount",
+        "delivery_division",
+        "delivery_district",
+        "delivery_upazila",
+        "landing_package_name",
+        "landing_package_qty",
+        "landing_package_price",
+        "package_discount",
+      ];
+
       let { data, error } = await supabase
         .from("orders")
-        .insert([insertPayload])
+        .insert([mutablePayload])
         .select("*");
 
-      if (
-        error &&
-        insertPayload.promo_code &&
-        /promo_code|promo_discount/i.test(error.message || "")
-      ) {
-        const {
-          promo_code: _omitCode,
-          promo_discount: _omitDiscount,
-          ...fallbackPayload
-        } = insertPayload;
+      let retryCount = 0;
+      while (error && retryCount < optionalCols.length) {
+        const msg = String(error.message || "");
+        const missingCol = optionalCols.find(
+          (col) => col in mutablePayload && new RegExp(`\\b${col}\\b`, "i").test(msg)
+        );
+        if (!missingCol) break;
+        delete mutablePayload[missingCol];
         const retry = await supabase
           .from("orders")
-          .insert([fallbackPayload])
+          .insert([mutablePayload])
           .select("*");
         data = retry.data;
         error = retry.error;
+        retryCount += 1;
       }
 
       if (error) {
@@ -2582,7 +3077,9 @@ export async function createOrderInSupabase(
           : {
               ...order,
               order_code: insertPayload.order_code,
-              payment_method: insertPayload.payment_method,
+              payment_method: mapDbPaymentMethodToUi(
+                insertPayload.payment_method
+              ),
               sender_phone: insertPayload.sender_phone,
               status: "Pending (12h Window)",
             },
@@ -2626,7 +3123,9 @@ export async function createOrderInSupabase(
         : {
             ...order,
             order_code: insertPayload.order_code,
-            payment_method: insertPayload.payment_method,
+            payment_method: mapDbPaymentMethodToUi(
+              insertPayload.payment_method
+            ),
             sender_phone: insertPayload.sender_phone,
             status: "Pending (12h Window)",
           },
@@ -4861,6 +5360,42 @@ function normalizeLandingPagePackages(raw: unknown): LandingPagePackage[] {
         obj.original_price
       );
       const qty = pickOptionalNumber(obj.quantity, obj.qty);
+      const rawFreeDelivery = obj.free_delivery ?? obj.freeDelivery;
+      const freeDelivery =
+        rawFreeDelivery === true ||
+        (typeof rawFreeDelivery === "string" &&
+          ["true", "1", "yes"].includes(rawFreeDelivery.trim().toLowerCase()));
+      const insideDhakaFee = pickOptionalNumber(
+        obj.inside_dhaka_fee,
+        obj.insideDhakaFee,
+        obj.delivery_inside_dhaka
+      );
+      const outsideDhakaFee = pickOptionalNumber(
+        obj.outside_dhaka_fee,
+        obj.outsideDhakaFee,
+        obj.delivery_outside_dhaka
+      );
+      const rawCustomZones = parseJsonIfString<unknown>(
+        obj.custom_zones ?? obj.customZones,
+        []
+      );
+      const customZones: LandingPageCustomZone[] = [];
+      if (Array.isArray(rawCustomZones)) {
+        rawCustomZones.forEach((z, zIdx) => {
+          if (!z || typeof z !== "object") return;
+          const zo = z as Record<string, unknown>;
+          const zName = pickString(zo.name, zo.area, zo.label, zo.title);
+          const zFee = pickOptionalNumber(zo.fee, zo.charge, zo.price, zo.amount);
+          if (zName && zFee !== null && zFee >= 0) {
+            customZones.push({
+              id: pickString(zo.id) || `pkg-${idx + 1}-zone-${zIdx + 1}`,
+              name: zName,
+              fee: zFee,
+            });
+          }
+        });
+      }
+
       list.push({
         id: pickString(obj.id) || `pkg-${idx + 1}`,
         title,
@@ -4870,6 +5405,10 @@ function normalizeLandingPagePackages(raw: unknown): LandingPagePackage[] {
           compareAt !== null && compareAt > price ? compareAt : undefined,
         badge: pickString(obj.badge, obj.tag, obj.highlight) || undefined,
         quantity: qty !== null && qty >= 1 ? Math.round(qty) : 1,
+        free_delivery: freeDelivery || undefined,
+        inside_dhaka_fee: insideDhakaFee !== null && insideDhakaFee >= 0 ? insideDhakaFee : null,
+        outside_dhaka_fee: outsideDhakaFee !== null && outsideDhakaFee >= 0 ? outsideDhakaFee : null,
+        custom_zones: customZones.length > 0 ? customZones : undefined,
       });
     }
   });
@@ -5705,6 +6244,62 @@ export async function incrementPromoCodeUsageInSupabase(
   } catch {
     // Non-blocking: never fail checkout if used_count update is restricted
   }
+}
+
+const PLATFORM_AI_LOGO_CACHE_KEY = "vexiso_platform_ai_logo_url";
+
+export function readCachedPlatformAiLogoUrl(): string | null {
+  try {
+    const val = localStorage.getItem(PLATFORM_AI_LOGO_CACHE_KEY);
+    return val && val.trim() ? val.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchPlatformAiLogoUrl(): Promise<string | null> {
+  if (supabase) {
+    try {
+      const { data, error } = await supabase
+        .from("platform_settings")
+        .select("ai_logo_url")
+        .limit(1)
+        .maybeSingle();
+      if (!error && data && typeof data === "object") {
+        const raw = pickString((data as Record<string, unknown>).ai_logo_url);
+        if (raw) {
+          try {
+            localStorage.setItem(PLATFORM_AI_LOGO_CACHE_KEY, raw);
+          } catch {
+            // ignore storage errors
+          }
+          return raw;
+        }
+      }
+    } catch {
+      // fall through to API proxy
+    }
+  }
+
+  try {
+    const res = await fetch("/api/platform-settings", { cache: "no-store" });
+    if (res.ok) {
+      const payload = (await res.json()) as { ai_logo_url?: string | null };
+      const raw = typeof payload.ai_logo_url === "string" ? payload.ai_logo_url.trim() : "";
+      if (raw) {
+        try {
+          localStorage.setItem(PLATFORM_AI_LOGO_CACHE_KEY, raw);
+        } catch {
+          // ignore
+        }
+        return raw;
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  return readCachedPlatformAiLogoUrl();
 }
 
 

@@ -617,10 +617,74 @@ async function startServer() {
       return;
     }
     try {
-      const { data, error } = await supabase
+      const payloadToInsert: Record<string, unknown> = {
+        ...order,
+        items: Array.isArray(order.items)
+          ? order.items.map((it: Record<string, unknown>) => ({ ...it }))
+          : [],
+      };
+      const itemsArr = payloadToInsert.items as Record<string, unknown>[];
+      if (
+        payloadToInsert.landing_package_name &&
+        itemsArr[0] &&
+        typeof itemsArr[0].product_id === "string" &&
+        itemsArr[0].product_id.trim() &&
+        itemsArr[0].buying_cost === undefined
+      ) {
+        try {
+          const { data: prodRow } = await supabase
+            .from("products")
+            .select("*")
+            .eq("id", itemsArr[0].product_id.trim())
+            .maybeSingle();
+          if (prodRow && typeof prodRow === "object") {
+            const p = prodRow as Record<string, unknown>;
+            const rawCost =
+              p.buying_cost ?? p.buying_price ?? p.cost_price ?? p.purchase_price;
+            const parsedCost = Number(rawCost);
+            if (Number.isFinite(parsedCost) && parsedCost >= 0) {
+              itemsArr[0].buying_cost = parsedCost;
+            }
+          }
+        } catch {
+          // non-blocking
+        }
+      }
+
+      const optionalCols = [
+        "promo_code",
+        "promo_discount",
+        "delivery_division",
+        "delivery_district",
+        "delivery_upazila",
+        "landing_package_name",
+        "landing_package_qty",
+        "landing_package_price",
+        "package_discount",
+      ];
+
+      let { data, error } = await supabase
         .from("orders")
-        .insert([order])
+        .insert([payloadToInsert])
         .select("*");
+
+      let retryCount = 0;
+      while (error && retryCount < optionalCols.length) {
+        const msg = String(error.message || "");
+        const missingCol = optionalCols.find(
+          (col) => col in payloadToInsert && new RegExp(`\\b${col}\\b`, "i").test(msg)
+        );
+        if (!missingCol) break;
+        delete payloadToInsert[missingCol];
+        const retry = await supabase
+          .from("orders")
+          .insert([payloadToInsert])
+          .select("*");
+        data = retry.data;
+        error = retry.error;
+        retryCount += 1;
+      }
+
       if (error) {
         res.status(400).json({
           ok: false,
@@ -1938,6 +2002,114 @@ RULES:
       console.error("Image search API error:", err);
       res.status(502).json({
         error: "Visual search service unavailable.",
+      });
+    }
+  });
+
+  // Platform Settings Endpoint (fetches cached AI Assistant logo URL)
+  app.get("/api/platform-settings", async (_req, res) => {
+    setNoCacheHeaders(res);
+    const supabase = getServerSupabase();
+    if (!supabase) {
+      res.json({ ai_logo_url: null, connected: false });
+      return;
+    }
+    try {
+      const { data, error } = await supabase
+        .from("platform_settings")
+        .select("ai_logo_url")
+        .limit(1)
+        .maybeSingle();
+      if (error || !data) {
+        res.json({ ai_logo_url: null, connected: true });
+        return;
+      }
+      const aiLogoUrl =
+        typeof (data as Record<string, unknown>).ai_logo_url === "string"
+          ? ((data as Record<string, unknown>).ai_logo_url as string).trim()
+          : null;
+      res.json({ ai_logo_url: aiLogoUrl || null, connected: true });
+    } catch {
+      res.json({ ai_logo_url: null, connected: true });
+    }
+  });
+
+  // Isolated Customer AI Shopping Assistant Gateway Proxy (ZERO fake AI replies)
+  app.post("/api/ai-assistant", async (req, res) => {
+    setNoCacheHeaders(res);
+    const { role, store_id, message, history, language } = (req.body || {}) as {
+      role?: string;
+      store_id?: string;
+      message?: string;
+      history?: Array<{ role: string; content: string }>;
+      language?: string;
+    };
+
+    if (!store_id || typeof store_id !== "string" || !store_id.trim()) {
+      res.status(400).json({
+        ok: false,
+        error: "Missing active store_id.",
+      });
+      return;
+    }
+    if (!message || typeof message !== "string" || !message.trim()) {
+      res.status(400).json({
+        ok: false,
+        error: "Message is required.",
+      });
+      return;
+    }
+
+    const gatewayUrl = (
+      process.env.VEXISO_AI_GATEWAY_URL ||
+      process.env.AI_ASSISTANT_EDGE_FUNCTION_URL ||
+      ""
+    ).trim();
+
+    if (!gatewayUrl) {
+      res.status(503).json({
+        ok: false,
+        notDeployed: true,
+        error:
+          language === "bn"
+            ? "এআই অ্যাসিস্ট্যান্ট লাইভ গেটওয়ে এখনো ডিপ্লয় করা হয়নি। অনুগ্রহ করে পরে আবার চেষ্টা করুন অথবা Account → Settings → Help & Support থেকে Live Chat ব্যবহার করুন।"
+            : "The live AI Assistant gateway Edge Function is not deployed yet. Please try again later or use Live Chat inside Account → Settings → Help & Support.",
+      });
+      return;
+    }
+
+    try {
+      const upstream = await fetch(gatewayUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(process.env.VEXISO_AI_GATEWAY_KEY
+            ? { Authorization: `Bearer ${process.env.VEXISO_AI_GATEWAY_KEY}` }
+            : {}),
+        },
+        body: JSON.stringify({
+          role: role === "customer" ? "customer" : "customer",
+          store_id: store_id.trim(),
+          message: message.trim(),
+          history: Array.isArray(history) ? history.slice(-12) : [],
+          language: language === "bn" ? "bn" : "en",
+        }),
+      });
+      const data = await upstream.json().catch(() => ({}));
+      if (!upstream.ok) {
+        res.status(upstream.status).json({
+          ok: false,
+          error:
+            (data && typeof data.error === "string" && data.error) ||
+            "AI Assistant gateway returned an error.",
+        });
+        return;
+      }
+      res.json({ ok: true, ...data });
+    } catch {
+      res.status(502).json({
+        ok: false,
+        error: "Could not reach AI Assistant gateway service.",
       });
     }
   });

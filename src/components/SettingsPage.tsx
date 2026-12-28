@@ -16,6 +16,11 @@ import {
   BellRing,
   Trash2,
   Loader2,
+  Sun,
+  Moon,
+  Monitor,
+  MessageCircle,
+  Send,
 } from "lucide-react";
 import { BD_DIVISIONS, BD_LOCATIONS } from "../data/bdLocations";
 import { CustomerAddress, CustomerUser, StoreInfo } from "../types/store";
@@ -28,7 +33,9 @@ import {
 import { uploadAvatarImageToSupabase } from "../lib/supabase";
 import { AppLanguage, getTranslations } from "../utils/i18n";
 import { useModalHistoryLayer } from "../lib/navigationStack";
+import { StoreThemeMode } from "../lib/theme";
 import SearchableSelect from "./SearchableSelect";
+import WhiteSelectSheet, { WhiteSelectOption } from "./WhiteSelectSheet";
 
 export interface NotificationPrefs {
   orderUpdates: boolean;
@@ -51,12 +58,14 @@ interface SettingsPageProps {
   currentUser: CustomerUser | null;
   avatarUrl: string | null;
   language: AppLanguage;
+  themeMode: StoreThemeMode;
   notificationPrefs: NotificationPrefs;
   initialSection?: SettingsSection;
   activeSection?: SettingsSection;
   onSelectSection?: (section: SettingsSection) => void;
   onUpdateAvatar: (dataUrl: string) => void;
   onChangeLanguage: (lang: AppLanguage) => void;
+  onChangeThemeMode: (mode: StoreThemeMode) => void;
   onUpdateNotificationPrefs: (prefs: NotificationPrefs) => void;
   onTriggerTestNotification: (prefKey: keyof NotificationPrefs) => void;
   onUpdateProfile: (updates: {
@@ -69,6 +78,8 @@ interface SettingsPageProps {
   onLogout: () => void;
   onDeleteAccountAndData?: () => Promise<{ ok: boolean; errorMessage?: string }>;
   onOpenAuth: (tab?: "login" | "register") => void;
+  onOpenLiveChat?: () => void;
+  unreadChatCount?: number;
   onBack: () => void;
 }
 
@@ -83,12 +94,14 @@ export default function SettingsPage({
   currentUser,
   avatarUrl,
   language,
+  themeMode,
   notificationPrefs,
   initialSection = null,
   activeSection: controlledActiveSection,
   onSelectSection,
   onUpdateAvatar,
   onChangeLanguage,
+  onChangeThemeMode,
   onUpdateNotificationPrefs,
   onTriggerTestNotification,
   onUpdateProfile,
@@ -97,6 +110,8 @@ export default function SettingsPage({
   onLogout,
   onDeleteAccountAndData,
   onOpenAuth,
+  onOpenLiveChat,
+  unreadChatCount = 0,
   onBack,
 }: SettingsPageProps) {
   const t = getTranslations(language);
@@ -113,6 +128,38 @@ export default function SettingsPage({
     setInternalActiveSection(next);
     onSelectSection?.(next);
   };
+
+  const [appearanceSheetOpen, setAppearanceSheetOpen] = useState(false);
+
+  const appearanceOptions: WhiteSelectOption<StoreThemeMode>[] = [
+    {
+      value: "light",
+      label: language === "bn" ? "লাইট মোড" : "Light Mode",
+      description:
+        language === "bn" ? "উজ্জ্বল সাদা থিম" : "Clean bright storefront theme",
+    },
+    {
+      value: "dark",
+      label: language === "bn" ? "ডার্ক মোড" : "Dark Mode",
+      description:
+        language === "bn" ? "চোখের আরামের জন্য গাঢ় থিম" : "Low-glare dark interface",
+    },
+    {
+      value: "system",
+      label: language === "bn" ? "সিস্টেম ডিফল্ট" : "System Default",
+      description:
+        language === "bn"
+          ? "আপনার ডিভাইসের থিম অনুসরণ করবে"
+          : "Match your device appearance",
+    },
+  ];
+
+  const activeAppearanceLabel =
+    appearanceOptions.find((opt) => opt.value === themeMode)?.label ||
+    (language === "bn" ? "সিস্টেম ডিফল্ট" : "System Default");
+
+  const AppearanceIcon =
+    themeMode === "dark" ? Moon : themeMode === "light" ? Sun : Monitor;
 
   // Account Info form
   const [fullName, setFullName] = useState(currentUser?.fullName || "");
@@ -913,62 +960,142 @@ export default function SettingsPage({
     }
 
     if (activeSection === "policies") {
+      const rawTg = (
+        store.telegramNumber ||
+        store.supportLinks?.telegram ||
+        ""
+      ).trim();
+      const tgHref = (() => {
+        if (!rawTg) return null;
+        const lower = rawTg.toLowerCase();
+        if (lower.startsWith("javascript:") || lower.startsWith("data:")) {
+          return null;
+        }
+        if (lower.startsWith("https://") || lower.startsWith("http://")) {
+          return rawTg;
+        }
+        const digitsOnly = rawTg.replace(/[^\d]/g, "");
+        if (/^[\d\s+\-()]+$/.test(rawTg) && digitsOnly.length >= 10) {
+          const intl = digitsOnly.startsWith("880")
+            ? digitsOnly
+            : digitsOnly.startsWith("01")
+            ? `88${digitsOnly}`
+            : digitsOnly;
+          return `https://t.me/+${intl}`;
+        }
+        const handle = rawTg.replace(/^@+/, "");
+        return handle ? `https://t.me/${handle}` : null;
+      })();
+
       return (
-        <section className="bg-white rounded-xl border border-zinc-200/80 divide-y divide-zinc-100">
-          <div className="p-4 space-y-1">
-            <h3 className="text-sm font-bold text-zinc-950">
-              {t.freeCancelTitle}
-            </h3>
-            <p className="text-xs text-zinc-600 leading-relaxed">
-              {t.freeCancelDesc}
-            </p>
-          </div>
-          {(store.deliveryInsideDhaka !== null ||
-            store.deliveryOutsideDhaka !== null) && (
-            <div className="p-4 space-y-1">
+        <div className="space-y-3.5">
+          {/* Live Chat & Direct Support Card */}
+          <section className="bg-white rounded-xl border border-zinc-200/80 p-4 space-y-3">
+            <div>
               <h3 className="text-sm font-bold text-zinc-950">
-                {t.nationwideDelivery} & {t.advanceDiscountTitle}
+                {language === "bn" ? "সাহায্য ও লাইভ চ্যাট" : "Help & Support"}
               </h3>
-              <p className="text-xs text-zinc-600 leading-relaxed">
-                {[
-                  store.deliveryInsideDhaka !== null
-                    ? language === "bn"
-                      ? `ঢাকার ভেতরে ${formatTaka(store.deliveryInsideDhaka)}`
-                      : `Inside Dhaka ${formatTaka(store.deliveryInsideDhaka)}`
-                    : null,
-                  store.deliveryOutsideDhaka !== null
-                    ? language === "bn"
-                      ? `ঢাকার বাইরে ${formatTaka(store.deliveryOutsideDhaka)}`
-                      : `Outside Dhaka ${formatTaka(store.deliveryOutsideDhaka)}`
-                    : null,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-                . {t.advanceDiscountDesc}
+              <p className="text-xs text-zinc-500 mt-0.5">
+                {language === "bn"
+                  ? "যেকোনো প্রশ্ন বা অর্ডারের সহায়তার জন্য সরাসরি আমাদের সাথে কথা বলুন।"
+                  : "Chat directly with the seller for order help or product questions."}
               </p>
             </div>
-          )}
-          {(store.whatsappNumber || store.supportEmail || store.address) && (
-            <div className="p-4 space-y-1">
-              <h3 className="text-sm font-bold text-zinc-950">
-                {t.customerCare}
-              </h3>
-              {store.whatsappNumber && (
-                <p className="text-xs text-zinc-600 font-mono">
-                  WhatsApp: {store.whatsappNumber}
-                </p>
+
+            <div className="flex flex-wrap gap-2">
+              {onOpenLiveChat && (
+                <button
+                  type="button"
+                  onClick={onOpenLiveChat}
+                  className="inline-flex items-center gap-2 h-10 px-4 rounded-lg bg-brand hover:bg-brand-hover text-brand-fg text-xs sm:text-sm font-bold transition-colors cursor-pointer"
+                >
+                  <MessageCircle className="w-4 h-4 shrink-0" />
+                  <span>
+                    {language === "bn" ? "লাইভ চ্যাট খুলুন" : "Open Live Chat"}
+                  </span>
+                  {unreadChatCount > 0 && (
+                    <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-white text-zinc-950 text-[10px] font-bold inline-flex items-center justify-center tabular-nums">
+                      {unreadChatCount > 99 ? "99+" : unreadChatCount}
+                    </span>
+                  )}
+                </button>
               )}
-              {store.supportEmail && (
-                <p className="text-xs text-zinc-600">
-                  Email: {store.supportEmail}
-                </p>
-              )}
-              {store.address && (
-                <p className="text-xs text-zinc-600">{store.address}</p>
+
+              {tgHref && (
+                <a
+                  href={tgHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 h-10 px-4 rounded-lg border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-700 text-xs sm:text-sm font-semibold transition-colors"
+                >
+                  <Send className="w-3.5 h-3.5 shrink-0" />
+                  <span>Telegram</span>
+                </a>
               )}
             </div>
-          )}
-        </section>
+          </section>
+
+          <section className="bg-white rounded-xl border border-zinc-200/80 divide-y divide-zinc-100">
+            {store.freeCancelEnabled !== false && (
+              <div className="p-4 space-y-1">
+                <h3 className="text-sm font-bold text-zinc-950">
+                  {language === "bn"
+                    ? `${store.freeCancelHours ?? 12} ঘণ্টা ফ্রি অর্ডার বাতিল`
+                    : `${store.freeCancelHours ?? 12}-Hour Free Cancellation`}
+                </h3>
+                <p className="text-xs text-zinc-600 leading-relaxed">
+                  {language === "bn"
+                    ? `অর্ডার করার ${store.freeCancelHours ?? 12} ঘণ্টার মধ্যে বিনামূল্যে বাতিল করা যাবে।`
+                    : `Cancel your order free of charge within ${store.freeCancelHours ?? 12} hours of placing it.`}
+                </p>
+              </div>
+            )}
+            {(store.deliveryInsideDhaka !== null ||
+              store.deliveryOutsideDhaka !== null) && (
+              <div className="p-4 space-y-1">
+                <h3 className="text-sm font-bold text-zinc-950">
+                  {t.nationwideDelivery}
+                </h3>
+                <p className="text-xs text-zinc-600 leading-relaxed">
+                  {[
+                    store.deliveryInsideDhaka !== null
+                      ? language === "bn"
+                        ? `ঢাকার ভেতরে ${formatTaka(store.deliveryInsideDhaka)}`
+                        : `Inside Dhaka ${formatTaka(store.deliveryInsideDhaka)}`
+                      : null,
+                    store.deliveryOutsideDhaka !== null
+                      ? language === "bn"
+                        ? `ঢাকার বাইরে ${formatTaka(store.deliveryOutsideDhaka)}`
+                        : `Outside Dhaka ${formatTaka(store.deliveryOutsideDhaka)}`
+                      : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </p>
+              </div>
+            )}
+            {(store.whatsappNumber || store.supportEmail || store.address) && (
+              <div className="p-4 space-y-1">
+                <h3 className="text-sm font-bold text-zinc-950">
+                  {t.customerCare}
+                </h3>
+                {store.whatsappNumber && (
+                  <p className="text-xs text-zinc-600 font-mono">
+                    WhatsApp: {store.whatsappNumber}
+                  </p>
+                )}
+                {store.supportEmail && (
+                  <p className="text-xs text-zinc-600">
+                    Email: {store.supportEmail}
+                  </p>
+                )}
+                {store.address && (
+                  <p className="text-xs text-zinc-600">{store.address}</p>
+                )}
+              </div>
+            )}
+          </section>
+        </div>
       );
     }
 
@@ -1014,13 +1141,20 @@ export default function SettingsPage({
     {
       id: "policies",
       icon: HelpCircle,
-      title: t.policiesHelp,
-      subtitle: t.policiesHelpSub,
+      title: language === "bn" ? "সাহায্য ও সাপোর্ট" : "Help & Support",
+      subtitle:
+        unreadChatCount > 0
+          ? language === "bn"
+            ? `লাইভ চ্যাট (${unreadChatCount} নতুন) ও নীতিমালা`
+            : `Live Chat (${unreadChatCount} new) & policies`
+          : language === "bn"
+          ? "লাইভ চ্যাট, টেলিগ্রাম ও নীতিমালা"
+          : "Live Chat, Telegram & store policies",
     },
   ];
 
   return (
-    <main className="w-full max-w-3xl mx-auto px-3 sm:px-5 pt-4 sm:pt-6 pb-24 sm:pb-16 space-y-4 overflow-x-clip">
+    <main className="w-full max-w-3xl mx-auto px-3 sm:px-5 pt-4 sm:pt-6 pb-24 sm:pb-16 min-h-[65dvh] space-y-4 overflow-x-clip">
       {/* Top Bar */}
       <div className="bg-white rounded-xl border border-zinc-200/80 px-4 py-3 flex items-center gap-3">
         <button
@@ -1052,27 +1186,51 @@ export default function SettingsPage({
             {menuRows.map((row) => {
               const Icon = row.icon;
               return (
-                <button
-                  key={row.id}
-                  type="button"
-                  onClick={() => setActiveSection(row.id)}
-                  className="w-full px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-brand/10 transition-colors text-left"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span className="w-9 h-9 rounded-lg bg-[#f5f5f5] text-zinc-700 flex items-center justify-center shrink-0">
-                      <Icon className="w-4 h-4 text-brand" />
-                    </span>
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-zinc-900">
-                        {row.title}
-                      </p>
-                      <p className="text-xs text-zinc-500 truncate">
-                        {row.subtitle}
-                      </p>
+                <React.Fragment key={row.id}>
+                  <button
+                    type="button"
+                    onClick={() => setActiveSection(row.id)}
+                    className="w-full px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-brand/10 transition-colors text-left"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span className="w-9 h-9 rounded-lg bg-[#f5f5f5] text-zinc-700 flex items-center justify-center shrink-0">
+                        <Icon className="w-4 h-4 text-brand" />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-zinc-900">
+                          {row.title}
+                        </p>
+                        <p className="text-xs text-zinc-500 truncate">
+                          {row.subtitle}
+                        </p>
+                      </div>
                     </div>
-                  </div>
-                  <ChevronRight className="w-4 h-4 text-zinc-400 shrink-0" />
-                </button>
+                    <ChevronRight className="w-4 h-4 text-zinc-400 shrink-0" />
+                  </button>
+
+                  {row.id === "language" && (
+                    <button
+                      type="button"
+                      onClick={() => setAppearanceSheetOpen(true)}
+                      className="w-full px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-brand/10 transition-colors text-left"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span className="w-9 h-9 rounded-lg bg-[#f5f5f5] text-zinc-700 flex items-center justify-center shrink-0">
+                          <AppearanceIcon className="w-4 h-4 text-brand" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-zinc-900">
+                            {language === "bn" ? "অ্যাপিয়ারেন্স" : "Appearance"}
+                          </p>
+                          <p className="text-xs text-zinc-500 truncate">
+                            {activeAppearanceLabel}
+                          </p>
+                        </div>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-zinc-400 shrink-0" />
+                    </button>
+                  )}
+                </React.Fragment>
               );
             })}
           </div>
@@ -1179,6 +1337,15 @@ export default function SettingsPage({
           </div>
         </div>
       )}
+
+      <WhiteSelectSheet<StoreThemeMode>
+        isOpen={appearanceSheetOpen}
+        title={language === "bn" ? "অ্যাপিয়ারেন্স (থিম)" : "Appearance"}
+        value={themeMode}
+        options={appearanceOptions}
+        onSelect={(mode) => onChangeThemeMode(mode)}
+        onClose={() => setAppearanceSheetOpen(false)}
+      />
     </main>
   );
 }

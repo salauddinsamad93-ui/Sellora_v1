@@ -23,6 +23,7 @@ import {
   Product,
   ProductReview,
   ProductVariant,
+  StoreInfo,
   VariantTreeGroup,
   VariantTreeOption,
 } from "../types/store";
@@ -67,6 +68,7 @@ interface ProductDetailPageProps {
   onFindSimilar: (product: Product) => void;
   onOpenProduct: (product: Product) => void;
   onQuickAdd: (product: Product) => void;
+  store?: StoreInfo;
   returnPolicyEnabled?: boolean;
 }
 
@@ -100,6 +102,7 @@ export default function ProductDetailPage({
   onFindSimilar,
   onOpenProduct,
   onQuickAdd,
+  store,
   returnPolicyEnabled = false,
 }: ProductDetailPageProps) {
   const t = getTranslations(language);
@@ -881,54 +884,150 @@ export default function ProductDetailPage({
               {t.deliveryAndPayment}
             </p>
 
-            <div className="flex items-start gap-2.5">
-              <Truck className="w-4 h-4 text-brand shrink-0 mt-0.5" />
-              <div className="min-w-0">
-                <p className="font-semibold text-zinc-900">
-                  {t.nationwideDelivery}
-                </p>
-                <p className="text-zinc-600 mt-0.5 tabular-nums">
-                  {t.insideDhakaFee}
-                </p>
-                <p className="text-zinc-600 tabular-nums">
-                  {t.outsideDhakaFee}
-                </p>
-              </div>
-            </div>
+            {(() => {
+              const insideFee = store?.deliveryInsideDhaka ?? null;
+              const outsideFee = store?.deliveryOutsideDhaka ?? null;
+              const insideDays =
+                store?.deliveryInsideDays || store?.deliveryTimeInside || "";
+              const outsideDays =
+                store?.deliveryOutsideDays || store?.deliveryTimeOutside || "";
+              const hasDeliveryInfo =
+                insideFee !== null ||
+                outsideFee !== null ||
+                Boolean(insideDays) ||
+                Boolean(outsideDays);
 
-            <div className="border-t border-zinc-200/80 pt-3 flex items-start gap-2.5">
-              <Wallet className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
-              <div className="min-w-0">
-                <p className="font-semibold text-emerald-800 tabular-nums">
-                  {t.advanceDiscountTitle}
-                </p>
-                <p className="text-zinc-600 mt-0.5">{t.advanceDiscountDesc}</p>
-              </div>
-            </div>
+              const showAdvanceRow = Boolean(
+                store?.advancePaymentEnabled === true &&
+                  (store?.advanceDiscountAmount ?? 0) > 0
+              );
+              const advanceAmount = store?.advanceDiscountAmount ?? 0;
+              const advanceLabel =
+                store?.advanceDiscountType === "percent"
+                  ? `${advanceAmount}%`
+                  : formatTaka(advanceAmount);
+              const enabledWallets = [
+                store?.paymentConfig?.bkashEnabled || store?.bkashMerchant
+                  ? "bKash"
+                  : null,
+                store?.paymentConfig?.nagadEnabled || store?.nagadMerchant
+                  ? "Nagad"
+                  : null,
+              ].filter(Boolean) as string[];
 
-            <div className="border-t border-zinc-200/80 pt-3 flex items-start gap-2.5">
-              <ShieldCheck className="w-4 h-4 text-zinc-700 shrink-0 mt-0.5" />
-              <div className="min-w-0">
-                <p className="font-semibold text-zinc-900">
-                  {t.freeCancelTitle}
-                </p>
-                <p className="text-zinc-600 mt-0.5">{t.freeCancelDesc}</p>
-              </div>
-            </div>
+              const showFreeCancel = store
+                ? store.freeCancelEnabled !== false
+                : false;
+              const freeCancelHours = store?.freeCancelHours ?? 12;
 
-            {returnPolicyEnabled && (
-              <div className="border-t border-zinc-200/80 pt-3 flex items-start gap-2.5">
-                <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
-                <div className="min-w-0">
-                  <p className="font-semibold text-zinc-900">
-                    {t.returnEligibleBadgeTitle}
-                  </p>
-                  <p className="text-zinc-600 mt-0.5">
-                    {t.returnEligibleBadgeDesc}
-                  </p>
-                </div>
-              </div>
-            )}
+              const showReturnProtection =
+                store?.returnPolicyEnabled === true || returnPolicyEnabled;
+
+              return (
+                <>
+                  {hasDeliveryInfo && (
+                    <div className="flex items-start gap-2.5">
+                      <Truck className="w-4 h-4 text-brand shrink-0 mt-0.5" />
+                      <div className="min-w-0 space-y-0.5">
+                        <p className="font-semibold text-zinc-900">
+                          {t.nationwideDelivery}
+                        </p>
+                        {(insideFee !== null || insideDays) && (
+                          <p className="text-zinc-600 tabular-nums">
+                            {language === "bn" ? "ঢাকার ভেতরে" : "Inside Dhaka"}
+                            {insideFee !== null
+                              ? `: ${formatTaka(insideFee)}`
+                              : ""}
+                            {insideDays ? ` (${insideDays})` : ""}
+                          </p>
+                        )}
+                        {(outsideFee !== null || outsideDays) && (
+                          <p className="text-zinc-600 tabular-nums">
+                            {language === "bn"
+                              ? "ঢাকার বাইরে"
+                              : "Outside Dhaka"}
+                            {outsideFee !== null
+                              ? `: ${formatTaka(outsideFee)}`
+                              : ""}
+                            {outsideDays ? ` (${outsideDays})` : ""}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {showAdvanceRow && (
+                    <div
+                      className={`${
+                        hasDeliveryInfo
+                          ? "border-t border-zinc-200/80 pt-3"
+                          : ""
+                      } flex items-start gap-2.5`}
+                    >
+                      <Wallet className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                      <div className="min-w-0">
+                        <p className="font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                          {language === "bn"
+                            ? `অগ্রিম পেমেন্টে ${advanceLabel} ছাড়`
+                            : `${advanceLabel} Advance Payment Discount`}
+                        </p>
+                        {enabledWallets.length > 0 && (
+                          <p className="text-zinc-600 mt-0.5">
+                            {language === "bn"
+                              ? `${enabledWallets.join(" / ")} এর মাধ্যমে অগ্রিম পেমেন্টে প্রযোজ্য।`
+                              : `Available via ${enabledWallets.join(" / ")}.`}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {showFreeCancel && (
+                    <div
+                      className={`${
+                        hasDeliveryInfo || showAdvanceRow
+                          ? "border-t border-zinc-200/80 pt-3"
+                          : ""
+                      } flex items-start gap-2.5`}
+                    >
+                      <ShieldCheck className="w-4 h-4 text-zinc-700 shrink-0 mt-0.5" />
+                      <div className="min-w-0">
+                        <p className="font-semibold text-zinc-900">
+                          {language === "bn"
+                            ? `${freeCancelHours} ঘণ্টা ফ্রি অর্ডার বাতিল`
+                            : `${freeCancelHours}-Hour Free Cancellation`}
+                        </p>
+                        <p className="text-zinc-600 mt-0.5">
+                          {language === "bn"
+                            ? `অর্ডার করার ${freeCancelHours} ঘণ্টার মধ্যে বিনামূল্যে বাতিল করা যাবে।`
+                            : `Cancel your order free of charge within ${freeCancelHours} hours of placing it.`}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
+                  {showReturnProtection && (
+                    <div
+                      className={`${
+                        hasDeliveryInfo || showAdvanceRow || showFreeCancel
+                          ? "border-t border-zinc-200/80 pt-3"
+                          : ""
+                      } flex items-start gap-2.5`}
+                    >
+                      <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                      <div className="min-w-0">
+                        <p className="font-semibold text-zinc-900">
+                          {t.returnEligibleBadgeTitle}
+                        </p>
+                        <p className="text-zinc-600 mt-0.5">
+                          {t.returnEligibleBadgeDesc}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+                </>
+              );
+            })()}
 
             {product.warranty && (
               <div className="border-t border-zinc-200/80 pt-3 flex items-start gap-2.5">

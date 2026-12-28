@@ -1,25 +1,15 @@
 import React from "react";
 import { X, Minus, Plus, Trash2, ShoppingCart, ArrowRight } from "lucide-react";
-import { ALL_DISTRICTS } from "../data/bdLocations";
 import { CartItem, StoreInfo } from "../types/store";
-import {
-  calculateDeliveryFee,
-  formatTaka,
-  isInsideDhaka,
-} from "../utils/formatters";
+import { formatTaka } from "../utils/formatters";
 import { AppLanguage, getTranslations } from "../utils/i18n";
 import ProductVisual from "./ProductVisual";
-import SearchableSelect from "./SearchableSelect";
 
 interface CartDrawerProps {
-  store: StoreInfo;
+  store?: StoreInfo;
   isOpen: boolean;
   items: CartItem[];
-  selectedDistrict: string;
-  advancePaymentEnabled: boolean;
   language: AppLanguage;
-  onChangeDistrict: (district: string) => void;
-  onToggleAdvancePayment: (enabled: boolean) => void;
   onUpdateQty: (itemKey: string, delta: number) => void;
   onRemoveItem: (itemKey: string) => void;
   onOpenProductById: (productId: string) => void;
@@ -28,14 +18,9 @@ interface CartDrawerProps {
 }
 
 export default function CartDrawer({
-  store,
   isOpen,
   items,
-  selectedDistrict,
-  advancePaymentEnabled,
   language,
-  onChangeDistrict,
-  onToggleAdvancePayment,
   onUpdateQty,
   onRemoveItem,
   onOpenProductById,
@@ -50,23 +35,6 @@ export default function CartDrawer({
     (sum, item) => sum + item.final_agreed_price * item.quantity,
     0
   );
-  const deliveryCharge =
-    items.length > 0
-      ? calculateDeliveryFee(selectedDistrict, store.deliveryFees)
-      : 0;
-  const advanceDiscount =
-    items.length > 0 && advancePaymentEnabled
-      ? store.advancePaymentDiscount
-      : 0;
-  const grandTotal = Math.max(0, subtotal + deliveryCharge - advanceDiscount);
-
-  const districtOptions = ALL_DISTRICTS.map((dist) => ({
-    value: dist,
-    label:
-      dist === "Dhaka"
-        ? `Dhaka (Inside Dhaka — ${formatTaka(store.deliveryFees.insideDhaka)})`
-        : `${dist} (Outside Dhaka — ${formatTaka(store.deliveryFees.outsideDhaka)})`,
-  }));
 
   const totalItems = items.reduce((sum, i) => sum + i.quantity, 0);
 
@@ -84,7 +52,7 @@ export default function CartDrawer({
 
       <div className="relative w-full max-w-md bg-white h-full shadow-2xl flex flex-col">
         {/* Drawer Header */}
-        <div className="px-5 py-3.5 border-b border-zinc-200 flex items-center justify-between">
+        <div className="px-5 pt-[max(0.875rem,env(safe-area-inset-top))] pb-3.5 border-b border-zinc-200 flex items-center justify-between">
           <div>
             <h2 className="text-base font-bold text-zinc-950">
               {t.shoppingCart}
@@ -125,167 +93,95 @@ export default function CartDrawer({
           </div>
         ) : (
           <>
-            <div className="flex-1 overflow-y-auto divide-y divide-zinc-100 px-5">
+            <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-zinc-100 px-5">
               {items.map((item) => {
                 const handleOpenCartProduct = () => {
                   onOpenProductById(item.product_id);
                 };
 
                 return (
-                <div key={item.key} className="py-3.5 flex gap-3">
-                  <button
-                    type="button"
-                    onClick={handleOpenCartProduct}
-                    aria-label={item.name}
-                    className="w-18 h-14 rounded-md overflow-hidden bg-zinc-100 border border-zinc-200/70 hover:border-brand shrink-0 group cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-                  >
-                    <ProductVisual
-                      src={item.image}
-                      alt={item.name}
-                      className="group-hover:scale-105 transition-transform duration-150"
-                    />
-                  </button>
+                  <div key={item.key} className="py-3.5 flex gap-3">
+                    <button
+                      type="button"
+                      onClick={handleOpenCartProduct}
+                      aria-label={item.name}
+                      className="w-18 h-14 rounded-md overflow-hidden bg-zinc-100 border border-zinc-200/70 hover:border-brand shrink-0 group cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                    >
+                      <ProductVisual
+                        src={item.image}
+                        alt={item.name}
+                        className="group-hover:scale-105 transition-transform duration-150"
+                      />
+                    </button>
 
-                  <div className="flex-1 min-w-0 space-y-1">
-                    <div className="flex items-start justify-between gap-2">
-                      <button
-                        type="button"
-                        onClick={handleOpenCartProduct}
-                        className="text-left text-sm font-medium text-zinc-900 hover:text-brand active:text-brand-hover line-clamp-2 leading-snug cursor-pointer transition-colors"
-                      >
-                        {item.name}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onRemoveItem(item.key)}
-                        aria-label={`Remove ${item.name}`}
-                        className="p-1 text-zinc-400 hover:text-rose-600 transition-colors shrink-0"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-
-                    {item.variant_label && (
-                      <p className="text-xs text-zinc-500">{item.variant_label}</p>
-                    )}
-
-                    <div className="pt-1 flex items-center justify-between gap-3">
-                      <div className="inline-flex items-center border border-zinc-200 rounded-md">
+                    <div className="flex-1 min-w-0 space-y-1">
+                      <div className="flex items-start justify-between gap-2">
                         <button
                           type="button"
-                          onClick={() => onUpdateQty(item.key, -1)}
-                          aria-label="Decrease quantity"
-                          className="w-7 h-7 flex items-center justify-center text-zinc-600 hover:bg-zinc-100"
+                          onClick={handleOpenCartProduct}
+                          className="text-left text-sm font-medium text-zinc-900 hover:text-brand active:text-brand-hover line-clamp-2 leading-snug cursor-pointer transition-colors"
                         >
-                          <Minus className="w-3.5 h-3.5" />
+                          {item.name}
                         </button>
-                        <span className="w-8 text-center text-xs font-bold text-zinc-900 tabular-nums">
-                          {item.quantity}
-                        </span>
                         <button
                           type="button"
-                          onClick={() => onUpdateQty(item.key, 1)}
-                          aria-label="Increase quantity"
-                          className="w-7 h-7 flex items-center justify-center text-zinc-600 hover:bg-zinc-100"
+                          onClick={() => onRemoveItem(item.key)}
+                          aria-label={`Remove ${item.name}`}
+                          className="p-1 text-zinc-400 hover:text-rose-600 transition-colors shrink-0"
                         >
-                          <Plus className="w-3.5 h-3.5" />
+                          <Trash2 className="w-4 h-4" />
                         </button>
                       </div>
 
-                      <p className="text-sm font-bold text-brand tabular-nums">
-                        {formatTaka(item.final_agreed_price * item.quantity)}
-                      </p>
+                      {item.variant_label && (
+                        <p className="text-xs text-zinc-500">
+                          {item.variant_label}
+                        </p>
+                      )}
+
+                      <div className="pt-1 flex items-center justify-between gap-3">
+                        <div className="inline-flex items-center border border-zinc-200 rounded-md">
+                          <button
+                            type="button"
+                            onClick={() => onUpdateQty(item.key, -1)}
+                            aria-label="Decrease quantity"
+                            className="w-7 h-7 flex items-center justify-center text-zinc-600 hover:bg-zinc-100"
+                          >
+                            <Minus className="w-3.5 h-3.5" />
+                          </button>
+                          <span className="w-8 text-center text-xs font-bold text-zinc-900 tabular-nums">
+                            {item.quantity}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => onUpdateQty(item.key, 1)}
+                            aria-label="Increase quantity"
+                            className="w-7 h-7 flex items-center justify-center text-zinc-600 hover:bg-zinc-100"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+
+                        <p className="text-sm font-bold text-brand tabular-nums">
+                          {formatTaka(item.final_agreed_price * item.quantity)}
+                        </p>
+                      </div>
                     </div>
                   </div>
-                </div>
                 );
               })}
             </div>
 
-            {/* Smart Price Calculator Footer */}
-            <div className="border-t border-zinc-200 bg-[#f5f5f5] p-4 sm:p-5 space-y-3.5">
-              {/* Searchable 64-District Delivery Zone Selector */}
-              <div className="space-y-1">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-semibold text-zinc-800">
-                    {t.deliveryLocation}
-                  </span>
-                  <span className="text-zinc-600 font-medium tabular-nums">
-                    {isInsideDhaka(selectedDistrict)
-                      ? `Inside Dhaka · ${formatTaka(store.deliveryFees.insideDhaka)}`
-                      : `Outside Dhaka · ${formatTaka(store.deliveryFees.outsideDhaka)}`}
-                  </span>
-                </div>
-                <SearchableSelect
-                  id="cart-district-select"
-                  value={selectedDistrict}
-                  options={districtOptions}
-                  searchPlaceholder="Search any of 64 districts..."
-                  onChange={onChangeDistrict}
-                />
-              </div>
-
-              {/* Advance Payment Discount Toggle */}
-              <label className="flex items-start justify-between gap-3 p-3 rounded-lg bg-white border border-zinc-200 cursor-pointer hover:border-brand transition-colors">
-                <div className="space-y-0.5">
-                  <span className="text-sm font-semibold text-zinc-900 block">
-                    {t.advancePaymentLabel}
-                  </span>
-                  <span className="text-xs text-emerald-700 font-medium block tabular-nums">
-                    {t.advancePaymentSub}
-                  </span>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={advancePaymentEnabled}
-                  onChange={(e) => onToggleAdvancePayment(e.target.checked)}
-                  className="mt-0.5 w-5 h-5 rounded border-zinc-300 accent-brand cursor-pointer shrink-0"
-                />
-              </label>
-
-              {/* Tabular Totals */}
-              <div className="space-y-1.5 text-sm pt-1">
-                <div className="flex justify-between text-zinc-600">
-                  <span>{t.subtotal}</span>
-                  <span className="font-semibold text-zinc-900 tabular-nums">
-                    {formatTaka(subtotal)}
-                  </span>
-                </div>
-                <div className="flex justify-between text-zinc-600">
-                  <span>
-                    {t.deliveryCharge} (
-                    {isInsideDhaka(selectedDistrict)
-                      ? "Inside Dhaka"
-                      : selectedDistrict}
-                    )
-                  </span>
-                  <span className="font-semibold text-zinc-900 tabular-nums">
-                    {formatTaka(deliveryCharge)}
-                  </span>
-                </div>
-                {advanceDiscount > 0 && (
-                  <div className="flex justify-between text-emerald-700 font-medium">
-                    <span>{t.advanceDiscount}</span>
-                    <span className="tabular-nums">
-                      -{formatTaka(advanceDiscount)}
-                    </span>
-                  </div>
-                )}
-                <div className="flex justify-between text-base font-extrabold text-zinc-950 pt-2 border-t border-zinc-200">
-                  <span>{t.grandTotal}</span>
-                  <span className="tabular-nums text-brand">
-                    {formatTaka(grandTotal)}
-                  </span>
-                </div>
-              </div>
-
+            {/* Simplified Single-Button Footer */}
+            <div className="border-t border-zinc-200 bg-white px-4 sm:px-5 pt-3.5 pb-[max(1rem,env(safe-area-inset-bottom))]">
               <button
                 type="button"
                 onClick={onProceedCheckout}
-                className="w-full h-11 rounded-lg bg-brand hover:bg-brand-hover text-brand-fg font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
+                className="w-full h-12 rounded-xl bg-brand hover:bg-brand-hover text-brand-fg font-bold text-sm flex items-center justify-center gap-2 transition-colors shadow-xs tabular-nums cursor-pointer"
               >
                 <span>{t.proceedCheckout}</span>
-                <ArrowRight className="w-4 h-4" />
+                <ArrowRight className="w-4 h-4 shrink-0" />
+                <span>{formatTaka(subtotal)}</span>
               </button>
             </div>
           </>
